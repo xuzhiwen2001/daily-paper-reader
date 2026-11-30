@@ -1,0 +1,2983 @@
+Reconstructing Gene Expression Fields from Histology
+Yujia Cai◦1, Qin Ren◦1, Aosong Feng2, Lixuan Guo1, Yuxin Li3, Bo Chen3, Chenyu You1
+1Stony Brook University, 2Yale University, 3Xidian University
+◦Equal contribution
+Spatial transcriptomics links gene expression to tissue morphology, but sequencing-based assays remain too costly and
+labor-intensive for routine profiling at scale. This has motivated a growing line of work on inferring spatial expression from
+standard hematoxylin-and-eosin (H&E) histology. Current methods, however, remain largely tied to assay-indexed pre-
+diction: they estimate expression at measured locations, with spatial context primarily used to inform predictions defined
+at those locations. This view is misaligned with how molecular signal is organized in tissue. Gene expression is not a set of
+isolated measurements, but a morphology-conditioned expression field shaped by regional tissue structure and resolved
+through local transcriptional variation. We formulate histology-based spatial gene expression prediction as field recon-
+struction. Carta reconstructs a morphology-conditioned expression field over the measured spatial coordinates of a spa-
+tial transcriptomics assay. It first estimates regional expression states from histology and then refines local expression by
+propagating information across nearby measured locations. To move beyond losses evaluated independently at sampled
+coordinates, Carta employs a bidirectional conditional transport objective to shape gene-expression distributions across
+thereconstructionhierarchy, improvingthepreservationofsparseexpressionsignalsandheterogeneity. Across16organ-
+specific prediction tasks — 10 based on HEST-1k and 6 constructed from STImage-1K4M, Carta improves average PCC
+by 12.9 and 2.3 absolute PCC points over the UNI pathology foundation model baseline and the strongest baseline. It is
+particularly effective for sparse genes and spatially localized expression patterns, whose weak but structured variations
+can be under-represented by coordinate-level regression. These results show that morphology-conditioned field recon-
+struction provides a principled formulation for spatial expression prediction when direct molecular profiling is impractical.
+Github: https://github.com/Y-Research-SBU/Carta
+Correspondence: Chenyu You: chenyu.you@stonybrook.edu
+Date: November 30, 2026
+1
+Introduction
+Spatial transcriptomics (ST) measures gene expression while preserving the spatial organization of tis-
+sue (Ståhl et al., 2016; Xiao and Yu, 2021; Zeng et al., 2022; Jia et al., 2024). By linking molecular ac-
+tivity to histological structure, ST has become a powerful tool for studying developmental programs, tumor
+microenvironments, and disease progression (Van Dam et al., 2018; Wu et al., 2024; Li et al., 2024). Yet
+sequencing-based ST assays remain expensive, labor-intensive, and difficult to deploy routinely at scale (Shi
+et al., 2024a; Williams et al., 2022; Ståhl et al., 2016). Hematoxylin-and-eosin (H&E) stained histology, in
+contrast, is inexpensive, standardized, and widely available in both research and clinical workflows. This gap
+has motivated a growing line of work on inferring spatial gene expression directly from histology images.
+Existing methods approach this problem from several directions. Early approaches learn supervised mappings
+from local image patches to expression values at measured locations (He et al., 2020; Monjo et al., 2022).
+Later methods incorporate neighborhood graphs (Zeng et al., 2022; Mejia et al., 2023; Yang et al., 2024;
+Wang et al., 2025; Niu et al., 2026; Sun et al., 2025; Ganguly et al., 2025) or multi-resolution whole-slide
+features (Chung et al., 2024) to capture broader morphology. Retrieval-based methods estimate expression
+by aggregating profiles from visually similar reference regions (Xie et al., 2023; Shi et al., 2024b; Min et al.,
+2024; Chen et al., 2025; Wu et al., 2025), while generative approaches based on diffusion (Zhu et al., 2025; Liu
+1
+arXiv:2611.36376v1  [cs.CV]  26 Nov 2026
+
+
+(a) Scale-wise prediction
+(b) Histology → Gene Expression
+(c) Performance
+(d) Visualization
+Previous methods
+Single-scale
+Multi-scale
+Scale-wise
+Visualization
+Ours
+Region
+MAE
+Var. Log Error
+MSE
+PCC
+Top-10
+Recall
+Top-10
+IoU
+（Ours）
+UNI
+Ciga
+STFlow
+Carta（Ours）
+Carta w/o BCT
+HiST
+Figure 1 Carta enables scale-wise reconstruction of gene expression fields from histology.
+(a) Unlike
+conventional single-scale prediction or multi-scale feature aggregation, Carta progressively reconstructs gene expression
+from coarse regional states to fine-scale predictions. (b) Carta predicts spatial gene expression from histology, aiming
+to improve prediction accuracy, computational efficiency, and reconstruction fidelity. (c) Across multiple evaluation
+metrics, Carta demonstrates favorable performance compared with representative baselines, reflecting improvements
+in both prediction accuracy and field reconstruction quality. All metrics are rescaled such that larger radii indicate
+better performance.
+(d) Visual comparisons further illustrate that Carta better recovers gene-specific expression
+patterns and preserves local expression heterogeneity.
+et al., 2025) or flow matching (Huang et al., 2025) model conditional expression distributions given histology.
+Together, these studies show that tissue morphology carries recoverable molecular signal, and that spatial
+information is essential for extracting it.
+Despite these architectural differences, the supervised target often remains expression at locations measured
+by the spatial assay (He et al., 2020; Mejia et al., 2023; Xie et al., 2023; Pang et al., 2021; Monjo et al.,
+2022). Even when multiple locations are processed jointly (Zhu et al., 2025; Huang et al., 2025; Chung et al.,
+2024), the loss is usually evaluated at the measured coordinates. The task is therefore still anchored to
+the assay’s sampled locations. Gene expression in tissue is organized differently (Hu et al., 2026): it varies
+as a morphology-conditioned field, shaped by regional tissue structure and resolved through local cellular
+neighborhoods and transcriptional variation.
+Coordinate-level losses supervise the field only through values at sampled locations. They therefore do not
+explicitly distinguish between two types of errors: errors that change individual expression vectors and errors
+that distort the spatial organization of the field (Zhu et al., 2025; Huang et al., 2025; He et al., 2020). A
+model can reduce average error at the measured locations while attenuating sparse genes, blurring boundaries
+between tissue regions, and washing out molecular niches spread across nearby locations (Zhu et al., 2025; Xie
+et al., 2023; Mathieu et al., 2015). For sparse expression profiles, weak or localized deviations may contribute
+only marginally to the aggregate coordinate-level objective relative to larger errors elsewhere in the field.
+Consequently, fitting sampled values alone does not ensure that the spatial organization of the reconstructed
+field is faithfully preserved (Ledig et al., 2017; Zhao et al., 2016).
+This limitation becomes particularly
+relevant at finer spatial scales, where increasingly localized expression variation must be resolved.
+We therefore formulate spatial gene expression prediction from histology as a field reconstruction. We view
+the measured ST expression profiles as irregularly spaced samples of an underlying morphology-conditioned
+expression field. Our goal is to reconstruct this field across the assayed locations, capturing both regional
+expression patterns and local variation within each region.
+In this paper, we introduce Carta, which instantiates this field-reconstruction view through a regional-to-
+2
+
+
+local prediction factorization, as illustrated in Figure 1. Carta first infers regional expression states from
+tissue morphology and uses them to condition progressively finer expression predictions. It then refines local
+expression by propagating information among nearby locations, allowing broad tissue context to inform fine-
+grained variation. To reduce field-level distortions left by coordinate-level losses, Carta uses a bidirectional
+conditional transport objective (Tanwisuth et al., 2021) that shapes gene-expression distributions across the
+reconstruction hierarchy, improving the preservation of sparse expression signals and heterogeneity. Across 16
+organ-specific prediction tasks, i.e., 10 based on HEST (Jaume et al., 2024) and 6 constructed from STImage-
+1K4M (Chen et al., 2024a), Carta consistently improves histology-based spatial gene expression prediction
+over strong baselines. It is particularly effective for sparse genes and spatially localized expression patterns,
+for which weak but structured variations can be under-represented by coordinate-level regression. Together,
+these results show that morphology-conditioned field reconstruction provides a principled formulation for
+spatial expression prediction when direct molecular profiling is impractical. Our contributions are as follows:
+• We formulate histology-based spatial gene expression prediction as explicit morphology-conditioned
+field reconstruction, shifting the modeling perspective and prediction factorization from assay-indexed
+measurements to an underlying molecular field sampled on irregular spatial layouts.
+• We introduce Carta, which predicts regional expression states and propagates them to condition pro-
+gressively finer expression estimates over the observed sampling geometry.
+• We develop a bidirectional conditional transport objective for shaping the distributional structure of
+the reconstructed field, encouraging the reconstructed landscape to preserve both sparse expression
+signals and local heterogeneity beyond coordinate-level prediction error.
+• We demonstrate consistent improvements over strong baselines across 16 organ-specific prediction tasks,
+tissues, and sequencing platforms, with especially large gains on sparse genes and spatially localized
+expression patterns.
+2
+Related Work
+Spatial gene expression prediction from histology images.
+Histology-based spatial gene expression
+prediction has been studied along several directions (Huang et al., 2025). Early methods predict expression
+from local tissue morphology, typically by extracting image patches around measured locations and training
+supervised predictors on the corresponding expression profiles (Xie et al., 2023; He et al., 2020).
+Other
+methods expand the visual field of view with neighboring locations, graph structure, slide-level representations,
+or multi-resolution whole-slide features, allowing predictions to use broader tissue context (Pang et al., 2021;
+Chung et al., 2024; Ganguly et al., 2025; Wang et al., 2025). Recent hierarchical approaches further explore
+multi-scale latent feature propagation through encoder-decoder architectures (Wu et al., 2026) and next-scale
+autoregressive prediction along the gene dimension (Ouyang et al., 2026). More recent work has introduced
+retrieval-based estimation from visually similar reference regions and generative modeling through diffusion
+or flow-based conditional distributions (Huang et al., 2025; Pang et al., 2021; Zhu et al., 2025; He et al., 2020;
+Xie et al., 2023).
+These methods differ in architecture and learning objective, but they are usually trained around the same
+observed quantity: expression values at locations measured by the assay. Spatial information is incorporated
+through patches, graphs, slide context, retrieval sets, or generative priors, yet the target remains a set of
+sampled measurements (Zhu et al., 2025; Xie et al., 2023; He et al., 2020).
+In contrast, Carta changes
+how predictions are factorized over the sampled geometry. Rather than using spatial structure primarily
+to contextualize predictions on a fixed support, Carta constructs a sequence of coordinate-derived supports,
+predicts regional expression states, and propagates these predicted states to condition progressively finer
+layouts.
+Hierarchical autoregressive generation in vision.
+Autoregressive visual models factorize image gener-
+ation into a sequence of conditional predictions (Tian et al., 2024; Sun et al., 2024; Esser et al., 2021). Early
+methods often operate on discrete visual tokens and generate them under a fixed order (Esser et al., 2021;
+Yu et al., 2022). Recent work moves beyond a single flat sequence by introducing multi-scale tokenizations or
+scale-wise prediction orders, so that global layout is modeled before local texture and detail (Tian et al., 2024;
+3
+
+
+(b) Autoregressive reﬁnement with coarse priors
+(a) Scale-wise autoregressive ﬁeld reconstruction
+Autoregressive Modeling
+Level
+#1
+Level
+#2
+Level
+#L
+MSE
+loss
+4
+3
+2
+1
+N
+2
+1
+...
+1
+4
+3
+2
+1
+4
+3
+2
+1
+N
+2
+1
+N
+2
+1
+...
+...
+N
+2
+1
+...
+1
+1
+4
+3
+2
+1
+... 16
+2
+1
+4
+3
+2
+1
+1
+Fusion
+Transformer Encoders
+Geometry-based Up-interpolation
+BCT loss 
+Transformer
+Gene predictor
+...
+N
+2
+1
+...
+Feature extracting
+Geometry-based 
+Down-sampling
+Geometry-based
+Up-interpolation
+L-1
+L-2
+1
+1
+img
+L
+L
+Gene expression
+Figure 2 Overview of Carta.
+Carta builds a spatial hierarchy from measured ST coordinates and reconstructs
+expression from regional states to local predictions.
+At each scale, propagated expression states condition local
+histology features; the final prediction is supervised at the measured coordinates, while BCT shapes the distributional
+structure of the reconstructed field.
+Ren et al., 2024). In this line of work, the ordering is part of the model: it determines which information is
+available when later predictions are made.
+In Carta, the ordering is defined by a coordinate-derived spatial hierarchy rather than image resolution.
+Spatial gene expression is organized across tissue regions and local cellular neighborhoods (Zhu et al., 2025;
+Williams et al., 2022). Carta first predicts coarse regional gene-expression states from histology and prop-
+agates these states across the spatial hierarchy to condition progressively finer gene-expression estimates
+at measured locations. This regional-to-local factorization enables local predictions to incorporate regional
+molecular context while preserving fine-scale spatial variation.
+Conditional transport and distributional structure.
+Existing histology-based expression prediction
+methods are trained with paired regression losses, since each measured location has a corresponding expression
+vector. This supervision is natural, but it only compares predictions and observations at matched samples.
+At the level of a reconstructed field, what remains insufficiently characterized is how predicted profiles are
+distributed within and across tissue regions. A model can fit many paired profiles while under-representing
+the tails of the expression distribution, especially for sparse genes, low-expression programs, or region-specific
+heterogeneity (Bishop, 1994; Guilhoto et al., 2026; Zhu et al., 2025).
+Conditional transport models directional conditional assignments between two sets, providing an efficient al-
+ternative to a balanced transport coupling with prescribed shared marginals (Li et al., 2023a; Tanwisuth et al.,
+2021; Zheng and Zhou, 2021). In histology-based spatial expression prediction, however, transport objectives
+have rarely been used to model the structure of the reconstructed expression field (Ren et al., 2025; Feng
+et al., 2024; Halmos et al., 2025; Liu et al., 2019). Motivated by this, we adapt the bidirectional conditional
+transport construction to shape gene-expression distributions across the prediction hierarchy. Directly apply-
+ing transport to intermediate-scale expression profiles, however, would require constructing pseudo-labels for
+regional nodes. Since these nodes are derived from coordinate-based partitioning of irregularly sampled loca-
+tions rather than directly measured, spatially aggregated expression profiles may provide unreliable transport
+targets for intermediate states. Instead, we relate node prediction features to gene-specific anchors defined
+by the shared expression decoder, avoiding the need for intermediate-scale expression labels. BCT is applied
+across the prediction hierarchy, acting on regional-node features at coarse scales and spot-level features at the
+finest scale. This gene-anchored transport objective complements coordinate-level regression and provides
+larger gains for sparse genes while improving field-level reconstruction quality.
+4
+
+
+3
+Method
+A spatial transcriptomics assay measures gene expression at a finite, irregular set of spatial locations. For
+histology-based prediction, each measured coordinate is paired with an H&E patch centered at the same
+location. We model these paired observations as samples from a morphology-conditioned expression field,
+rather than as independent labels attached to spatial coordinates.
+Carta estimates this field by separating regional state estimation from local prediction. At coarse scales,
+regional nodes aggregate morphology over nearby measured locations and produce expression states that
+capture broad tissue context. At finer scales, predictions at measured coordinates are conditioned on these
+regional states and updated using neighboring locations. Training uses coordinate-level regression for the
+measured expression values, together with a bidirectional conditional transport objective that shapes the
+distributional structure of the reconstructed field. The overall framework is illustrated in Figure 2. Additional
+method details are provided in Supplementary Material B. We next define the field reconstruction problem,
+describe the regional-to-local predictor, and introduce the bidirectional conditional transport objective.
+3.1
+Field Reconstruction Formulation
+Consider a whole-slide histology image paired with a spatial transcriptomics sample. Let C = {ci}N
+i=1 denote
+the measured spatial coordinates, with ci ∈R2, and let Y = {yi}N
+i=1 denote the corresponding expression
+profiles, with yi ∈RG for G target genes. For each coordinate ci, we extract a local H&E patch xi and write
+X = {xi}N
+i=1.
+We model these observations as samples from a morphology-conditioned expression field,
+FX : Ω→RG,
+(1)
+where Ω⊂R2 is the tissue domain and yi = FX(ci) is the measured field value. Given the patch set and
+measured coordinates, Carta estimates field values at the assayed locations:
+ˆY = ˆFθ(X, C),
+ˆyi = ˆFθ(X, C)i.
+(2)
+This highlights that prediction at one location may depend on the full histology-coordinate set, not only on
+the local patch. Carta represents the field on a sequence of coarse-to-fine spatial layouts {V(1), . . . , V(L)},
+where V(1) contains regional nodes and V(L) corresponds to the original measured coordinates. The model
+produces estimates: { ˆY(1), . . . , ˆY(L)}, with ˆY(L) = ˆY.
+3.2
+Regional-to-Local Reconstruction
+Carta builds the spatial hierarchy from the measured coordinates rather than from an image grid. We encode
+each H&E patch with a pathology foundation model (PFM) (Ciga et al., 2022; Xu et al., 2024; Chen et al.,
+2024b):
+hi = fPFM(xi),
+hi ∈Rdh.
+(3)
+For the finest scale, each node corresponds to one measured ST location, so V(L) = {(hi, ci)}N
+i=1. For each
+coarser scale l < L, we partition the normalized coordinate frame into bins and keep only bins containing
+measured locations. The j-th retained bin defines a regional node R(l)
+j , with feature and coordinate:
+h(l)
+j
+=
+1
+|R(l)
+j |
+X
+i∈R(l)
+j
+hi,
+c(l)
+j
+=
+1
+|R(l)
+j |
+X
+i∈R(l)
+j
+ci.
+(4)
+All distances are computed in the normalized coordinate frame; we keep the notation ci for simplicity. Addi-
+tional binning details are given in Supplementary Material B.1. For l ≥2, expression states are transferred
+from scale l −1 to scale l by distance-weighted interpolation. For node i at scale l, let N (l)
+i
+denote its nearest
+nodes from scale l −1, with |N (l)
+i | = min(K, Nl−1); if fewer than K valid nodes exist, all of them are used.
+The interpolated expression state is:
+p(l)
+i
+=
+X
+j∈N (l)
+i
+w(l)
+ij ˆy(l−1)
+j
+,
+(5)
+5
+
+
+where,
+w(l)
+ij =
+exp
+
+−∥c(l)
+i
+−c(l−1)
+j
+∥2
+2/λu
+
+P
+j′∈N (l)
+i
+exp
+
+−∥c(l)
+i
+−c(l−1)
+j′
+∥2
+2/λu
+.
+(6)
+Here λu > 0 is the interpolation bandwidth. At the coarsest scale, Carta initializes the expression condition
+with a learnable gene-wise Gaussian prior:
+p(1) = µ + exp(log σ) ⊙ε,
+ε ∼N(0, I),
+(7)
+where µ, log σ ∈RG. For every coarsest-scale node i, we set p(1)
+i
+= p(1) during training and use p(1)
+i
+= µ at
+evaluation unless otherwise specified. Further details of cross-scale expression-state propagation and coarsest-
+scale initialization are provided in Supplementary Material B.2.
+Conditional prediction at each scale.
+At scale l, Carta predicts expression from the histology rep-
+resentation at the current node and the expression condition p(l)
+i . We project both into the model latent
+space:
+z(l)
+i
+= Whh(l)
+i
+∈Rd,
+e(l)
+i
+= Wpp(l)
+i
+∈Rd.
+(8)
+Let M(l)
+i
+denote the within-scale neighborhood of node i. We define the query, key, and value for cross-
+attention as
+Q(l)
+i
+= z(l)
+i ,
+K(l)
+i
+= V (l)
+i
+= {e(l)
+j
+: j ∈M(l)
+i }.
+(9)
+Carta conditions the histology state on nearby expression conditions through cross-attention:
+˜z(l)
+i
+= z(l)
+i
++ CrossAttn
+
+Q(l)
+i , K(l)
+i , V (l)
+i
+
+.
+(10)
+A Transformer encoder then produces the contextualized node representation
+u(l)
+i
+= Transformer
+ {˜z(l)
+j
+: j ∈M(l)
+i }
+
+i.
+(11)
+The attention operator incorporates geometric information (Huang et al., 2025), with its implementation
+detailed in Supplementary Material B.3. A two-layer prediction head maps u(l)
+i
+to expression values. We
+obtain an intermediate prediction feature f (l)
+i
+= ϕ1(u(l)
+i ) ∈Rdf and predict expression by:
+ˆy(l)
+i
+= ψ
+
+Wof (l)
+i
++ bo
+
+,
+(12)
+where ϕ1(·) is the intermediate projection, Wo ∈RG×df , and bo ∈RG. The activation ψ is softplus for
+non-negative expression targets and the identity map for standardized targets. Predictions at intermediate
+scales are passed to the next scale by the interpolation operator above. At the finest scale, the nodes are the
+original measured coordinates, and ˆY(L) is the final reconstructed field.
+3.3
+Bidirectional Conditional Transport Objective
+Coordinate-level regression matches each predicted expression vector to the measured vector at the same
+location, but it does not explicitly characterize how gene-specific responses are distributed across the recon-
+structed field. Carta therefore adds a Bidirectional Conditional Transport (BCT) objective (Tanwisuth et al.,
+2021), which relates node prediction features to gene anchors defined by the output layer.
+Let F(l) = {f (l)
+i }N(l)
+i=1 denote the node prediction features at scale l, where N (l) = |V(l)|. We use the rows of
+the shared output projection Wo as gene anchors:
+g = {gk}G
+k=1,
+gk = sg(Wo[k, :]) .
+where sg(·) denotes stop-gradient within BCT; Wo remains trainable through the expression regression ob-
+jective. The similarity between gene anchor k and node feature i is: S(l)
+ki = gk⊤f (l)
+i , and the transport cost
+is the cosine distance:
+D(l)
+ki = 1 −
+gk⊤f (l)
+i
+∥gk∥2∥f (l)
+i ∥2
+.
+(13)
+6
+
+
+To account for uneven gene activity in a minibatch, BCT maintains a dynamic prior q ∈∆G−1 over gene
+anchors, where ∆G−1 = {q ∈RG
++ : PG
+k=1 qk = 1}. The prior is initialized uniformly and updated online from
+batch matching statistics; details are provided in Supplementary Material B.4. Given q, the node-to-anchor
+transport weights are:
+πs,(l)
+ki
+= softmaxk
+ 
+S(l)
+ki
+τ
++ log(qk + δ)
+!
+,
+(14)
+where τ is the temperature and δ > 0 is used for numerical stability. These weights represent soft matching
+between spatial nodes and gene anchors. The node-to-anchor loss is:
+L(l)
+s
+=
+α
+N (l)
+N (l)
+X
+i=1
+G
+X
+k=1
+D(l)
+ki πs,(l)
+ki
+.
+(15)
+The reverse transport weights assign each gene anchor to spatial nodes:
+πt,(l)
+ki
+= softmaxi
+ 
+S(l)
+ki
+τ
+!
+,
+(16)
+with loss,
+L(l)
+t
+= (1 −α)
+G
+X
+k=1
+qk
+N(l)
+X
+i=1
+D(l)
+ki πt,(l)
+ki .
+(17)
+Here α ∈[0, 1] balances the two transport directions. The BCT loss at scale l is L(l)
+BCT = L(l)
+s
++ L(l)
+t , and
+the multi-scale regularizer is: LBCT =
+1
+L
+PL
+l=1 L(l)
+BCT. Regression supervision is applied at the finest scale:
+Lreg = MSE( ˆY(L), Y). The final training objective is:
+L = Lreg + λBCTLBCT,
+(18)
+where λBCT controls the strength of the transport objective.
+4
+Experiments
+In this section, we evaluate Carta on spatial gene expression prediction from H&E histology. Our experiments
+cover two paired histology–spatial-transcriptomics resources and compare Carta against methods that differ
+in visual representation, use of reference data, spatial context modeling, and generative modeling. Additional
+analyses in Supplementary Material C examine the predictive capacity of frozen pathology features ( C.1).
+We then evaluate prediction at held-out spatial coordinates ( C.2) and spatial field diagnostics ( C.3). Further
+analyses examine scale-schedule selection ( C.4), cross-scale fusion ( C.5), coarsest-scale initialization ( C.6),
+scale-wise supervision ( C.7), BCT hyperparameter sensitivity ( C.8), gene-anchor design ( C.9), and the
+relationship between gene-anchor geometry and gene co-expression ( C.10). Finally, we report computational
+efficiency ( C.11), with qualitative analyses in Supplementary Material D.
+4.1
+Setup
+Datasets.
+We evaluate on two H&E-paired spatial transcriptomics resources: HEST-1k (Jaume et al., 2024)
+and STImage-1K4M (Chen et al., 2024a). From these resources, we define 16 prediction tasks: 10 cancer-
+specific tasks from HEST-1k and 6 organ-level tasks constructed from STImage-1K4M. Together, these tasks
+span diverse tissue morphologies, disease contexts, sequencing platforms, and expression patterns.
+The HEST-1k tasks include IDC, PRAD, PAAD, SKCM, COAD, READ, CCRCC, HCC, LUNG, and LYMPH.
+For HEST-1k, the performance is evaluated using the patient-disjoint cross-validation setup of prior work (Huang
+et al., 2025; Jaume et al., 2024). The STImage-1K4M tasks include Brain, Breast, Heart, Liver, Pancreas, and
+Skin. For each STImage-1K4M task, we construct a patient-disjoint 80/20 train/test split at the slide level,
+ensuring that slides from the same patient do not appear in both partitions. For all methods, architecture
+7
+
+
+Table 1 Organ-wise comparison on HEST-1k. Methods are arranged in rows, and organs are arranged in columns.
+Each entry reports the mean PCC, with subscripts indicating the standard deviation across multiple random seeds.
+The best results are highlighted in bold, and the second-best results are underlined. Avg. denotes the average across
+organs.
+Method
+CCRCC
+COAD
+HCC
+IDC
+LUNG
+LYMPH
+PAAD
+PRAD
+READ
+SKCM
+Avg.
+Ciga
+0.126.001
+0.250.000
+0.043.001
+0.405.000
+0.514.000
+0.217.001
+0.396.000
+0.331.001
+0.046.000
+0.484.000
+0.281
+Gigapath
+0.182.001
+0.261.003
+0.054.000
+0.491.001
+0.546.002
+0.248.001
+0.426.000
+0.370.000
+0.155.001
+0.540.002
+0.327
+UNI
+0.186.000
+0.295.001
+0.052.001
+0.487.002
+0.512.001
+0.233.000
+0.423.000
+0.357.002
+0.163.000
+0.613.001
+0.332
+BLEEP
+0.286.001
+0.289.004
+0.057.006
+0.521.005
+0.597.002
+0.221.002
+0.407.008
+0.369.005
+0.236.024
+0.518.008
+0.350
+DANet
+0.251.002
+0.225.003
+0.061.003
+0.538.001
+0.545.003
+0.255.002
+0.387.002
+0.384.004
+0.205.022
+0.611.001
+0.346
+HisToGene
+0.155.011
+0.215.019
+0.038.007
+0.311.012
+0.412.005
+0.242.013
+0.234.011
+0.258.009
+0.031.018
+0.233.008
+0.213
+Stem
+0.242.019
+0.309.006
+0.064.007
+0.517.022
+0.572.012
+0.238.018
+0.420.012
+0.350.010
+0.227.017
+0.652.005
+0.359
+STFlow
+0.329.022
+0.327.017
+0.121.010
+0.547.020
+0.606.006
+0.260.007
+0.486.009
+0.400.008
+0.240.008
+0.695.004
+0.401
+STNet
+0.166.006
+0.276.003
+0.097.006
+0.407.006
+0.566.003
+0.264.002
+0.427.009
+0.372.005
+0.158.029
+0.439.010
+0.317
+TRIPLEX
+0.284.004
+0.302.002
+0.056.005
+0.599.003
+0.605.002
+0.301.002
+0.487.005
+0.398.006
+0.203.011
+0.694.006
+0.393
+FmH2ST
+0.229.008
+0.267.006
+0.081.004
+0.541.011
+0.562.008
+0.264.004
+0.445.009
+0.351.003
+0.192.014
+0.656.003
+0.359
+MERGE
+0.262.009
+0.307.007
+0.097.002
+0.586.006
+0.608.003
+0.282.010
+0.458.006
+0.387.002
+0.235.016
+0.696.004
+0.392
+HiST
+0.273.002
+0.292.004
+0.084.001
+0.591.008
+0.579.001
+0.248.004
+0.487.007
+0.371.003
+0.176.008
+0.684.003
+0.379
+GenAR
+0.274.006
+0.298.005
+0.077.003
+0.568.007
+0.521.003
+0.233.002
+0.397.004
+0.333.004
+0.198.009
+0.644.008
+0.354
+Carta
+0.335.007
+0.363.008
+0.132.006
+0.595.009
+0.621.004
+0.315.005
+0.516.010
+0.422.004
+0.245.033
+0.703.006
+0.425
+and hyperparameters are selected on HEST-1k and then fixed for all STImage-1K4M tasks, without further
+hyperparameter tuning. For each evaluation split, we apply a per-spot log1p transformation and select the
+top 50 highly variable genes using only the training partition. Since spatially localized expression can exhibit
+substantial variability across spots, the selected HVG panel also includes sparsely expressed genes, enabling
+further analysis of prediction performance across different sparsity levels. The resulting gene set is then fixed
+for all compared methods on that split. All methods are evaluated using identical HEST patient-disjoint folds
+or STImage patient-disjoint partitions. The final evaluation contains 800 task-specific gene targets across
+16 prediction tasks. Further dataset statistics, platform compositions, and evaluation protocol details are
+provided in Supplementary Material A.2.
+Table 2 Organ-wise comparison on STImage-1K4M. Meth-
+ods are arranged in rows, and organs are arranged in columns.
+Each entry reports the mean PCC, with subscripts indicating
+the standard deviation across multiple random seeds. The best
+results are highlighted in bold, and the second-best results are
+underlined. Avg. denotes the average across organs.
+Method
+Brain
+Breast
+Heart
+Liver
+Pancreas
+Skin
+Avg.
+Ciga
+0.410.001 0.489.000 0.581.000 0.407.001 0.543.002 0.331.001 0.460
+Gigapath
+0.463.001 0.523.002 0.643.001 0.424.001 0.608.001 0.343.000 0.501
+UNI
+0.483.002 0.486.001 0.638.002 0.434.000 0.585.001 0.302.002 0.488
+BLEEP
+0.497.006 0.442.007 0.632.005 0.566.006 0.713.011 0.487.012 0.556
+DANet
+0.535.009 0.433.012 0.629.004 0.572.005 0.754.013 0.450.008 0.562
+HisToGene 0.232.004 0.391.013 0.562.006 0.543.013 0.511.018 0.351.007 0.432
+Stem
+0.515.016 0.513.018 0.689.007 0.586.009 0.739.030 0.444.013 0.581
+STFlow
+0.568.002 0.535.023 0.768.004 0.615.012 0.798.005 0.508.004 0.632
+STNet
+0.474.009 0.454.012 0.693.011 0.618.008 0.623.014 0.424.010 0.548
+TRIPLEX 0.551.007 0.544.014 0.739.005 0.598.016 0.797.009 0.499.006 0.621
+FmH2ST
+0.536.010 0.509.002 0.697.008 0.574.019 0.752.026 0.450.009 0.586
+MERGE
+0.546.003 0.553.009 0.736.002 0.595.013 0.795.017 0.486.004 0.619
+HiST
+0.583.001 0.579.005 0.744.003 0.517.006 0.594.013 0.470.002 0.581
+GenAR
+0.512.003 0.485.007 0.713.004 0.560.014 0.765.012 0.462.005 0.583
+Carta
+0.586.016 0.595.013 0.763.006 0.659.022 0.806.017 0.509.005 0.653
+Baselines.
+We compare Carta with four-
+teen baselines:
+Ciga (Ciga et al., 2022),
+Gigapath (Xu et al., 2024), UNI (Chen
+et al., 2024b), BLEEP (Xie et al., 2023),
+DANet (Wu et al., 2025), HisToGene (Pang
+et al., 2021),
+Stem (Zhu et al., 2025),
+STFlow (Huang et al., 2025), STNet (He
+et al., 2020), TRIPLEX (Chung et al., 2024),
+FmH2ST (Wang et al., 2025), MERGE (Gan-
+guly et al., 2025), HiST (Wu et al., 2026), and
+GenAR (Ouyang et al., 2026). These base-
+lines cover six modeling families: pathology-
+foundation-model feature regression
+(Ciga
+et al., 2022; Xu et al., 2024; Chen et al.,
+2024b), image–expression alignment
+(Xie
+et al., 2023; Wu et al., 2025), task-specific
+neural regression models (Pang et al., 2021;
+He et al., 2020), generative expression mod-
+eling (Zhu et al., 2025; Huang et al., 2025),
+spatial-context modeling (Chung et al., 2024;
+Wang et al., 2025; Ganguly et al., 2025), and hierarchical prediction (Wu et al., 2026; Ouyang et al., 2026).
+For Ciga, Gigapath, and UNI, we extract histology features at measured locations using the corresponding
+pathology foundation model and train a Random Forest regressor for gene expression prediction. Further
+analyses with additional prediction heads are provided in Supplementary Material C.1 to assess the predictive
+capacity of the frozen pathology features. For methods that require a pathology image encoder, we use UNI as
+the default encoder unless otherwise specified. In particular, Stem, STFlow, HiST, GenAR, and Carta all use
+UNI features at measured locations. This controls for the visual backbone and makes the comparison focus on
+8
+
+
+how each method models spatial expression from the same histology representation. Additional preprocessing
+details, baseline settings, and training configurations are provided in Supplementary Material A.1.
+4.2
+Gene Expression Prediction
+Overall prediction performance.
+Tables 1 and 2 report task-level PCC on HEST and STImage-1K4M.
+Carta attains the highest average PCC on both resources, reaching 0.425 on HEST and 0.653 on STImage-
+1K4M. Compared with the strongest baseline, STFlow, Carta improves average PCC by 0.024 and 0.021,
+respectively. The gains are broad across tasks: Carta ranks first on nine of the ten HEST cancer-specific
+tasks and five of the six STImage-1K4M organ-level tasks, ranking second on IDC and Heart, respectively.
+These results demonstrate the efficacy of field reconstruction. Because Carta and STFlow use the same UNI
+histology features (Chen et al., 2024b), their comparison isolates the expression model rather than the visual
+backbone. Stem predicts expression from local histology patches, while STFlow adds slide-level modeling
+through local spatial attention and flow matching.
+Carta changes how expression is predicted: regional
+expression states are estimated first and then used to condition local predictions at the measured coordinates.
+The improvement over STFlow therefore reflects the value of regional-to-local field reconstruction, rather
+than a stronger image encoder.
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+Gene Sparsity Rank (Dense → Sparse)
+0.4
+0.5
+0.6
+0.7
+0.8
+Mean PCC
+Low Sparsity
+Moderate Sparsity
+High Sparsity
+STFlow
+Carta w/o BCT
+Carta
+Figure 3 Gene sparsity-wise PCC on HEST-LUNG. Genes
+are ranked by zero-expression fraction and grouped into ten bins
+from dense to sparse. Curves show the mean PCC within each
+bin.
+Gene sparsity-wise comparison.
+Fig-
+ure 3 presents gene-wise performance across
+ten sparsity-ranked bins on HEST-LUNG.
+We select HEST-LUNG because its selected
+genes exhibit a clear and broad sparsity spec-
+trum, making the dense-to-sparse compari-
+son more informative. While prediction per-
+formance generally decreases with increasing
+sparsity, Carta maintains higher PCC than
+competing methods, with more pronounced
+advantages on sparse genes.
+Moreover, re-
+moving BCT leads to a noticeable perfor-
+mance drop in the medium-to-high sparsity
+regime, highlighting its effectiveness in recov-
+ering sparse gene-expression signals. These
+results demonstrate the benefits of Carta for
+sparse gene expression prediction, with BCT
+further improving its performance.
+Table 3 Biomarker prediction.
+PCC is reported for six representative biomarkers; subscripts denote standard
+deviation.
+Method
+UBE2C
+MET
+KRTDAP
+PTPRC
+GATA3
+ERBB2
+BLEEP
+0.618.005
+0.769.006
+0.365.001
+0.634.007
+0.789.012
+0.724.009
+HisToGene
+0.667.002
+0.561.004
+0.343.001
+0.597.005
+0.721.008
+0.664.003
+Stem
+0.453.014
+0.765.006
+0.820.008
+0.812.005
+0.786.007
+0.754.005
+STFlow
+0.749.006
+0.816.007
+0.872.016
+0.851.009
+0.837.004
+0.826.007
+STNet
+0.674.004
+0.764.001
+0.433.002
+0.824.003
+0.743.002
+0.707.004
+UNI
+0.701.001
+0.745.002
+0.810.005
+0.746.001
+0.822.003
+0.793.006
+Carta
+0.760.004
+0.839.002
+0.897.011
+0.866.005
+0.853.007
+0.835.006
+Biomarker prediction.
+We further evaluate Carta on six marker genes: UBE2C (Ma et al., 2023),
+MET (Gibney et al., 2013), KRTDAP (Tsuchida et al., 2004; Su et al., 2021), PTPRC (Al Barashdi et al.,
+2021; Li et al., 2023b), GATA3 (Mehra et al., 2005), and ERBB2 (Revillion et al., 1998). Table 3 reports
+PCC for each gene. Carta obtains the highest PCC on all six markers and reaches an average PCC of 0.842,
+compared with 0.825 for STFlow, the strongest baseline. Marker genes provide a useful stress test because
+their expression is often localized to specific tissue regions or cell populations; errors that are diluted in
+average gene-level metrics can become visible at this scale.
+9
+
+
+Scale 1
+Scale 2
+Scale 3
+Scale 4
+Scale 5
+Scale 6
+Scale 7
+Figure 4 Biomarker expression maps and scale-wise reconstruction. We visualize the coarse-to-fine reconstruc-
+tion of PTPRC at TENX141 and compare Carta with representative baselines, with PCC reported above the final
+predictions.
+Figure 4 shows representative spatial predictions and the coarse-to-fine reconstruction process. For PTPRC
+in TENX141, Carta progressively refines coarse regional expression estimates into a spatially structured
+expression map. Compared with competing methods, Carta preserves the broad high-expression pattern and
+maintains sharper low-expression boundaries. These visualizations show that the biomarker gains are not
+only due to higher global correlation. Carta better preserves where marker expression appears, and where it
+should remain low, which is consistent with reconstructing expression as a spatial field rather than fitting each
+measured location independently. Additional biomarker expression maps and coarse-to-fine reconstruction
+visualizations are provided in Supplementary Material D.1 and Supplementary Material D.2.
+4.3
+Ablation Studies
+Table 4 Component ablation of Carta. We report
+the average PCC on HEST.
+Variant
+Ciga
+UNI
+Gigapath
+w/o MS & BCT
+0.340
+0.398
+0.386
+w/o MS
+0.346
+0.406
+0.395
+w/o BCT
+0.351
+0.413
+0.401
+Carta
+0.363
+0.425
+0.412
+Component ablation.
+Table 4 isolates the regional-
+to-local hierarchy and BCT regularization under the
+same training protocol.
+With the UNI encoder fixed,
+adding BCT to the variant without either component
+improves the average PCC from 0.398 to 0.406, while
+adding the multi-scale hierarchy alone yields a larger
+improvement to 0.413.
+Combining both components
+further increases the PCC to 0.425, demonstrating that
+both components contribute and have complementary
+effects. The same ordering holds with Ciga and Gigapath features, suggesting that Carta improves expres-
+sion modeling rather than relying on a specific pathology foundation model.
+Table 5 Cross-scale state propagation on HEST.
+We compare different propagation strategies and
+state representations.
+The best results are high-
+lighted in bold, and the default setting is shaded.
+State
+Transfer
+PCC ↑
+MSE ↓
+Expression
+Global broadcast
+0.414
+1.219
+Expression
+Learned attention
+0.419
+1.208
+Expression
+Nearest parent
+0.421
+1.206
+Latent
+Distance-weighted
+0.419
+1.207
+Expression
+Distance-weighted
+0.425
+1.205
+Cross-scale state propagation.
+Table 5 compares
+different cross-scale transfer strategies and state repre-
+sentations under the same training protocol.
+Among
+expression-state variants, distance-weighted propaga-
+tion achieves the best overall performance, outperform-
+ing global broadcast, learned attention, and nearest-
+parent transfer. Furthermore, replacing explicit expres-
+sion states with latent features under the same distance-
+weighted transfer rule reduces the average PCC from
+0.425 to 0.419 and increases the average MSE from 1.205
+to 1.207. These results demonstrate that both spatially
+weighted propagation and explicit intermediate expres-
+sion reconstruction contribute to effective coarse-to-fine field reconstruction.
+10
+
+
+5
+Conclusion
+We formulated spatial gene expression prediction from histology as field reconstruction, where assayed ST
+locations are treated as irregular observations of a morphology-conditioned expression field. The goal is not
+only to match expression values at measured coordinates, but to preserve the spatial organization of the
+field they sample. We presented Carta, which estimates regional expression states from H&E morphology,
+refines local expression over measured coordinates, and uses bidirectional conditional transport to shape the
+distributional structure of the reconstructed field. Across 16 organ-specific prediction tasks based on HEST
+and STImage-1K4M, Carta improves over strong baselines, with gains concentrated on sparse genes and
+spatially localized expression patterns. These results suggest that a key challenge is not only missing spatial
+context, but also supervision limited to sampled values. By treating spatial expression as a field, Carta
+incorporates regional organization and local heterogeneity into the reconstruction process, leading to more
+faithful spatial expression reconstruction. Limitations and broader impact are discussed in Supplementary
+Material E.
+References
+Maryam Ahmed Al Barashdi, Ahlam Ali, Mary Frances McMullin, and Ken Mills. Protein tyrosine phosphatase
+receptor type c (ptprc or cd45). Journal of clinical pathology, 74(9):548–552, 2021.
+Christopher M. Bishop. Mixture density networks. Technical Report NCRG/94/004, Aston University, Birmingham,
+UK, 1994.
+Jiawen Chen, Muqing Zhou, Wenrong Wu, Jinwei Zhang, Yun Li, and Didong Li. Stimage-1k4m: A histopathology
+image-gene expression dataset for spatial transcriptomics. Advances in neural information processing systems, 37:
+35796–35823, 2024a.
+Richard J Chen, Tong Ding, Ming Y Lu, Drew FK Williamson, Guillaume Jaume, Andrew H Song, Bowen Chen,
+Andrew Zhang, Daniel Shao, Muhammad Shaban, et al. Towards a general-purpose foundation model for compu-
+tational pathology. Nature medicine, 30(3):850–862, 2024b.
+Weiqing Chen, Pengzhi Zhang, Tu N Tran, Yiwei Xiao, Shengyu Li, Vrutant V Shah, Hao Cheng, Kristopher W
+Brannan, Keith Youker, Li Lai, et al.
+A visual–omics foundation model to bridge histopathology with spatial
+transcriptomics. Nature Methods, 22(7):1568–1582, 2025.
+Youngmin Chung, Ji Hun Ha, Kyeong Chan Im, and Joo Sang Lee. Accurate spatial gene expression prediction
+by integrating multi-resolution features. In Proceedings of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition, pages 11591–11600, 2024.
+Ozan Ciga, Tony Xu, and Anne Louise Martel. Self supervised contrastive learning for digital histopathology. Machine
+learning with applications, 7:100198, 2022.
+Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner,
+Mostafa Dehghani, Matthias Minderer, Georg Heigold, Sylvain Gelly, et al.
+An image is worth 16x16 words:
+Transformers for image recognition at scale. arXiv preprint arXiv:2010.11929, 2020.
+Patrick Esser, Robin Rombach, and Bjorn Ommer.
+Taming transformers for high-resolution image synthesis.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pages 12873–12883, 2021.
+Lan Feng, Fan Nie, Yuejiang Liu, and Alexandre Alahi. Tarot: Targeted data selection via optimal transport. arXiv
+preprint arXiv:2412.00420, 2024.
+Aniruddha Ganguly, Debolina Chatterjee, Wentao Huang, Jie Zhang, Alisa Yurovsky, Travis Steele Johnson, and
+Chao Chen. Merge: Multi-faceted hierarchical graph-based gnn for gene expression prediction from whole slide
+histopathology images. In 2025 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR),
+pages 15611–15620. IEEE, 2025.
+GT Gibney, SA Aziz, RL Camp, P Conrad, BE Schwartz, CR Chen, WK Kelly, and HM Kluger. c-met is a prognostic
+marker and potential therapeutic target in clear cell renal cell carcinoma. Annals of Oncology, 24(2):343–349, 2013.
+Leonardo Ferreira Guilhoto, Akshat Kaushal, and Paris Perdikaris. Multimodal scientific learning beyond diffusions
+and flows. arXiv preprint arXiv:2602.00960, 2026.
+11
+
+
+Peter Halmos, Julian Gold, Xinhao Liu, and Benjamin J Raphael. Hierarchical refinement: Optimal transport to
+infinity and beyond. arXiv preprint arXiv:2503.03025, 2025.
+Bryan He, Ludvig Bergenstråhle, Linnea Stenbeck, Abubakar Abid, Alma Andersson, Åke Borg, Jonas Maaskola,
+Joakim Lundeberg, and James Zou. Integrating spatial gene expression and breast tumour morphology via deep
+learning. Nature biomedical engineering, 4(8):827–834, 2020.
+Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun. Deep residual learning for image recognition. In Proceedings
+of the IEEE conference on computer vision and pattern recognition, pages 770–778, 2016.
+Susu Hu, Qinghe Zeng, Nithya Bhasker, Jakob Nikolas Kather, and Stefanie Speidel. Histoprism: Unlocking functional
+pathway analysis from pan-cancer histology via gene expression prediction. arXiv preprint arXiv:2601.21560, 2026.
+Tinglin Huang, Tianyu Liu, Mehrtash Babadi, Wengong Jin, and Rex Ying. Scalable generation of spatial transcrip-
+tomics from histology images via whole-slide flow matching. arXiv preprint arXiv:2506.05361, 2025.
+Guillaume Jaume, Paul Doucet, Andrew H Song, Ming Y Lu, Cristina Almagro-Pérez, Sophia J Wagner, Anurag J
+Vaidya, Richard J Chen, Drew F Williamson, Ahrong Kim, et al. Hest-1k: A dataset for spatial transcriptomics
+and histology image analysis. Advances in Neural Information Processing Systems, 37:53798–53833, 2024.
+Yuran Jia, Junliang Liu, Li Chen, Tianyi Zhao, and Yadong Wang. Thitogene: a deep learning method for predicting
+spatial transcriptomics from histological images. Briefings in Bioinformatics, 25(1):bbad464, 2024.
+Diederik P Kingma and Jimmy Ba. Adam: A method for stochastic optimization. arXiv preprint arXiv:1412.6980,
+2014.
+Christian Ledig, Lucas Theis, Ferenc Huszár, Jose Caballero, Andrew Cunningham, Alejandro Acosta, Andrew Aitken,
+Alykhan Tejani, Johannes Totz, Zehan Wang, et al. Photo-realistic single image super-resolution using a generative
+adversarial network.
+In Proceedings of the IEEE conference on computer vision and pattern recognition, pages
+4681–4690, 2017.
+Miaoge Li, Dongsheng Wang, Xinyang Liu, Zequn Zeng, Ruiying Lu, Bo Chen, and Mingyuan Zhou.
+Patchct:
+Aligning patch set and label set with conditional transport for multi-label image classification. In Proceedings of
+the IEEE/CVF international conference on computer vision, pages 15348–15358, 2023a.
+Xiaoyu Li, Fangfang Zhu, and Wenwen Min. Spadit: diffusion transformer for spatial gene expression prediction using
+scrna-seq. Briefings in Bioinformatics, 25(6):bbae571, 2024.
+Xuemei Li, Zhanghui Yue, Dan Wang, and Lu Zhou. Ptprc functions as a prognosis biomarker in the tumor microen-
+vironment of cutaneous melanoma. Scientific reports, 13(1):20617, 2023b.
+Huidong Liu, Xianfeng Gu, and Dimitris Samaras. Wasserstein gan with quadratic transport cost. In Proceedings of
+the IEEE/CVF international conference on computer vision, pages 4832–4841, 2019.
+Xuepeng Liu, Zheng Jiang, Pinan Zhu, Hanyu Liu, and Chao Li. Hadm-st: Histology-assisted differential modeling for
+spatial transcriptomics generation. In International Workshop on Computational Mathematics Modeling in Cancer
+Analysis, pages 129–138. Springer, 2025.
+Sijia Ma, Qian Chen, Xu Li, Jing Fu, and Le Zhao. Ube2c serves as a prognosis biomarker of uterine corpus endometrial
+carcinoma via promoting tumor migration and invasion. Scientific Reports, 13(1):16899, 2023.
+Michael Mathieu, Camille Couprie, and Yann LeCun. Deep multi-scale video prediction beyond mean square error.
+arXiv preprint arXiv:1511.05440, 2015.
+Rohit Mehra, Sooryanarayana Varambally, Lei Ding, Ronglai Shen, Michael S Sabel, Debashis Ghosh, Arul M Chin-
+naiyan, and Celina G Kleer. Identification of gata3 as a breast cancer prognostic marker by global gene expression
+meta-analysis. Cancer research, 65(24):11259–11264, 2005.
+Gabriel Mejia, Paula Cárdenas, Daniela Ruiz, Angela Castillo, and Pablo Arbeláez. Sepal: spatial gene expression
+prediction from local graphs. In Proceedings of the IEEE/CVF International Conference on computer vision, pages
+2294–2303, 2023.
+Wenwen Min, Zhiceng Shi, Jun Zhang, Jun Wan, and Changmiao Wang. Multimodal contrastive learning for spatial
+gene expression prediction using histology images. Briefings in Bioinformatics, 25(6):bbae551, 2024.
+Taku Monjo, Masaru Koido, Satoi Nagasawa, Yutaka Suzuki, and Yoichiro Kamatani. Efficient prediction of a spatial
+transcriptomics profile better characterizes breast cancer tissue sections without costly experimentation. Scientific
+reports, 12(1):4133, 2022.
+12
+
+
+Yi Niu, Jiashuai Liu, Yingkang Zhan, Jiangbo Shi, Di Zhang, Marika Reinius, Ines Machado, Mireia Crispin-Ortuzar,
+Jialun Wu, Chen Li, et al. Ph2st: Prompt-guided hypergraph learning for spatial transcriptomics prediction in
+whole slide images. Medical Image Analysis, page 104008, 2026.
+Jiarui Ouyang, Yihui Wang, Yihang Gao, Yingxue Xu, Shu Yang, and Hao Chen. Genar: next-scale autoregressive
+generation for spatial gene expression prediction. Medical Image Analysis, page 104232, 2026.
+Minxing Pang, Kenong Su, and Mingyao Li.
+Leveraging information in spatial transcriptomics to predict super-
+resolution gene expression from histology images in tumors. BioRxiv, pages 2021–11, 2021.
+Qin Ren, Yifan Wang, Ruogu Fang, Haibin Ling, and Chenyu You.
+Otsurv: A novel multiple instance learning
+framework for survival prediction with heterogeneity-aware optimal transport.
+In International Conference on
+Medical Image Computing and Computer-Assisted Intervention, pages 439–449. Springer, 2025.
+Sucheng Ren, Qihang Yu, Ju He, Xiaohui Shen, Alan Yuille, and Liang-Chieh Chen. Flowar: Scale-wise autoregressive
+image generation meets flow matching. arXiv preprint arXiv:2412.15205, 2024.
+F Revillion, J Bonneterre, and JP Peyrat.
+Erbb2 oncogene in human breast cancer and its clinical significance.
+European Journal of Cancer, 34(6):791–808, 1998.
+Weixiong Shi, Jing Zhang, Shanqing Huang, Qian Fan, Jiao Cao, Jun Zeng, Lingling Wu, and Chaoyong Yang. Next-
+generation sequencing-based spatial transcriptomics: A perspective from barcoding chemistry. JACS Au, 4(5):1723,
+2024a.
+Zhiceng Shi, Fangfang Zhu, Changmiao Wang, and Wenwen Min. Spatial gene expression prediction from histology
+images with stco. In International Symposium on Bioinformatics Research and Applications, pages 89–100. Springer,
+2024b.
+Patrik L Ståhl, Fredrik Salmén, Sanja Vickovic, Anna Lundmark, José Fernández Navarro, Jens Magnusson, Stefania
+Giacomello, Michaela Asp, Jakub O Westholm, Mikael Huss, et al. Visualization and analysis of gene expression
+in tissue sections by spatial transcriptomics. Science, 353(6294):78–82, 2016.
+Yushen Su, Zhirui Zeng, Dongyun Rong, Yushi Yang, Bei Wu, and Yu Cao. Psmc2, orc5 and krtdap are specific
+biomarkers for hpv-negative head and neck squamous cell carcinoma. Oncology letters, 21(4):289, 2021.
+Peize Sun, Yi Jiang, Shoufa Chen, Shilong Zhang, Bingyue Peng, Ping Luo, and Zehuan Yuan. Autoregressive model
+beats diffusion: Llama for scalable image generation. arXiv preprint arXiv:2406.06525, 2024.
+Weicheng Sun, Ping Zhang, Jinsheng Xu, Weihan Zhang, Yongbin Zeng, and Li Li. Bridging attention fusion-based
+multi-view graph neural networks for spatial gene expression prediction. Pattern Recognition, page 112207, 2025.
+Korawat Tanwisuth, Xinjie Fan, Huangjie Zheng, Shujian Zhang, Hao Zhang, Bo Chen, and Mingyuan Zhou. A
+prototype-oriented framework for unsupervised domain adaptation. Advances in Neural Information Processing
+Systems, 34:17194–17208, 2021.
+Keyu Tian, Yi Jiang, Zehuan Yuan, Bingyue Peng, and Liwei Wang. Visual autoregressive modeling: Scalable image
+generation via next-scale prediction. Advances in neural information processing systems, 37:84839–84865, 2024.
+Shuichi Tsuchida, Makoto Bonkobara, James R McMillan, Masashi Akiyama, Tatsuo Yudate, Yoshinori Aragane,
+Tadashi Tezuka, Hiroshi Shimizu, Ponciano D Cruz Jr, and Kiyoshi Ariizumi. Characterization of kdap, a protein
+secreted by keratinocytes. Journal of investigative dermatology, 122(5):1225–1234, 2004.
+Sipko Van Dam, Urmo Vosa, Adriaan Van der Graaf, Lude Franke, and Joao Pedro de Magalhaes. Gene co-expression
+analysis for functional classification and gene–disease predictions. Briefings in bioinformatics, 19(4):575–592, 2018.
+Yuequn Wang, Jun Wang, Yanyu Xu, Ning Liu, Bin Liu, Yuliang Li, and Guoxian Yu. Fmh2st: foundation model-
+based spatial transcriptomics generation from histological images. Nucleic Acids Research, 53(17):gkaf865, 2025.
+Cameron G Williams, Hyun Jae Lee, Takahiro Asatsuma, Roser Vento-Tormo, and Ashraful Haque. An introduction
+to spatial transcriptomics for biomedical research. Genome medicine, 14(1):68, 2022.
+Jiashuo Wu, Xilong Zhao, Yalan He, Bingyue Pan, Jiyin Lai, Miao Ji, Siyuan Li, Junling Huang, and Junwei Han.
+Idmir: identification of dysregulated mirnas associated with disease based on a mirna–mirna interaction network
+constructed through gene expression data. Briefings in Bioinformatics, 25(4):bbae258, 2024.
+Weiyi Wu, Xinwen Xu, Xingjian Diao, Siting Li, Zhi Wei, Alma Andersson, and Jiang Gui. Hist: A hierarchical sparse
+transformer for cross-modal spatial transcriptomics modeling. arXiv preprint arXiv:2606.14251, 2026.
+13
+
+
+Yulong Wu, Jin Xie, Jing Nie, Jiale Cao, Yuansong Zeng, and Zheng Wang. Danet: spatial gene expression prediction
+from h&e histology images through dynamic alignment. Briefings in Bioinformatics, 26(4):bbaf422, 2025.
+Yi Xiao and Dihua Yu. Tumor microenvironment as a therapeutic target in cancer. Pharmacology & therapeutics,
+221:107753, 2021.
+Ronald Xie, Kuan Pang, Sai Chung, Catia Perciani, Sonya MacParland, Bo Wang, and Gary Bader. Spatially resolved
+gene expression prediction from histology images via bi-modal contrastive learning. Advances in Neural Information
+Processing Systems, 36:70626–70637, 2023.
+Hanwen Xu, Naoto Usuyama, Jaspreet Bagga, Sheng Zhang, Rajesh Rao, Tristan Naumann, Cliff Wong, Zelalem
+Gero, Javier González, Yu Gu, et al. A whole-slide foundation model for digital pathology from real-world data.
+Nature, 630(8015):181–188, 2024.
+Yan Yang, Md Zakir Hossain, Eric Stone, and Shafin Rahman. Spatial transcriptomics analysis of gene expression
+prediction using exemplar guided graph neural network. Pattern Recognition, 145:109966, 2024.
+Jiahui Yu, Yuanzhong Xu, Jing Yu Koh, Thang Luong, Gunjan Baid, Zirui Wang, Vijay Vasudevan, Alexander Ku,
+Yinfei Yang, Burcu Karagol Ayan, et al. Scaling autoregressive models for content-rich text-to-image generation.
+arXiv preprint arXiv:2206.10789, 2(3):5, 2022.
+Yuansong Zeng, Zhuoyi Wei, Weijiang Yu, Rui Yin, Yuchen Yuan, Bingling Li, Zhonghui Tang, Yutong Lu, and
+Yuedong Yang. Spatial transcriptomics prediction from histology jointly through transformer and graph neural
+networks. Briefings in Bioinformatics, 23(5):bbac297, 2022.
+Hang Zhao, Orazio Gallo, Iuri Frosio, and Jan Kautz. Loss functions for image restoration with neural networks.
+IEEE Transactions on computational imaging, 3(1):47–57, 2016.
+Huangjie Zheng and Mingyuan Zhou. Exploiting chain rule and bayes’ theorem to compare probability distributions.
+Advances in Neural Information Processing Systems, 34:14993–15006, 2021.
+Sichen Zhu, Yuchen Zhu, Molei Tao, and Peng Qiu. Diffusion generative modeling for spatially resolved gene expression
+inference from histology images. arXiv preprint arXiv:2501.15598, 2025.
+14
+
+
+Supplementary Material
+A
+Implementation Details
+This section provides supplementary experimental details for Carta. We first describe the implementation
+and training configurations, then introduce the baseline methods used for comparison, and finally present
+the datasets and evaluation protocols.
+A.1
+Training Details and Baseline Settings
+All experiments follow the preprocessing pipeline described in the main text. For each measured spatial
+location, we crop a 224 × 224 histology patch centered at that location and extract its visual representation
+using a frozen pathology foundation model. The resulting patch-level features are used as the input to Carta.
+Unless otherwise specified, we use UNI as the default pathology image encoder.
+For all trainable neural models, we search the learning rate over {10−3, 5 × 10−4, 10−4} and the dropout
+rate over {0, 0.2, 0.5} on HEST-1k under the same cross-validation protocol. All models are optimized using
+Adam (Kingma and Ba, 2014) for up to 100 epochs, with early stopping using a patience of 20 epochs. For
+HEST-1k, we follow the patient-disjoint cross-validation and checkpoint-selection protocol of STFlow (Huang
+et al., 2025) under the official HEST-Bench splits (Jaume et al., 2024). The same procedure is applied to
+Carta and all re-trained baselines. For STImage-1K4M, the architecture and hyperparameters selected on
+HEST-1k are kept fixed without further tuning. All trainable models are optimized using Adam for a fixed
+100 epochs under the same training budget, and the final-epoch checkpoint is used for evaluation.
+To stabilize training, gradient norms are clipped to 1.0 for each model. All pathology foundation model
+parameters are frozen during training. All experiments are conducted on a single NVIDIA RTX A6000 GPU.
+To reduce randomness, we repeat the main experiments with 3 random seeds and report the averaged results.
+For Carta, we set the batch size to 2. Unless otherwise specified, we use the default multi-scale schedule
+Sdef = {12, 22, 42, 82, 122, 162, 202, N}, where N denotes the native spot-level scale of each tissue section. For
+a scale denoted by s2, we use a square spatial partition with S(l)
+x
+= S(l)
+y
+= s, and retain only non-empty bins
+as regional nodes. The interpolation bandwidth in cross-scale expression-state propagation is set to λu = 0.2.
+The model hidden dimension is set to d = 256, and the prediction-head intermediate dimension is set to
+df = 256. The model uses one cross-attention layer for fusing histology features and propagated expression
+states, followed by 4 self-attention Transformer blocks. The number of attention heads is set to 4 for both
+cross-attention and self-attention layers. The number of nearest neighbors is set to 8 for both attention and
+cross-scale KNN interpolation.
+For the BCT objective, we set the loss weight to λBCT = 0.001, the transport temperature to τ = 1,
+the numerical stability constant to δ = 10−6, the source-target balancing coefficient to α = 0.5, and the
+momentum coefficient of the dynamic prior to β = 0.05.
+The dynamic prior is initialized as a uniform
+distribution over gene anchors and updated online during training. These values are used as the default BCT
+configuration unless otherwise specified.
+For the Ciga, Gigapath, and UNI feature baselines, we use the official pretrained weights of the corresponding
+pathology foundation models and train a Random Forest regressor for gene expression prediction. To examine
+whether their performance is limited by the choice of prediction head, we additionally evaluate linear regres-
+sion, ridge regression, and a two-layer MLP in Supplementary Material C.1. The number of trees is set to
+70. For the remaining baselines, we follow their official implementations whenever available. Stem, STFlow,
+HiST, and GenAR also use UNI features by default. The first three take slide-level inputs with batch size
+2; for the last, we adapt its scale hierarchy to the 50-gene setting using {1, 2, 5, 10, 25, 50}. For DANet and
+BLEEP, we construct the expression library using all training-set gene expression profiles, and use the linear
+combination of the top-50 retrieved profiles as the prediction. For STNet, we use ResNet-50 (He et al., 2016)
+as the default image encoder and set the batch size to 128. For HisToGene, we follow the official design and
+use its ViT-based (Dosovitskiy et al., 2020) encoder with slide-level inputs and batch size 2. For TRIPLEX,
+FmH2ST, and MERGE, we preserve their original feature extraction pipelines and core spatial architectures.
+15
+
+
+All baselines are evaluated using the same samples, data partitions, target genes, expression preprocessing,
+and evaluation metrics.
+Table 6 Dataset statistics of HEST-Bench. For each cancer-specific subset, we report the organ type, ST technol-
+ogy, number of patients and samples, evaluation splits, and average number of measured spots.
+IDC
+PRAD
+PAAD
+SKCM
+COAD
+READ
+CCRCC
+HCC
+LUNG
+LYMPH
+Organ
+Breast
+Prostate
+Pancreas
+Skin
+Colon
+Rectum
+Kidney
+Liver
+Lung
+Axillary Lymph Nodes
+Technology
+Xenium
+Visium
+Xenium
+Xenium
+Visium
+Visium
+Visium
+Visium
+Xenium
+Visium
+#Patients
+4
+2
+3
+2
+3
+2
+24
+2
+2
+4
+#Samples
+4
+23
+3
+2
+6
+4
+24
+2
+2
+4
+#Splits
+4
+2
+3
+2
+2
+2
+6
+2
+2
+4
+Avg. spots
+4925
+2454
+2780
+1741
+5079
+1909
+2792
+1941
+1944
+4990
+Table 7 Dataset statistics of our STImage-derived benchmark. We summarize the ST technology, number of
+patients and tissue samples, and average number of measured spots for each organ-level subset.
+Brain
+Breast
+Heart
+Liver
+Pancreas
+Skin
+Technology
+Visium
+Visium / ST
+Visium / ST
+Visium
+Visium
+Visium
+#Patients
+42
+84
+29
+36
+31
+26
+#Samples
+90
+195
+50
+44
+40
+49
+Avg. spots
+3259
+1073
+2171
+2319
+1635
+1235
+A.2
+Dataset
+Table 6 presents the dataset statistics of HEST-Bench. We follow the HEST-Bench (Jaume et al., 2024) setting
+used in prior work, which is constructed from HEST-1k and contains ten organ-specific subsets. HEST-Bench
+covers diverse tissue types and spatial transcriptomics technologies, including Visium and Xenium. Following
+the standard evaluation protocol, we adopt patient-stratified cross-validation on HEST-Bench to avoid data
+leakage caused by samples from the same patient appearing in both training and test sets. For each dataset,
+the model predicts the top 50 highly variable genes, and Pearson correlation coefficient is used as the primary
+evaluation metric.
+In addition to HEST-Bench, we construct an STImage-derived benchmark based on STImage-1K4M (Chen
+et al., 2024a). Specifically, we select samples for each organ and use a patient-disjoint 80/20 train/test split.
+Different from the strictly single-platform setting used in prior work, our constructed benchmark contains
+organ-specific subsets with both single-platform and partially mixed-platform compositions.
+Most organ
+subsets are collected from a single spatial transcriptomics technology, while some subsets contain samples
+from both ST and Visium platforms. This setting introduces moderate platform heterogeneity in part of the
+benchmark and provides a more challenging evaluation scenario for testing model robustness across tissue
+and measurement conditions.
+To ensure fair comparison, all samples are processed with the same preprocessing pipeline, including image
+patch extraction, coordinate normalization, gene expression normalization, gene selection, and train/test
+splitting. The platform information is not used as an additional supervision signal, but is retained as part
+of the benchmark difficulty. For transparency, we report the technology composition of each organ subset in
+Table 7. As in HEST-Bench, the model predicts the top 50 highly variable genes, and Pearson correlation
+coefficient is used as the evaluation metric.
+B
+Supplementary Derivations of the Method
+This section gives implementation details for Carta that are omitted from the main text.
+We describe
+coordinate normalization and regional node construction, distance-weighted propagation across scales, the
+local geometry-aware attention operator, and the gene-anchor prior used in the bidirectional conditional
+transport objective.
+16
+
+
+B.1
+Coordinate Binning and Regional Node Aggregation
+For each tissue section, Carta constructs regional nodes by grouping measured locations at different spatial
+scales. Let the raw coordinate of spot i be craw
+i
+= (ai, bi). We first normalize coordinates within each tissue
+section. Let
+s = max (amax −amin, bmax −bmin) .
+(19)
+Then,
+˜ai = ai −amin
+s + ϵ
+,
+˜bi = bi −bmin
+s + ϵ
+.
+(20)
+where ϵ = 10−6 is used for numerical stability. We write ˜ci = (˜ai,˜bi). All binning and distance computations
+below use the normalized coordinates. At scale l, the normalized coordinate frame is divided into S(l)
+x × S(l)
+y
+bins. The bin indices for spot i are:
+b(l)
+i,x = min
+j
+S(l)
+x ˜ai
+k
+, S(l)
+x −1
+
+,
+b(l)
+i,y = min
+j
+S(l)
+y ˜bi
+k
+, S(l)
+y
+−1
+
+.
+(21)
+Using zero-based indexing, the cell index is:
+cell(l)(i) = b(l)
+i,yS(l)
+x + b(l)
+i,x.
+(22)
+We keep cells that contain at least one measured location. The j-th retained cell at scale l defines a regional
+node: R(l)
+j
+= {i : cell(l)(i) = j}. For each regional node, we average the histology embeddings and normalized
+coordinates of the locations it contains:
+h(l)
+j
+=
+1
+|R(l)
+j |
+X
+i∈R(l)
+j
+hi,
+˜c(l)
+j
+=
+1
+|R(l)
+j |
+X
+i∈R(l)
+j
+˜ci.
+(23)
+For the finest scale, each node corresponds to one measured ST location, so h(L)
+i
+= hi, ˜c(L)
+i
+= ˜ci. This
+construction keeps the hierarchy tied to measured assay coordinates rather than to a regular image grid.
+B.2
+Cross-Scale Expression-State Propagation
+For l ≥2, expression states are passed from scale l −1 to scale l by distance-weighted interpolation. For
+node i at scale l, let N (l)
+i
+denote its K nearest nodes from scale l −1, using normalized coordinates. The
+propagated expression state is:
+p(l)
+i
+=
+X
+j∈N (l)
+i
+w(l)
+ij ˆy(l−1)
+j
+,
+(24)
+where:
+w(l)
+ij =
+exp
+
+−∥˜c(l)
+i
+−˜c(l−1)
+j
+∥2
+2/λu
+
+P
+j′∈N (l)
+i
+exp
+
+−∥˜c(l)
+i
+−˜c(l−1)
+j′
+∥2
+2/λu
+.
+(25)
+The bandwidth λu > 0 controls the locality of interpolation. Smaller values emphasize nearby nodes, while
+larger values average over a wider neighborhood.
+At the coarsest scale, no previous scale is available. As described in the main text, Carta initializes the
+expression condition with a learnable gene-wise Gaussian prior:
+p(1) = µ + exp(log σ) ⊙ϵ,
+ϵ ∼N(0, I).
+(26)
+For every coarsest-scale node i, we set p(1)
+i
+= p(1) during training. At evaluation time, we use the mean state
+p(1)
+i
+= µ unless otherwise specified.
+17
+
+
+B.3
+Geometry-Aware Attention Module
+Carta uses geometry-aware attention to exchange information among nearby nodes. The operator (Huang
+et al., 2025) is used in two places in Carta: cross-scale conditional fusion and within-scale self-attention.
+The two modules share the same geometric attention form but differ in how queries, keys, and values are
+constructed.
+Let M(l)
+i
+denote the within-scale spatial neighborhood of node i at scale l. For a neighbor j ∈M(l)
+i , we first
+compute the relative coordinate and distance:
+r(l)
+ij = ˜c(l)
+j
+−˜c(l)
+i ,
+d(l)
+ij = ∥r(l)
+ij ∥2.
+(27)
+We then transform r(l)
+ij into a set of frame-aware coordinate features {ϕm(r(l)
+ij )}M
+m=1. The geometric edge
+feature is then computed as
+ρ(l)
+ij = 1
+M
+M
+X
+m=1
+ψe
+h
+ϕm(r(l)
+ij ), d(l)
+ij
+i
+,
+(28)
+where ψe(·) is an MLP edge encoder and M is the number of frames. We use ρ(l)
+ij for geometric edge features
+to avoid confusion with the expression-condition embedding defined below.
+For cross-scale conditional fusion, the histology representation provides the query, and the propagated ex-
+pression state provides keys and values. Since p(l)
+i
+∈RG and the attention module operates in the model
+dimension, we first project the expression condition:
+e(l)
+i
+= Wpp(l)
+i
+∈Rd.
+(29)
+The query, key, and value are then:
+qcross
+i
+= W cross
+q
+LN(z(l)
+i ),
+[kcross
+j
+, vcross
+j
+] = W cross
+kv
+LN(e(l)
+j ),
+j ∈M(l)
+i .
+(30)
+For within-scale self-attention, query, key, and value are all generated from the current node features:
+[qself
+i
+, kself
+i
+, vself
+i
+] = W self
+qkv LN(z(l)
+i ).
+(31)
+Given a query qi, neighbor keys {kj}, values {vj}, and edge features {ρ(l)
+ij }, the geometry-aware attention
+logit is:
+aij = ψa([qi, kj, ρ(l)
+ij ]),
+(32)
+where ψa(·) is an MLP that outputs a scalar logit. The attention weights are normalized within the neigh-
+borhood:
+Aij =
+exp(aij)
+P
+j′∈M(l)
+i exp(aij′).
+(33)
+The message aggregates both value features and geometric edge features:
+mi = ψo
+
+
+
+
+
+X
+j∈M(l)
+i
+Aijvj,
+X
+j∈M(l)
+i
+Aijρ(l)
+ij
+
+
+
+
+,
+(34)
+where ψo(·) maps the concatenated vector back to the model dimension.
+In cross-scale conditional fusion, this message is denoted by mcross
+i
+and is used to inject the propagated
+expression condition into the histology representation:
+¯z(l)
+i
+= z(l)
+i
++ mcross
+i
+,
+˜z(l)
+i
+= ¯z(l)
+i
++ FFNcross
+
+LN(¯z(l)
+i )
+
+.
+(35)
+Here, ˜z(l)
+i
+denotes the node feature after conditioning on the transferred expression state.
+18
+
+
+The conditioned features are then passed to the within-scale encoder. Here we set:
+z(l)
+i,0 = ˜z(l)
+i .
+(36)
+For the r-th within-scale encoder layer, geometry-aware self-attention produces a message mself
+i,r , followed by
+an FFN update:
+z(l)
+i,r+ 1
+2 = z(l)
+i,r + mself
+i,r ,
+z(l)
+i,r+1 = z(l)
+i,r+ 1
+2 + FFNself
+
+LN(z(l)
+i,r+ 1
+2 )
+
+.
+(37)
+After R within-scale encoder layers, the output feature is:
+u(l)
+i
+= z(l)
+i,R.
+(38)
+This feature is passed to the prediction head at scale l.
+B.4
+Gene Anchors and Dynamic Prior Updates in BCT
+BCT is applied between the intermediate features of the prediction head and gene anchors defined by the
+output layer. At scale l, the prediction head first produces an intermediate feature:
+f (l)
+i
+= ϕ1(u(l)
+i ) = LN
+
+GELU
+
+W1u(l)
+i
++ b1
+
+∈Rdf .
+(39)
+The expression prediction is:
+ˆy(l)
+i
+= ψ
+
+Wof (l)
+i
++ bo
+
+,
+(40)
+where W1 ∈Rdf ×d, b1 ∈Rdf , Wo ∈RG×df , and bo ∈RG. The activation ψ is set to softplus for non-negative
+expression targets and to the identity map for standardized targets.
+Each row of the shared output projection is treated as a gene anchor:
+gk = sg(Wo[k, :]) ,
+k = 1, . . . , G.
+(41)
+Thus, the same latent directions used to predict gene expression also define the gene-anchor space in BCT.
+Given node feature f (l)
+i
+and gene anchor gk, the similarity matrix is:
+S(l)
+ki = g⊤
+k f (l)
+i .
+(42)
+The corresponding cosine transport cost is:
+D(l)
+ki = 1 −
+g⊤
+k f (l)
+i
+∥gk∥2∥f (l)
+i ∥2
+.
+(43)
+Because gene activity can be uneven within a mini-batch, BCT maintains a dynamic prior q ∈∆G−1 over
+gene anchors, where:
+∆G−1 =
+(
+q ∈RG
++ :
+G
+X
+k=1
+qk = 1
+)
+.
+The prior is initialized uniformly:
+q(0)
+k
+= 1
+G,
+k = 1, . . . , G.
+(44)
+During each forward pass, we compute detached node-to-anchor assignments using the current prior:
+πold,(l)
+ki
+= softmaxk
+ 
+sg(S(l)
+ki )
+τ
++ log(qk + δ)
+!
+,
+(45)
+where τ is the temperature, and δ = 10−6 is used for numerical stability.
+19
+
+
+We estimate the batch-level gene-anchor usage by averaging these detached assignments over the nodes used
+in the current BCT computation at scale l:
+¯q(l)
+k
+=
+1
+N (l)
+N (l)
+X
+i=1
+πold,(l)
+ki
+.
+(46)
+The prior is updated by momentum outside backpropagation:
+qk ←(1 −β)qk + β¯q(l)
+k .
+(47)
+Since both q and ¯q(l) lie in the probability simplex, this update preserves normalization up to numerical
+precision. In implementation, we renormalize q after the update. The updated prior is used in the node-to-
+anchor transport weights:
+πs,(l)
+ki
+= softmaxk
+ 
+S(l)
+ki
+τ
++ log(qk + δ)
+!
+.
+(48)
+The corresponding loss is:
+L(l)
+s
+=
+α
+N (l)
+N (l)
+X
+i=1
+G
+X
+k=1
+D(l)
+ki πs,(l)
+ki
+.
+(49)
+This term assigns each spatial node to gene anchors while accounting for gene-level imbalance through the
+dynamic prior. The reverse transport weights assign each gene anchor to spatial nodes:
+πt,(l)
+ki
+= softmaxi
+ 
+S(l)
+ki
+τ
+!
+.
+(50)
+The reverse-direction loss is:
+L(l)
+t
+= (1 −α)
+G
+X
+k=1
+qk
+N(l)
+X
+i=1
+D(l)
+ki πt,(l)
+ki .
+(51)
+This direction encourages each gene anchor to be supported by spatial nodes, rather than concentrating the
+alignment on a small set of frequent responses. The parameter α ∈[0, 1] balances the two transport directions.
+The BCT loss at scale l is:
+L(l)
+BCT = L(l)
+s + L(l)
+t .
+(52)
+The multi-scale BCT regularizer is:
+LBCT = 1
+L
+L
+X
+l=1
+L(l)
+BCT.
+(53)
+Regression supervision is applied at the finest scale:
+Lreg = MSE( ˆY(L), Y).
+(54)
+The final objective is:
+L = Lreg + λBCTLBCT,
+(55)
+where λBCT controls the strength of transport regularization.
+C
+Additional Experiments
+This section provides additional experiments to further characterize Carta and its key design choices. We
+first examine stronger prediction heads built on frozen pathology features.
+We then evaluate the field-
+reconstruction formulation through prediction at held-out spatial coordinates and spatial field diagnostics.
+Next, we examine the regional-to-local reconstruction design, including the scale schedule, cross-scale fusion,
+the coarsest-scale initial state, and scale-wise supervision. We further analyze BCT through hyperparame-
+ter sensitivity, gene-anchor construction, and the relationship between gene-anchor geometry and gene co-
+expression. Finally, we report computational efficiency. Together, these experiments complement the main
+results and provide a more complete characterization of Carta’s reconstruction behavior, design choices, and
+computational cost.
+20
+
+
+C.1
+Ablation on Pathology Features
+Table 8 compares different prediction heads applied to the same frozen pathology features from Ciga, Giga-
+path, and UNI. We evaluate Random Forest, linear regression, ridge regression, and a two-layer MLP while
+keeping the pretrained feature extractors fixed. Hyperparameters are selected on HEST following the same
+cross-validation and model-selection protocol as in the main experiments.
+Table 8 Comparison of prediction heads on frozen pathology foundation-model features. Average PCC on
+HEST is reported for Ciga, Gigapath, and UNI.
+Predictor
+Ciga
+Gigapath
+UNI
+Random Forest
+0.281
+0.327
+0.332
+Linear regression
+0.249
+0.232
+0.269
+Ridge regression
+0.294
+0.346
+0.342
+2-layer MLP
+0.303
+0.353
+0.356
+Carta
+0.363
+0.412
+0.425
+Across all three pathology encoders, the feature-only predictors remain below Carta. The best average PCC
+achieved using frozen Ciga, Gigapath, and UNI features is 0.303, 0.353, and 0.356, respectively, compared
+with 0.363, 0.412, and 0.425 for Carta. This corresponds to gains of 0.060, 0.059, and 0.069 PCC. These
+results indicate that pathology features alone do not fully explain the prediction performance, and that the
+spatial expression modeling in Carta provides additional predictive information.
+C.2
+Field Reconstruction from Partial Spatial Support
+To evaluate Carta under incomplete spatial support, we hold out 10%, 25%, or 50% of measured coordinates
+using either random or contiguous spatial masking. For contiguous masking, we randomly select a spot as
+the center and mask its nearest neighbors by Euclidean distance until the specified ratio is reached. These
+locations are excluded from the finest-scale support, coarse-scale binning, and attention neighborhoods, and
+their expression labels are used only for evaluation. At inference, each held-out location is predicted from its
+H&E patch together with the expression context reconstructed from the retained coordinates. This setting
+tests whether Carta can recover omitted spatial expression under both randomly distributed and spatially
+concentrated missing support.
+As shown in Table 9, Carta achieves the highest PCC across all masking ratios under both settings, outper-
+forming STFlow by 0.0255 and 0.0265 PCC on average under random and contiguous masking, respectively.
+Under random masking, Carta maintains stable performance as the held-out ratio increases from 10% to
+50%. Under contiguous masking, Carta consistently outperforms the compared methods even when entire
+spatial regions are excluded. UNI+RF, which predicts expression from local histology alone, and kNN-Pred,
+which interpolates from retained spatial locations, remain substantially weaker. These results demonstrate
+the effectiveness of Carta in reconstructing spatial gene expression fields under incomplete spatial support,
+even when entire spatial regions are missing.
+C.3
+Spatial Field Reconstruction Diagnostics
+Diagnostics beyond gene-wise correlation.
+Since PCC mainly measures gene-wise correlation, we further intro-
+duce several spatial field diagnostics to evaluate whether the reconstructed expression maps preserve regional
+structure and localized activation patterns.
+Region MAE first partitions each tissue section into spatial
+regions using K-means on normalized coordinates and compares the average predicted and measured expres-
+sion within each region; it measures whether the regional expression intensity is correctly reconstructed. Var.
+Log Error compares the variance of predicted and measured regional expression in log space; a lower value
+indicates that the model better preserves field-level variability and is less prone to over-smoothing or noisy
+over-dispersion. Top-10 IoU computes the intersection-over-union between the predicted and ground-truth
+top-10% high-expression locations, measuring the spatial overlap of localized activation regions.
+Top-10
+Recall measures the fraction of ground-truth top-10% high-expression locations covered by the predicted
+21
+
+
+Table 9 Prediction under partial spatial support. We evaluate prediction at held-out coordinates under random
+and contiguous spatial masking. All methods within each setting are evaluated on the same held-out coordinates,
+with results averaged over five fixed masking seeds.
+Method
+Random masking
+Contiguous masking
+10%
+25%
+50%
+10%
+25%
+50%
+UNI+RF
+0.3320
+0.3312
+0.3316
+0.2516
+0.2771
+0.2970
+kNN-Pred
+0.3373
+0.3320
+0.3205
+0.1378
+0.1313
+0.1220
+STFlow
+0.3838
+0.3834
+0.3836
+0.3033
+0.3232
+0.3459
+Carta
+0.4101
+0.4093
+0.4080
+0.3267
+0.3510
+0.3743
+Table 10 Spatial field diagnostics on HEST. We report regional error, variance consistency, and recovery of
+spatially selective activation.
+Method
+Region MAE ↓
+Var. Log Error ↓
+Top-10 IoU ↑
+Top-10 Recall ↑
+STFlow
+0.524
+2.965
+0.176
+0.284
+Carta w/o BCT
+0.513
+2.823
+0.180
+0.282
+Carta
+0.487
+2.651
+0.191
+0.293
+top-10% regions, reflecting whether the model misses true localized activation. All metrics are first computed
+within each test slide and then aggregated at the organ level.
+Results on field-level structure.
+Table 10 shows that Carta improves over STFlow on all four spatial field
+diagnostics. Carta reduces Region MAE from 0.524 to 0.487, indicating better reconstruction of regional
+expression intensity. It also lowers Var. Log Error from 2.965 to 2.651, suggesting that the predicted field
+better preserves expression variability rather than collapsing to an over-smoothed map. For spatially selective
+activation, Carta improves both Top-10 IoU and Top-10 Recall, showing better recovery of localized activated
+regions. Carta w/o BCT consistently lies between STFlow and the full model on most metrics, indicating
+that BCT further improves the preservation of regional expression structure and localized activation patterns.
+These results support our formulation of spatial gene expression prediction as field reconstruction rather than
+independent coordinate-level regression.
+Table 11 Ablation study on multi-scale schedule design. We report organ-wise PCC on HEST under different
+multi-scale schedules. N denotes the native spot-level scale of each tissue section.
+Strategy
+Schedule
+CCRCC
+COAD
+HCC
+IDC
+LUNG
+LYMPH
+PAAD
+PRAD
+READ
+SKCM
+Avg.
+Very sparse
+Ssp
+0.328
+0.347
+0.120
+0.581
+0.613
+0.303
+0.503
+0.406
+0.243
+0.691
+0.414
+w/o early coarse
+Swc
+0.327
+0.339
+0.118
+0.577
+0.610
+0.308
+0.507
+0.399
+0.237
+0.685
+0.411
+Finer late
+Sfine
+0.339
+0.369
+0.130
+0.594
+0.624
+0.318
+0.518
+0.420
+0.258
+0.710
+0.428
+Larger pre-native
+Slarge
+0.340
+0.357
+0.128
+0.596
+0.622
+0.310
+0.514
+0.419
+0.260
+0.695
+0.424
+Default
+Sdef
+0.335
+0.363
+0.132
+0.595
+0.621
+0.315
+0.516
+0.422
+0.245
+0.703
+0.425
+Schedule definitions.
+Ssp
+= {12, 82, 202, N}; Swc
+= {82, 122, 162, 202, N}; Sdef
+= {12, 22, 42, 82, 122, 162, 202, N}; Sfine
+=
+{12, 22, 42, 82, 102, 122, 142, 162, 182, 202, N}; Slarge = {12, 22, 42, 82, 122, 162, 202, 282, N}.
+C.4
+Scale Schedule Design
+Table 11 studies how the choice of scale schedule affects field reconstruction. The two reduced schedules
+perform worse: the sparse schedule Ssp reaches an average PCC of 0.414, and the schedule without early
+coarse stages Swc reaches 0.411. These drops indicate that Carta benefits from both early regional states and
+intermediate transitions between regional and local predictions. Adding denser late-stage scales improves
+the average PCC to 0.428 for Sfine, showing that refinement near the measured coordinates is useful. The
+larger pre-final schedule Slarge reaches 0.424, suggesting that adding a single larger intermediate layout is less
+effective than maintaining a balanced sequence of regional and near-coordinate scales. The default schedule
+Sdef obtains 0.425 average PCC, within 0.003 of Sfine, while using a more compact scale sequence.
+We
+therefore use Sdef in the main experiments.
+22
+
+
+Table 12 Organ-wise ablation study of cross-scale fusion strategies on HEST. We report PCC and MSE for
+each organ using UNI as the default pathology foundation model. All variants use the same training configuration,
+multi-scale reconstruction schedule, and BCT configuration, except for the way propagated expression states are fused
+with current-scale histology features. Best and second-best results are highlighted in bold and underlined, respectively.
+Metric
+Fusion strategy
+Organ
+Avg.
+CCRCC
+COAD
+HCC
+IDC
+LUNG
+LYMPH
+PAAD
+PRAD
+READ
+SKCM
+PCC
+↑
+Concat + Linear
+0.315
+0.364
+0.119
+0.591
+0.620
+0.310
+0.506
+0.418
+0.239
+0.695
+0.418
+Linear + Add
+0.309
+0.360
+0.121
+0.590
+0.618
+0.306
+0.505
+0.420
+0.234
+0.700
+0.416
+Cross-attention
+0.335
+0.363
+0.132
+0.595
+0.621
+0.315
+0.516
+0.422
+0.245
+0.703
+0.425
+MSE
+↓
+Concat + Linear
+0.516
+1.828
+0.403
+2.689
+2.016
+0.492
+1.382
+0.538
+0.301
+1.925
+1.209
+Linear + Add
+0.514
+1.837
+0.404
+2.676
+2.016
+0.542
+1.380
+0.540
+0.304
+1.906
+1.212
+Cross-attention
+0.508
+1.853
+0.415
+2.656
+2.018
+0.528
+1.346
+0.550
+0.305
+1.872
+1.205
+C.5
+Cross-scale Fusion Strategy
+Table 12 compares different strategies for fusing propagated coarse-scale expression states with current-scale
+histology features. The concat + linear strategy directly concatenates the two representations and projects
+them back to the hidden space, while the linear + add strategy first maps the expression state into the
+histology feature space and then performs residual addition. Although these two simple fusion strategies can
+inject coarse-scale expression information, they treat the propagated expression state as a fixed feature-level
+condition and do not explicitly model local spatial correspondence during fusion.
+In contrast, the default cross-attention fusion uses current-scale histology features as queries and propagated
+expression states as keys and values, with geometric edge features incorporated into the attention computation.
+This allows each node to selectively aggregate expression conditions from its local spatial neighborhood in
+a content-adaptive and geometry-aware manner. As shown in Table 12, cross-attention achieves the best
+average PCC of 0.425, outperforming concat + linear fusion (0.418) and linear + add fusion (0.416). It also
+obtains the lowest average MSE of 1.205.
+The organ-wise results further show that cross-attention brings consistent gains in PCC across most organs,
+achieving the best result on nine out of ten organs. This suggests that adaptive cross-scale conditioning
+is more effective for preserving relative spatial expression variation than simple feature concatenation or
+addition. Meanwhile, concat + linear and linear + add obtain competitive MSE on some organs, indicating
+that simple fusion may still reduce point-wise errors in certain cases. However, their lower PCC suggests
+weaker recovery of spatial expression patterns. Overall, these results support our design choice of using local
+geometry-aware cross-attention for cross-scale expression fusion in Carta.
+Table 13 Organ-wise ablation study of the initial expression state on HEST. We report PCC and MSE for
+each organ using UNI as the default pathology foundation model. All variants use the same multi-scale reconstruction
+schedule and BCT configuration. They differ only in whether a small stochastic perturbation is injected into the
+learnable coarsest-scale expression state during training. Evaluation is performed with deterministic initialization.
+Best results are highlighted in bold, and the default setting is shaded.
+Metric
+Initial state during training
+Organ
+Avg.
+CCRCC
+COAD
+HCC
+IDC
+LUNG
+LYMPH
+PAAD
+PRAD
+READ
+SKCM
+PCC
+↑
+Learnable state
+0.317
+0.367
+0.129
+0.590
+0.618
+0.311
+0.506
+0.414
+0.238
+0.701
+0.419
+Learnable state + perturb
+0.335
+0.363
+0.132
+0.595
+0.621
+0.315
+0.516
+0.422
+0.245
+0.703
+0.425
+MSE
+↓
+Learnable state
+0.517
+1.864
+0.410
+2.671
+2.022
+0.514
+1.349
+0.537
+0.296
+1.993
+1.217
+Learnable state + perturb
+0.508
+1.853
+0.415
+2.656
+2.018
+0.528
+1.346
+0.550
+0.305
+1.872
+1.205
+C.6
+Training-time Perturbation of Initial State
+Table 13 studies the effect of training-time perturbation on the coarsest-scale initial expression state. Since
+Carta is formulated as deterministic field reconstruction at evaluation, both variants use the same determin-
+istic initialization at test time. The only difference is whether a small stochastic perturbation is added to the
+learnable initial state during training.
+23
+
+
+Adding this perturbation increases the average PCC from 0.419 to 0.425 and decreases the average MSE
+from 1.217 to 1.205. This suggests that training-time perturbation provides useful regularization for the
+coarse-to-fine reconstruction path and prevents the model from relying too strongly on a fixed initial state.
+The organ-wise results show that the perturbation improves most tasks, while the deterministic learnable
+state remains competitive on a few organs. Since both variants use deterministic initialization at evaluation,
+this comparison isolates the effect of training-time perturbation. In Carta, we therefore use the perturbed
+learnable state during training and deterministic mean initialization during evaluation.
+Table 14 Scale-wise MSE Supervision Analysis on HEST. We compare MSE supervision applied only at the
+finest scale with a variant that applies MSE supervision at every reconstruction scale. Best results are highlighted in
+bold, and the finest-scale-only setting is shaded.
+Metric
+Supervision
+Organ
+Avg.
+CCRCC
+COAD
+HCC
+IDC
+LUNG
+LYMPH
+PAAD
+PRAD
+READ
+SKCM
+PCC
+↑
+MSE at every scale
+0.296
+0.355
+0.122
+0.570
+0.617
+0.305
+0.501
+0.417
+0.174
+0.694
+0.405
+Finest-scale only
+0.335
+0.363
+0.132
+0.595
+0.621
+0.315
+0.516
+0.422
+0.245
+0.703
+0.425
+MSE
+↓
+MSE at every scale
+0.525
+1.821
+0.413
+3.001
+2.023
+0.529
+1.334
+0.532
+0.317
+2.004
+1.250
+Finest-scale only
+0.508
+1.853
+0.415
+2.656
+2.018
+0.528
+1.346
+0.550
+0.305
+1.872
+1.205
+C.7
+Scale-wise Supervision Analysis
+Intermediate-scale expression targets are obtained by aggregating spot-level measurements within spatial bins,
+and thus provide approximate regional summaries rather than independently measured expression profiles.
+Imposing direct MSE supervision on these targets may overconstrain intermediate predictions and encourage
+over-smoothing, potentially suppressing localized expression variations.
+We therefore supervise the final
+predictions at the original measured coordinates, allowing intermediate expression states to guide subsequent
+refinement without being forced to fit potentially imprecise regional averages. To validate this design choice,
+we compare the default objective with an alternative that applies MSE supervision at every reconstruction
+scale. As shown in table 14, the latter consistently reduces PCC across all 10 organs, lowering the average
+from 0.425 to 0.405, while increasing the average MSE from 1.205 to 1.250. These results support our choice to
+avoid direct MSE supervision at intermediate scales, as additional constraints on aggregation-derived targets
+do not improve final field reconstruction.
+C.8
+BCT Hyperparameter Sensitivity
+Table 15 Sensitivity analysis of BCT hyperparame-
+ters. The default setting is highlighted.
+λBCT
+PCC↑
+MSE↓
+0
+0.413
+1.225
+0.001
+0.425
+1.205
+0.01
+0.417
+1.220
+(a) λBCT
+τ
+PCC↑
+MSE↓
+0.5
+0.419
+1.217
+1
+0.425
+1.205
+2
+0.421
+1.215
+(b) Temperature τ
+α
+PCC↑
+MSE↓
+0
+0.420
+1.213
+0.5
+0.425
+1.205
+1
+0.421
+1.211
+(c) Balance α
+β
+PCC↑
+MSE↓
+0
+0.422
+1.212
+0.05
+0.425
+1.205
+0.1
+0.423
+1.210
+(d) Momentum β
+Table 15 studies the sensitivity of BCT to its
+key hyperparameters on HEST. Overall, Carta re-
+mains stable under different BCT configurations,
+while the default setting consistently achieves the
+best average PCC and MSE. When λBCT = 0, the
+model degenerates to the variant without BCT,
+leading to a clear drop in PCC from 0.425 to
+0.413 and an increase in MSE from 1.205 to
+1.225. This confirms the effectiveness of BCT be-
+yond point-wise regression.
+Increasing λBCT to
+0.01 also degrades performance, suggesting that an
+overly strong BCT constraint may interfere with
+coordinate-level expression fitting.
+For the temperature τ, the best performance is obtained at τ = 1.
+A smaller temperature makes the
+anchor assignment sharper, while a larger temperature produces smoother assignments; both variants slightly
+reduce performance. For the balance coefficient α, using both transport directions with α = 0.5 outperforms
+using either direction alone, indicating that bidirectional conditional transport is beneficial for aligning node
+representations and gene anchors. Finally, the momentum coefficient β = 0.05 gives the best results among
+the tested values. The setting β = 0 disables the momentum update of the gene-anchor prior; since the
+prior is initialized uniformly, this setting effectively reduces BCT to the variant without a dynamic prior.
+24
+
+
+Compared with β = 0 or β = 0.1, the moderate update rate β = 0.05 provides a more stable dynamic prior
+for gene-anchor assignment.
+Table 16 Organ-wise ablation study of gene-anchor design in BCT on HEST. We report PCC and MSE for
+each organ using UNI as the default pathology foundation model. All variants use the same training configuration
+and BCT hyperparameters, except for the source of gene anchors. Best and second-best results are highlighted in
+bold and underlined, respectively.
+Metric
+BCT variant
+Organ
+Avg.
+CCRCC
+COAD
+HCC
+IDC
+LUNG
+LYMPH
+PAAD
+PRAD
+READ
+SKCM
+PCC
+↑
+w/o BCT
+0.316
+0.352
+0.119
+0.576
+0.612
+0.308
+0.517
+0.412
+0.238
+0.683
+0.413
+Separate anchors
+0.330
+0.366
+0.118
+0.585
+0.618
+0.310
+0.505
+0.421
+0.248
+0.701
+0.420
+Prediction-head anchors
+0.335
+0.363
+0.132
+0.595
+0.621
+0.315
+0.516
+0.422
+0.245
+0.703
+0.425
+MSE
+↓
+w/o BCT
+0.498
+1.822
+0.420
+2.760
+1.987
+0.556
+1.294
+0.566
+0.304
+2.040
+1.225
+Separate anchors
+0.499
+1.837
+0.403
+2.666
+2.040
+0.517
+1.345
+0.568
+0.284
+1.957
+1.212
+Prediction-head anchors
+0.508
+1.853
+0.415
+2.656
+2.018
+0.528
+1.346
+0.550
+0.305
+1.872
+1.205
+C.9
+Gene-anchor Design in BCT
+Table 16 presents an organ-wise comparison of different gene-anchor designs in BCT. Compared with the
+variant without BCT, using separate learnable anchors improves the average PCC from 0.413 to 0.420 and
+reduces the average MSE from 1.225 to 1.212, indicating that an explicit gene-anchor space provides useful
+structure beyond point-wise regression. However, the default design that uses the prediction-head weights
+as gene anchors achieves the best overall performance, further improving the average PCC to 0.425 and
+reducing the average MSE to 1.205. This suggests that the latent directions directly responsible for gene-
+wise expression prediction provide a more consistent anchor space than separately learned anchors.
+The organ-wise results also show that lower MSE does not always correspond to higher PCC. For example, in
+CCRCC, COAD and LUNG, the variant without BCT obtains competitive or even lower MSE, but its PCC
+is clearly lower than that of the BCT-based variants. This indicates that point-wise MSE alone cannot fully
+supervise the reconstruction of spatial expression patterns. While MSE mainly measures absolute prediction
+error, PCC better reflects whether the predicted expression preserves the relative spatial variation across
+spots. Therefore, the improvement brought by BCT is not merely a reduction of point-wise error, but a
+better preservation of expression structures and gene-wise variation patterns.
+CCRCC
+COAD
+HCC
+IDC
+LUNG
+LYMPH_IDC
+PAAD
+PRAD
+READ
+SKCM
+0.00
+0.25
+0.50
+0.75
+Mean Spearman Correlation
+Anchor–Coexpression Correlation
+w/o BCT
+Carta
+Figure 5 Association between gene-anchor geometry and gene co-expression across cancer types. For
+each patient-disjoint HEST fold, we calculate the Spearman correlation between pairwise cosine similarities of the
+learned gene anchors and gene co-expression computed exclusively from the corresponding training spots. The bars
+report the mean correlation across folds belonging to the same cancer type for Carta and its variant without BCT.
+25
+
+
+C.10
+Relation to Gene Co-expression
+As shown in Figure 5, the learned gene-anchor geometry exhibits positive mean correlations with gene co-
+expression across all evaluated cancer types. The association is particularly strong for LUNG, SKCM, and
+PAAD, while relatively weaker correlations are observed for PRAD, HCC, and LYMPH_IDC. Compared
+with the variant without BCT, Carta achieves higher mean correlations in seven of the ten cancer types, with
+particularly clear improvements on CCRCC, HCC, LYMPH_IDC, and READ. Overall, the mean correlation
+increases from 0.39 without BCT to 0.47 with BCT. These results suggest that the expression-supervised gene-
+anchor space used by BCT reflects gene co-expression structure, despite substantial variation in correlation
+strength across cancer types. This observation is consistent with the gene-aware design of BCT, where each
+gene is represented by a dedicated anchor and the bidirectional assignment encourages each gene anchor
+to receive support from spatial nodes rather than concentrating the matching on a small set of frequently
+activated gene responses.
+Table 17 Efficiency comparison on HEST. We report trainable parameters, inference time normalized to 10,000
+spots, and average PCC for representative neural methods. Feature extraction time is excluded when applicable.
+Method
+Prediction paradigm
+Computational cost
+Performance
+Trainable Params. ↓
+Time / 10K spots ↓
+Avg. PCC ↑
+STNet
+Spot-wise neural regression
+0.102M
+0.121s
+0.317
+HisToGene
+Slide-level Transformer regression
+169.075M
+0.397s
+0.213
+BLEEP
+Contrastive retrieval-based prediction
+0.672M
+0.036s
+0.350
+Stem
+Diffusion-based generation
+7.474M
+318.311s
+0.359
+STFlow
+Flow matching generation
+1.148M
+0.508s
+0.401
+Carta
+Scale-wise expression-field reconstruction
+4.526M
+0.230s
+0.425
+C.11
+Efficiency Analysis
+Before analyzing the results, we clarify the evaluation protocol for efficiency comparison. Trainable param-
+eters only include modules updated during training under each method’s actual training configuration. For
+runtime measurement, we exclude image or pathology feature extraction when applicable and report the
+inference time normalized to 10,000 spots. For generative baselines, Stem is evaluated with 1000 DDPM
+denoising steps and one generated sample per spot, while STFlow uses 5 flow-matching refinement steps.
+Thus, the reported runtime mainly reflects the cost of the prediction module rather than the frozen histology
+encoder.
+Table 17 compares the computational cost and predictive accuracy of representative neural methods. Lightweight
+methods such as STNet and BLEEP have small trainable modules and fast inference, but their average PCC
+remains limited, suggesting that simple spot-wise regression or retrieval-based prediction is insufficient for
+capturing spatial expression patterns. Stem improves the prediction accuracy by introducing diffusion-based
+generation, but its 1000-step DDPM sampling leads to a much higher inference cost. STFlow largely alleviates
+this issue with 5-step flow-matching refinement, reducing the runtime from 318.311s to 0.508s while further
+improving the average PCC. Carta takes another step by reconstructing the expression field in a scale-wise
+manner. Compared with STFlow, Carta increases the average PCC from 0.401 to 0.425 and reduces the
+normalized inference time from 0.508s to 0.230s. This indicates that Carta does not simply trade efficiency
+for accuracy, but achieves stronger prediction with a moderate computational budget.
+D
+Qualitative and Further Analysis
+This section presents an expanded collection of qualitative visualizations of Carta. We extend the comparisons
+in the main text to a broader set of biomarker genes, providing additional expression maps and comparisons
+with baseline methods. Across these examples, we further illustrate Carta’s coarse-to-fine reconstruction
+process at intermediate scales, showing how regional expression estimates are progressively refined into pre-
+dictions at native spatial resolution. Together, these visualizations provide a more comprehensive qualitative
+assessment of Carta’s predictive performance and multi-scale expression field reconstruction.
+26
+
+
+D.1
+Additional Biomarker Expression Maps
+In this section, we provide additional qualitative comparisons on four representative biomarkers, includ-
+ing KRTDAP, PTPRC, MET, and UBE2C. Compared with Figures 1 and 4 in the main text, we include
+more baseline methods and additional biomarker genes for a more comprehensive supplementary comparison.
+These visualizations complement the quantitative results in the main text by showing how different methods
+reconstruct spatial expression patterns at the tissue-section level.
+As shown in Figures 6–9, several baselines recover part of the global expression trend, especially for biomarkers
+with broad activation regions, but their predictions are less consistent across genes. For the sparse KRTDAP
+pattern, some methods miss boundary-localized activation or introduce signals in unrelated tissue areas. For
+PTPRC, MET, and UBE2C, the shared tissue outline but different ground-truth expression fields make it
+possible to examine whether a model simply follows tissue morphology or truly adapts to gene-specific spatial
+patterns. In these cases, some baselines produce overly broad activation maps or smooth out the contrast
+between high- and low-expression regions.
+Carta gives more stable predictions across these settings. It better preserves the boundary-associated ac-
+tivation for KRTDAP and adapts to distinct biomarker-specific patterns for PTPRC, MET, and UBE2C
+under the same morphology. Although some baselines also produce reasonable maps in certain cases, Carta
+more consistently matches the measured expression fields in both spatial localization and expression contrast.
+These observations are consistent with the quantitative biomarker results and further support the benefit of
+scale-wise expression field reconstruction.
+D.2
+Visualization of Coarse-to-Fine Reconstruction
+Figures 10–12 visualize the coarse-to-fine reconstruction process of Carta for representative biomarkers. At
+the earliest scales, only a small number of regional nodes are available, so the maps mainly encode coarse
+expression priors rather than detailed spatial patterns. As the scale increases, the predicted expression field
+gradually recovers the tissue outline and forms gene-specific activation regions. For ERBB2 and PTPRC,
+which show broad expression patterns, the intermediate scales first capture the global high- and low-expression
+trends and then refine local variations at later stages. For KRTDAP, whose expression is more localized, high-
+expression regions emerge progressively near the boundary-associated areas instead of appearing as isolated
+noisy spots. The final native-resolution maps further sharpen these structures and better align with the
+measured expression fields.
+These visualizations illustrate the role of scale-wise autoregression in Carta. Coarse scales provide regional
+expression context, while finer scales refine the prediction using local histology and spatial neighborhood
+information. This process differs from direct spot-wise regression, where each measured location is fitted
+independently and intermediate field structure is not explicitly modeled. The observed refinement behavior
+supports our formulation of histology-based gene expression prediction as morphology-conditioned expression
+field reconstruction.
+E
+Limitations and Broader Impact
+Limitations.
+Although Carta consistently improves spatial gene expression prediction across two benchmarks,
+several limitations remain.
+First, our current evaluation focuses on task-specific top-50 highly variable genes rather than full-transcriptome
+prediction. Extending Carta to substantially larger gene sets would require further study of scalability and
+gene-level generalization.
+Second, Carta uses a coordinate-derived hierarchy together with fixed interpolation between scales. While this
+design is effective for the assay layouts considered in our experiments, different spatial geometries, resolutions,
+or cross-platform settings may require adapting the hierarchy construction and interpolation scheme.
+Third, Carta relies on frozen pathology foundation-model features to represent histology patches. Although
+these features provide strong morphology-aware representations, prediction quality can still depend on the
+domain coverage and representation quality of the underlying pathology encoder.
+27
+
+
+Finally, the scale-wise autoregressive reconstruction process introduces additional computation compared
+with direct single-scale prediction. In practice, Carta remains efficient because the hierarchy is compact and
+the pathology encoder is frozen, but very large spatial layouts may still increase memory and inference costs.
+Broader impact.
+Carta may help reduce the cost of exploratory spatial molecular profiling by estimating spa-
+tial gene expression from routinely available histology images. This could support hypothesis generation and
+help researchers select samples for follow-up spatial transcriptomics experiments. However, the predictions
+are computational estimates rather than measured molecular profiles.
+If used without biological valida-
+tion, incorrect predictions may mislead downstream interpretation, especially in clinically sensitive settings.
+Therefore, Carta should be used as a research tool for exploratory analysis rather than as a replacement for
+molecular assays or clinical decision making.
+28
+
+
+Figure 6 Qualitative comparison on KRTDAP expression prediction at TENX115.
+Figure 7 Qualitative comparison on PTPRC expression prediction at TENX141.
+Figure 8 Qualitative comparison on MET expression prediction at TENX141.
+29
+
+
+Figure 9 Qualitative comparison on UBE2C expression prediction at TENX141.
+Figure 10 Coarse-to-fine reconstruction of KRTDAP expression maps by Carta at TENX115.
+30
+
+
+Figure 11 Coarse-to-fine reconstruction of PTPRC expression maps by Carta at TENX141.
+31
+
+
+Figure 12 Coarse-to-fine reconstruction of ERBB2 expression maps by Carta at TENX95.
+32

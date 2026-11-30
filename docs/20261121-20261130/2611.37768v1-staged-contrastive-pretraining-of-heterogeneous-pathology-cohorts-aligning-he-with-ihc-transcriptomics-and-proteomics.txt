@@ -1,0 +1,536 @@
+Title: Staged Contrastive Pretraining of Heterogeneous Pathology Cohorts: Aligning H   E with IHC, Transcriptomics, and Proteomics
+
+URL Source: https://arxiv.org/pdf/2611.37768v1
+
+Published Time: Mon, 30 Nov 2026 05:42:40 GMT
+
+Number of Pages: 10
+
+Markdown Content:
+# Staged Contrastive Pretraining of Heterogeneous Pathology Cohorts: Aligning H&E with IHC, Transcriptomics, and Proteomics 
+
+## Olaide N. Oyelade Department of Computer Systems Technology, North Carolina A&T State University, Greensboro, NC 27411, USA 
+
+> onoyelade@ncat.edu
+
+## Hui Wang School of Electronics, Electrical Engineering and Computer Science, Queen’s University Belfast, United Kingdom 
+
+> h.wang@qub.ac.uk
+
+## Abstract 
+
+Accurate HER2 assessment guides breast cancer therapy, yet most deep learning approaches rely on a single stain or modality and a single cohort. The motivation of the study is driven by the need to understand the implications of both transcriptomics & proteomics data in informing multimodal contrastive learning of heterogeneous pathology. In addi-tion, we seek to know if staged pairing of multimodal data can improve HER2 scoring since HER2-low matters clini-cally and H&E-only scoring is hard. We aim to leverage this multimodal contrastive learning to improve tumor clas-sification, HER2 scoring, and typing of expressed protein. We present a multimodal self-supervised pretraining frame-work that learns a shared representation from paired H&E and IHC images, transcriptomics, and proteomics. Be-cause no public dataset provides all four modalities for the same patients, we pretrain on three complementary sources: ACROBAT (H&E–IHC), TCGA-BRCA (H&E–RNA), and CPTAC-BRCA (H&E–protein), in a staged learning ap-proach through warm starts with incremental modality pair-ing. A presence-masked loss handles modalities that are missing from each sample, so partially paired data can be used without imputation. Our contribution is the combi-nation of cross-source, missing-modality-aware multimodal pretraining with pathology-specific downstream tasks, not a new contrastive objective. 
+
+## 1. Introduction 
+
+Computational pathology increasingly seeks to connect tis-sue morphology with the molecular characteristics of can-cer. Hematoxylin-and-eosin (H&E) whole-slide images (WSIs) reveal tissue architecture and cellular morphology, while immunohistochemistry (IHC) measures the expres-sion of selected protein markers, transcriptomics describes gene-expression profiles, and proteomics characterises pro-tein abundance. These modalities provide complementary views of tumour biology, but are rarely collected together for every patient. In breast cancer, the assessment of human epidermal growth factor receptor 2 (HER2) is an important example: distinguishing HER2 expression categories, in-cluding clinically relevant HER2-low disease, can inform treatment decisions [16]. Although deep learning can iden-tify correlates of HER2 status from H&E images [6, 15], morphology alone does not directly measure the molecular markers used in pathological scoring. Learning from complementary assays is complicated by 
+
+heterogeneous, partially paired cohorts . ACROBAT pro-vides H&E–IHC images from corresponding tissue ma-terial [24]; TCGA-BRCA contains pathology images and transcriptomic data [1]; and CPTAC supplies breast-cancer proteogenomic resources [11]. These resources provide different observed associations rather than a single col-lection of fully matched H&E, IHC, RNA and proteomic records. Restricting training to complete four-modality samples would therefore exclude useful data. Conversely, assuming that measurements from different patients or co-horts form positive pairs would create spurious supervision. The problem is not merely one of randomly missing in-puts: modality availability is correlated with cohort, acqui-sition protocol and patient population. Moreover, registered H&E–IHC regions and slide-to-bulk-omics pairs operate at different spatial scales and cannot be treated as equivalent evidence. Recent H&E–IHC methods demonstrate the value of arXiv:2611.37768v1 [cs.CV] 27 Nov 2026 cross-stain information for HER2 assessment and transfer-able representations [18, 22, 27]. Histology–omics models further show that molecular supervision can enrich visual representations [12, 20, 23]. However, transferring these ideas to disjoint collections of H&E–IHC, H&E–RNA and H&E–protein pairs requires a training formulation that re-spects which associations are actually observed. The mo-tivating question of this study is therefore whether these heterogeneous pairings can contribute to a common pathol-ogy representation without requiring every modality to be present for every case. We investigate staged, presence-masked contrastive pre-training with H&E serving as a visual anchor across co-horts. Modality-specific encoders and projections feed a shared fusion architecture. Warm-started stages introduce available H&E–IHC, H&E–RNA and H&E–protein asso-ciations, and a modality-presence mask restricts the train-ing objectives to observed inputs and valid positive pairs. The approach is informed by the Contrastive MultiModal (CoMM) framework, which learns multimodal representa-tions by contrasting augmented multimodal views [5]. Our setting differs in a key respect: the training data do not generally include complete four-way tuples, so the objec-tive must be applied to the available modality combina-tions. Such training may support a common representation, but does not by itself demonstrate that higher-order interac-tions among unobserved modality combinations have been learned. The pretrained model is subsequently examined through four-class HER2 scoring, protein-marker classification and tumour-region detection, following the multi-task design in the accompanying poster. The initial experiments report im-proving batch-level cross-view retrieval and decreasing pre-training loss, with exploratory downstream metrics. These observations are preliminary and do not yet establish per-formance gains over appropriate baselines or generalisa-tion to independent cohorts. The study’s proposed contri-butions are: (i) an H&E-anchored formulation for learning from heterogeneous, partially paired pathology resources; (ii) staged, presence-aware training inspired by CoMM; and (iii) an initial multi-task evaluation of the resulting repre-sentations. Whether the staging and additional molecular views improve performance requires controlled ablations and patient-disjoint evaluation. 
+
+## 2. Related Works 
+
+HER2 assessment and cross-stain learning: Deep learn-ing methods have estimated HER2 status from H&E tu-mour regions [6] or slide-level graphs [15]. Approaches us-ing complementary stains include weakly supervised H&E– IHC contrastive learning for HER2 scoring [22], flexible single- or dual-modality prediction with reconstructed fea-tures [19], and cross-stain pretraining for transferable WSI representations [27]. Jeong et al. [10] instead investigate HER2-aware virtual IHC through non-contrastive image translation. Of particular relevance, Oyelade et al. [18] pre-viously combined H&E and IHC for HER2 scoring and tu-mour localisation. The present study extends the research question from paired-stain prediction to pretraining with IHC and molecular omics across separate cohorts; its added value must be tested rather than inferred from the num-ber of included modalities. Joint histology–omics repre-sentations: MIRROR [23] balances H&E–transcriptomic alignment with retention of modality-specific informa-tion. MORPHEUS [20] uses masked omics modelling to support variable input subsets and molecular prediction. STORM [25] investigates spatial transcriptomics–histology alignment, while Fuji [12] uses staged visual pretraining followed by transcriptomic and mutation-based supervi-sion. These are important precedents: neither multimodal molecular grounding nor staging alone is novel. The dis-tinction here is the proposed use of separate H&E–IHC, H&E–RNA, and H&E–proteomics cohort pairings, with-out presuming cross-cohort molecular measurements refer to the same patient. In particular, spatially localised stain correspondences and bulk-omics associations offer differ-ent forms of supervision. Contrastive pretraining with incomplete modalities: CoMM [5] moves beyond conven-tional cross-modal pairwise alignment by contrasting aug-mented joint representations and seeks to preserve shared, unique, and synergistic information. PRIME [26] directly tackles incomplete multimodal cancer cohorts through prototype-based semantic imputation and consistency ob-jectives. The proposed approach adopts a different, more restricted strategy: it warm-starts successive modality com-binations and applies contrastive terms only when their re-quired observations are present, without assuming a fully observed four-way sample. This can prevent invalid posi-tive pair construction, but does not automatically resolve co-hort confounding, ensure retention of modality-specific bi-ology, or establish four-modality synergy. These limitations motivate comparisons with non-staged training, individual H&E–omics branches, and existing missing-modality meth-ods, together with cross-cohort and patient-level generalisa-tion tests. 
+
+## 3. Methodology 
+
+3.1. Overview 
+
+Figure 1 shows the comprehensive architecture of our pro-posed framework, which incorporates a Presence-Masked Contrastive Learning (PMCL) with unpaired Omics data. This framework uses a three-arm design, and the staged pretraining assumes a contrastive multimodal learning style. The first stage is focused on pre-training on a combination of paired H&E and IHC samples on a self-supervised learn-ing task. These partially learnt weights are then used to warm-start the second stage, which pairs two other multi-modal samples (H&E and RNA) while preserving the in-formation learnt from IHC. In the third stage, we pivot the degree of multimodality to four by warm-starting the weights of the previous modalities (H&E, IHC, and RNA) to now include proteomics data. Multimodal samples for this proposed method were drawn from a combined AC-ROBAT, TCGA, CPTAC, and Yale datasets to develop pair correlations across the four modalities because no single co-hort has all four modalities. ACROBAT has H&E and IHC, TCGA has H&E and RNA, and CPTAC has H&E and pro-tein. As illustrated in 1a, the staged pipeline handles cross-view pairs sequentially. Conversely, 1b maps the underlying multimodal profile cohorts. In the first stage, which is the full self-supervised phase, the model leverages foundation models (FMs) and our own multilayer perceptron (MLP) for embedding derivation from all multimodal inputs. For instance, for the H&E / IHC modalities, the study leverages established FMs such as UNI [3, 13, 14] since these present a strong basis for learnt embeddings given their exposure to ≥ 100 k H&E WSIs across 20 tissue types and IHC WSIs. For the omics data embedding learning, we pre-train two separate MLP architectures and integrate them into the framework. As a result, generated embeddings from all modalities were pro-jected into a unified size of shared dimension d using the modality-specific Latent Projector to obtain ℓ-normalised embeddings ∈ R256 . In Stage 2, we fine-tuned the pre-trained model from Stage 1 for task-specific learning - ba-sically HER2 scoring, protein expression classification, and tumor classification. Meanwhile, in the third stage of the framework, inference on unseen H&E and IHC slides was applied. 
+
+3.2. Joint Pretraining (Self-Supervised) 
+
+During the unified self-supervised pretraining phase, the global contrastive objective optimization criterion opti-mizes alignments across all four modalities simultaneously: 
+
+L = Lcross + X
+
+> i∈{ he ,ihc ,rna ,protein }
+
+Li (1) where each sub-modality objective constraint Li is com-puted strictly over samples present within a subset Pi in a batch. Considering the staged learning applied in this study for multimodal contrastive learning, an Li term is dynam-ically omitted for any given batch if the active subset does not contain the Li modality and the count for a modality falls below two: 
+
+Li =
+
+(
+
+Contrastive Loss if |P i ∩ B| ≥ 2,
+
+0 otherwise.  (2) where B denotes the current batch. However, since our multimodal framework handles all modalities across the staged learning, this provides an opportunity to achieve cross-modality, synergistic, unique, and redun-dant pattern learning across modalities [5]. Meanwhile, to achieve joint learning of H&E/IHC across hetero-geneous multi-omics repositories without requiring fully matched profiles, a case-level presence subset 
+
+Pm for each modality m ∈ {he , ihc , rna , protein },then we define modality present set combination as 
+
+Phe = {t : t is any tile across all four data sources },leading to Pihc = {t : t ∈
+
+ACROBAT and has a successfully registered IHC pair },
+
+Prna = {t : t ∈ TCGA-BRCA } and Pprotein = {t :
+
+t ∈ CPTAC-BRCA }. Using the Virtual Alignment of pathoLogy Image Series (VALIS) [9], we register H&E and IHC WSIs using rigid/non-rigid transformations. The multimodal image and omics registration is followed by tiling of the H&E/IHC from ACROBAT supplies paired for the cross-stain alignment pretext task learning. Registra-tion/tiling was also done for the H&E/RNA-seq plus (noisy) TCGA supplies (used for HER2 status), and H&E/real proteomics from CPTAC supplies. For each modality, we generated two augmentations aug 1, aug 2 (X′ and X′′ ,) to provide the model with a positive pair that actually are rather than treating the modalities (H&E and IHC or H&E and RNA) as the two views replacing augmentations. The embedding generated for every single modality ( Zm) will be paired with one of the view augmentations ( Z′). The fusion model ( f ) and its loss functions are preceded by each modality encoder Fm and a per-modality latent con-verter (shared embedding projection d). In addition to this input ( xm) token sequence ( Fm), most critically, missing modalities in the input are replaced with a learned mask token m whenever that modality is absent or intentionally masked for a given sample. 
+
+hm =
+
+(
+
+Converter m(Fm(xm)) if present 
+
+m if masked or absent The fusion transformer ( fm) concatenates a [CLS] to-ken with every modality’s token sequence and applies self-attention across the whole sequence so that the encoded [CLS] output is the learned fused embedding. 
+
+Z = f  [CLS ] ∥ hhe ∥ hihc ∥ hrna ∥ hprotein 
+
+
+
+> [CLS ]
+
+Going by the Z, the f is able to take the augmented views of the same multimodal sample ( X′ and X′′ ) to pro-duce Z′ and Z′′ . The cross-view multimodality loss is com-puted using: 
+
+Lcross = − log exp( sim (Z′, Z ′′ )/τ )
+
+P 
+
+> k
+
+exp( sim (Z′, Z ′′  
+
+> k
+
+)/τ )(a) Staged multimodal contrastive learning (b) Multimodal dataset sources and integration. 
+
+Figure 1. Staged Contrastive Pretraining of Heterogeneous Pathology Cohorts: Aligning H&E with IHC, Transcriptomics, and proteomics. (a) shows the end-to-end staged pipeline, while subfigure (b) shows the multimodal data distribution for computing the pre-training loss. 
+
+For each modality i, a single-modality view, while keep-ing every other modality masked, produces Zi. This allows for preserving the unique signal from each modality during the fusion process learning. This penalizes leaning heav-ily on dominant/easier modalities so that other modalities are not silently discarded. Therefore, the mi are contrasted against both full views, yielding: 
+
+Li = 12 [I(Zi, Z ′) + I(Zi, Z ′′ )]  (3) This leads to the total loss: 
+
+L = Lcross + X
+
+> i∈{ he,ihc,rna,protein }
+
+Li (4) Given n samples in a batch containing a specific modal-ity with latent embeddings uk and vl, the scaled cosine sim-ilarity skl is described as: 
+
+skl = ⟨uk, v l⟩∥uk∥∥ vl∥τ (5) For the cross-view global objective Lcross , we assign u = Z′
+
+and v = Z′′ . The directional row and column components tracking individual sample alignment are described as: 
+
+rk = − log 
+
+ exp( skk )
+
+Pnl=1 exp( skl )
+
+
+
+(6) 
+
+cl = − log 
+
+ exp( sll )
+
+Pnk=1 exp( skl )
+
+
+
+(7) The two directed symmetric losses are computed as: 
+
+ℓ(Z′, Z ′′ ) = 1
+
+n
+
+> n
+
+X
+
+> k=1
+
+rk = − 1
+
+n
+
+> n
+
+X
+
+> k=1
+
+log 
+
+ exp( skk )
+
+Pnl=1 exp( skl )
+
+
+
+(8) 
+
+ℓ(Z′′ , Z ′) = 1
+
+n
+
+> n
+
+X
+
+> l=1
+
+cl = − 1
+
+n
+
+> n
+
+X
+
+> l=1
+
+log 
+
+ exp( sll )
+
+Pnk=1 exp( skl )
+
+
+
+(9) The per-modality (others masked out) is defined as: 
+
+Li = 12 [ℓ(u, v ) + ℓ(v, u )]  (10) The Algorithm 1 details the self-supervised learning phase described in this subsection. 
+
+3.3. Multi-Task Supervised Fine-Tuning 
+
+With the pre-trained model completed, the downstream fine-tuning phase depends on labeled data for task-specific supervision. This is aimed at optimizing the pretrained weights for HER2 scoring, tumor classification, and typing of protein expression. Considering the existing data distri-bution, for the HER2 protein expression classification task, labels were generated from the TCGA-BRCA and HER2 Tumor ROIs Subset. The ACROBAT Multistain dataset was sourced for the stain type labels for HER2 scoring, and the HER2 Tumor ROIs, Yale Cohorts provided samples for de-riving labels for tumor classification. The combined multi-task fine-tuning loss Lft balances these three multitasks us-ing scalar hyperparameters λ1, λ 2, λ 3:
+
+Lft = λher2 Lher2 + λprotein Lprotein + λtumor · 1
+
+N
+
+> N
+
+X
+
+> i=1
+
+Ltumor ,i 
+
+(11) where L denotes the standard cross-entropy loss crite-rion, and N is the number of tiles in the WSI. Since the HER2 scoring and protein typing tasks are WSI-level clas-sification tasks, a multi-task head Attention-MIL pooling learns a per-tile weight αi as seen here: 
+
+αi = exp  w⊤ tanh( V h i)PNj=1 exp  w⊤ tanh( V h j ) , zslide =
+
+> N
+
+X
+
+> i=1
+
+αihi
+
+(12) Since HER2 scoring is an ordinal scale (0 < 1+ <
+
+2+ < 3+) classification task, we used the quadratic-weighted Cohen’s kappa, a metric that allows a 0-vs-3+ to Algorithm 1 Multimodal Self-Supervised Pretraining 
+
+Require: Tile manifest D; modalities M =
+
+{he , ihc , rna , prot }; frozen foundation image en-coders fhe , f ihc ; trainable omics encoders frna , f prot ;linear projections πm; learned mask tokens μm;fusion transformer g with [CLS ] token; contrastive temperature τ , minibatch size B, learning rate η. 
+
+> 1:
+
+for epoch = 1 , . . . , E do  
+
+> 2:
+
+for each minibatch {xb}Bb=1 ⊂ D do  
+
+> 3:
+
+pb,m ∈ { 0, 1} ▷ m modality present b 
+
+> 4:
+
+Mbatch ← m ∈ M : P 
+
+> b
+
+pb,m > 0 
+
+> 5:
+
+Construct Token Embeddings:  
+
+> 6:
+
+for b = 1 , . . . , B and m ∈ M do  
+
+> 7:
+
+if pb,m == 1 then  
+
+> 8:
+
+tb,m ← πm
+
+ fm(xb,m ) 
+
+> 9:
+
+else  
+
+> 10:
+
+tb,m ← μm 
+
+> 11:
+
+end if  
+
+> 12:
+
+end for  
+
+> 13:
+
+Multi-View Fusion Passes:  
+
+> 14:
+
+Z′ ← g aug 1(t)
+
+> [CLS ]
+
+, Z′′ ← g aug 2(t) 
+
+> [CLS ]
+> 15:
+
+Single-Modality Alignment Passes:  
+
+> 16:
+
+for m ∈ M batch do  
+
+> 17:
+
+ˆt(m) 
+
+> b
+
+← tb,m if target modality m, else μ 
+
+> 18:
+
+Zm ← g ˆt(m) 
+
+> [CLS ]
+> 19:
+
+end for  
+
+> 20:
+
+Objective Criteria Optimization:  
+
+> 21:
+
+Lcross ← L NCE (Z′, Z ′′ ; τ ) 
+
+> 22:
+
+for m ∈ M batch do  
+
+> 23:
+
+Sm ← { b : pb,m == 1 } 
+
+> 24:
+
+if |Sm| ≥ 2 then  
+
+> 25:
+
+Lm ← L NCE 
+
+ Zm[Sm], Z ′[Sm]; τ  
+
+> 26:
+
+else  
+
+> 27:
+
+Lm ← 0 ▷ Insufficient valid subset samples  
+
+> 28:
+
+end if  
+
+> 29:
+
+end for  
+
+> 30:
+
+L ← L cross + P 
+
+> m∈M batch
+
+Lm 
+
+> 31:
+
+Parameter Step Update:  
+
+> 32:
+
+if L and ∇θ L are finite then  
+
+> 33:
+
+Clip gradients ∇θ L 
+
+> 34:
+
+θ ← AdamW( θ, ∇θ L, η ) 
+
+> 35:
+
+else  
+
+> 36:
+
+skip step  
+
+> 37:
+
+end if  
+
+> 38:
+
+end for  
+
+> 39:
+
+Save checkpoint (weights θ) 
+
+> 40:
+
+end for  
+
+> 41:
+
+return θ
+
+be penalized far more than 0-vs-1+. Similarly to HER2 scoring, the protein-typing logits, a linear projections of 
+
+zslide is trained with standard cross-entropy L(y, ˆy) =
+
+− P 
+
+> c
+
+yc log ˆ yc. On the other hand, the tumor classifier is a linear projection applied directly to every hi (tiles in zslide ), producing N independent per-tile predictions. The com-bined fine-tuning objective sums all three, with a sample skipped from a given term entirely when it lacks that la-bel. This implies that a HER2-only slide will skip protein loss, while a H&E-only slide will skip nothing since the fusion transformer’s mask token already handles missing IHC/omics upstream. 
+
+3.4. Inference 
+
+During the inference phase, we omit the dual view augmen-tation described in the self-supervised stage and instead in-put a slide’s tiles. Whereas the pre-training and fine-tuning phases allow for unfreezing the encoders, during inference, we keep these encoders and the fusion transformer frozen simply to generate an embedding ( Z) per tile. The MIL pooling produces one HER2 score and one protein type for every given WSI input, while the tumor classifier produces per-tile classes/categorization. These tile-level classifica-tions are then combined back onto the slide thumbnail as a spatial overlay. 
+
+## 4. Experimentation, Results, and Discussion 
+
+All training was carried out in a computational environment with N vidiaRT X 6000 Ada Generation, 48 GB GDDR6, 
+
+64 GB , memory, Intel Xeon w7 − 3565 X, and a 2 TB per-formance SSD, SED-ready, units based on the A100 Tensor Core GPU with a memory size of 48 GB .
+
+4.1. Hyperparameter configuration 
+
+A comprehensive architecture configuration, modality-specific encoder traits, and structural hyperparameter thresholds used to train the proposed framework are de-scribed here. For the image (H&E and IHC) encoder types, such as the foundation models (FMs), a feature-token ar-chitecture was used for the RNA and protein (omics) data. Input dimension for the RNA and protein were held at 2000 and 1500 respectively by finding only features with marginal variance for elimination while retaining others, while maintaining a uniform embedding dimension of 256 for both, and the hidden dimension is 256. On the other hand, the embedding dimension of 1024 was used for both H&E and IHC. Backbone encoders (FMs) for the WSIs were unfrozen to improve domain-specific learning based on the datasets. For the fusion transformer, we used a token dimension of 256 and maintained a single-layer,  8-headed Fusion Transformer. We experimented with pre-training us-ing a batch size of 64 across the pre-training and fine-tuning epochs. We utilized an AdamW optimizer while holding a learning rate of 3 × 10 −4, weight decay of 10 −2, and tem-perature ( τ ) of 0.1. The FM-initialised image encoder was trained further during multimodal pretraining, and in the end-to-end fine-tuning it was updated again. 4.2. Multimodal datasets 
+
+The multimodal datasets used for the experimentation were sourced from publicly available repositories. These in-clude ACROBAT [24], TCGA-BRCA [1, 2, 8], CPTAC-BRCA [4, 11], HER2 tumour ROIs [6, 7], Yale HER2 co-hort [6, 7] and Yale trastuzumab [6, 7]. The ACROBAT dataset provided us with two modalities, namely the H&E and IHC WSIs (with protein + ER/PR/HER2/Ki-67). Al-though there were 4,212 WSIs from 1,153 breast cancer pa-tients, with up to five stainings per patient, we used 200 WSIs (both H&E and IHC split across 29 ER, 29 KI67, 28 PGR and 14 HER2) from 100 cases. The registered H&E and IHC pairs were used for Stage-1 pretext task pretrain-ing. The HER2-TUMOR-ROIS (TCIA), which combines the TCGA-BRCA subset with a Yale cohort, provided us with the H&E WSIs with their associated tumor ROI anno-tations and HER2 status modalities, supplying 182 samples (90 HER2- and 92 HER2+). The Clinical Proteomic Tumor Analysis Consortium Breast Invasive Carcinoma Collection (CPTAC-BRCA) repository provided us with two modal-ities covering both H&E and proteomics. The CPTAC-BRCA consists of 642 whole-slide images of 134 patients, and also proteomics data, supplying us with the proteomics paired with H&E WSI. The datasets and their correspond-ing sample configurations are summarized in Table 1.                  
+
+> Dataset Modalities Stage Paired Slides ACROBAT [24] aH&E + IHC (HER2, ER, PR, Ki67) Stage 1,2, arm 1; 200 TCGA-BRCA [1, 2, 8] bH&E + RNA-seq Stage 1, 2, arm 2; 394 CPTAC-BRCA [4, 11] cH&E + proteomics Stage 1, arm 3653 TCIA HER2 tumour [6] dH&E + tumour Stage 2 273 Yale HER2 [6] eH&E + tumour Stage 2 188 Yale trastuz. [6] fH&E + tumour Stage 2 85
+
+Table 1. Datasets, their sample metrics, and structured pipeline configurations.             
+
+> aACROBAT: Paired H&E–IHC alignment for self-supervision; protein-type head for stain identity. Used in pre-training and fine-tuning phases. bTCGA-BRCA: H&E–RNA alignment; HER2 IHC score (0, 1+, 2+, 3+) derived from cBioPortal. Used in pre-training and fine-tuning phases. cCPTAC-BRCA: H&E–protein alignment (one slide per patient). Restricted to the pretrain phase only. dHER2 tumour ROIs: Tumour/non-tumour tile labels; binary HER2 status. Used in the fine-tuning phase. eYale HER2 cohort: Tumour tile labels; binary HER2 status. Used in the fine-tuning phase. fYale trastuzumab-response: Tumour tile labels; HER2 breast cancer IHC score (0–3). Used in the fine-tuning phase.
+
+Since splitting by slide or tile would leak a patient into both train and test, we approached this by using a cohort for pretraining and a different cohort for inference. 
+
+4.3. Result and Performance Evaluation 
+
+The results of the experimentation are detailed in this sec-tion. Table 2 outlines the results obtained for the unsuper-vised pretraining phase, observed under 10 epochs. As eval-uated in the table, the performance observed from our joint multimodal self-supervised pretraining shows that there was strong model convergence and feature alignment over the pre-training optimization window. The implication of these findings is that, whereas most studies often focus on H&E and IHC alignment, our study shows a promising potential for strong alignment beyond just those two modalities, but also across the omics data. Furthermore, the result indi-cates a progressive alignment acceleration since the batch-averaged cross-view retrieval accuracy increases signifi-cantly, rising steadily from 0.252 to 0.588. This interesting increase in the cross-view retrieval accuracy confirms that the fusion transformer is successfully structuring a highly stable, shared latent space. Also, there is a clear and contin-uous minimization of the joint loss function, which is an ex-pected and desirable multiobjective minimization, with the total loss dropping from 7.764 to 6.043. The observed de-cline was jointly contributed by the cross-View and modal-ity encoders, whose loss scores decreased by 38.9% and 39.1%, respectively. Interestingly, we observed that while the pathology images minimized learning loss towards the contrastive constraints, the omics modality (e.g the RNA modality loss) remained steady at approximately 2.109. The implication of this is that the joint self-supervised learning prioritized macro-structural tissue geometry learning before fully mapping to the complex molecular profiles. 
+
+Loss Components ↓
+
+Epoch Retr. Acc. ↑
+
+Cross-View Mod. H&E Mod. IHC Mod. RNA Total Loss 0 0.252 1.854 1.927 1.886 2.097 7.764 1 0.317 1.795 1.776 1.877 2.092 7.541 2 0.348 1.739 1.689 1.842 2.094 7.363 3 0.261 1.842 1.777 1.896 2.095 7.610 4 0.315 1.741 1.707 1.858 2.089 7.396 5 0.396 1.581 1.484 1.850 2.098 7.014 6 0.442 1.531 1.365 1.856 2.100 6.853 7 0.489 1.436 1.288 1.830 2.105 6.660 8 0.516 1.314 1.307 1.706 2.109 6.435 9 0.588 1.133 1.173 1.628 2.109 6.043 
+
+Table 2. Multi-modal pretraining evaluation metrics across initial optimization epochs. 
+
+We plotted the training curves to visualize the alignment of modalities during the self-supervised stage. Figure 2 shows a measure of latent feature convergence, with the to-tal loss curve exhibiting a steady downward trajectory from 7.76 to 6.04, confirming stable training optimization. Simi-larly, the curves show sharp retrieval accuracy gains as seen in Figure 2(b), after an initial exploration dip at epoch 3, the cross-view batch retrieval accuracy shows a sharp increase by epoch 9. 
+
+Multi-task Latent Fine-tuning performance The per-formance of the second stage of our proposed framework was also evaluated. This multi-task fine-tuning stage is meant to adapt the generalistic self-supervised learning to labels. The results obtained for the first four epochs are (a) Loss trajectories. (b) Retrieval accuracy. 
+
+Figure 2. Multimodal pretraining evaluation curves: (a) moni-tors the lower-bound convergence, cross-view and individual sub-modality encoders, (b) tracks latent feature retrieval alignment. 
+
+listed in Table. 3. The result indicates that the tumor-ROI tile classification trajectory shows increased perfor-mance gains on 53,800 tile samples, with a classification loss dropping steadily by 15.8% and accuracy improving up to 79.8% just within epoch 4. Furthermore, an eval-uation of the class metrics shows that there is an upward trend, with macro F1, precision, and recall returning val-ues of 0.749, 0.756, and 0.743, respectively. This is a tes-tament that the fine-tuning learning maps asymmetric tis-sue boundaries without overfitting the majority class. In-terestingly, the quadratic weighted Kappa ( κ) metric yields the largest overall gain increase by 26.4%, a confirmation of the model’s prediction errors are tightening. Further-more, in Table 4, the results outline showed that our pro-posed framework achieves strong optimization gains across all three downstream evaluation tasks within a single fine-tuning epoch. For instance, we observed substantial molec-ular classification, stable clinical target optimization, and better spatial tissue understanding. The multi-omics target of protein profiling shows the largest overall performance jump, with its prediction accuracy increasing by 25.0%.On the other hand, the HER2 predictor reaches a solid 61.2% accuracy and a 0.469 Macro F1 just at epoch 1. Meanwhile, the structural task, tumor classification, shows a loss reduc-tion down to 0.467 and classification accuracy up to 76.1%, while quadratic weighted kappa ( κ) improves by 22.1%.                                       
+
+> Epoch Loss ↓Acc. ↑Macro F1 Precis. Recall Kappa (κ)0.0 0.492 0.764 0.695 0.717 0.684 0.394 1.0 0.441 0.786 0.729 0.743 0.719 0.459 2.0 0.430 0.791 0.736 0.749 0.727 0.473 3.0 0.424 0.792 0.742 0.751 0.735 0.484 4.0 0.414 0.798 0.749 0.756 0.743 0.498
+
+Table 3. Tumor-ROI Morphological Tile Classification Trajectory. 
+
+As plotted in Figure 3a, the multi-task fine-tuning shows a highly effective optimization across heterogeneous di-agnostic objectives of efficient cross-task joint learning, biomarker target convergence, and morphological optimiza-tion. This shows that the framework demonstrates its ca-pability to handle diverse operational tasks simultaneously. For instance, the protein loss drops steadily from 1.48 to 1.41 in its first epoch, while the core clinical scoring met-ric, HER2 loss, falls quickly from 0.83 to 0.70 within                                             
+
+> Target Domain Loss ↓Acc. ↑Macro F1 Precis. Recall Kappa (κ)
+> Initial Validation Baseline (Epoch 0.0)
+> Tumor Pathology 0.515 0.743 0.668 0.684 0.659 0.339 Protein Profile 1.484 0.280 0.192 0.183 0.242 0.091 HER2 Predictor 0.829 0.541 0.314 0.318 0.314 0.070
+> Multi-Task Optimization Result (Epoch 1.0)
+> Tumor Pathology 0.467 0.761 0.707 0.712 0.702 0.414
+> Protein Profile 1.411 0.350 0.281 0.266 0.305 0.055 HER2 Predictor 0.706 0.612 0.469 0.506 0.503 0.007
+
+Table 4. Comparative Multi-Task Evaluation of Downstream Modality Alignment.  
+
+> (a) Multi-task loss curves. (b) Tumor confusion matrix.
+
+Figure 3. Downstream fine-tuning metrics (a) tracks structural gra-dient convergence, (b) evaluates tile-level tumor vs. non-tumor 
+
+just one epoch. This stabilization seen among the two losses confirms that co-embedding multi-view spatial slides with molecular features during Stage 1 pretraining yields a latent space that generalizes well to cancer classifica-tion and protein profiling. Moreover, the patch-level tu-mor loss decreased steadily, reaching a lower bound of 0.41. The implication is that, during fine-tuning, the shared model handles both whole-slide and tile-level spatial mask-ing smoothly. In addition, the plot in Figure 3b shows the tile-level structural tissue classification task. During the initial multi-task optimization phase, we observed that the model achieves a strong 85% true negative accuracy when classifying healthy, non-malignant tissue structures. This high specificity proves that the spatial feature extraction ca-pabilities learned during Stage 1 self-supervised pretraining successfully distinguish benign morphology. On the other hand, we observed that although the true positive detection sits at 56%, the model still minimizes total failure modes by maintaining an active discriminative slope across the diag-onal, while the cross-class contamination rate was 44%. 
+
+Model Inference - performance evaluation We ran pre-dictions on the three tasks to examine the inference capabil-ity of the fine-tuned model. In Table 5, we outline the ob-served performance patterns seen in the raw logs. While the prediction confidence values remain constrained between 0.260 and 0.460 across all 3 sub-task evaluations, we also observed that it over-predicts 3+ for the majority of the TCGA rows while simultaneously defaulting to HER2 for the protein-type predictions. Despite early-stage class bias, the model correctly hits exact cross-modality matches on specific hard test samples (e.g., Case 23, Case 35, and Case 48), where it accurately matches the hidden HER2 and PGR protein types. This performance is indicative of the early training stages whose checkpoint was applied for inference.                                                                                                
+
+> Case ID Tracker HER2 pred Conf. Prot. pred Conf. True Subtype
+> Category A: Core Multi-Task Validation Rows (TCGA Subset)
+> 03+ 0.304 HER2 0.300 KI67 10 3+ 0.379 HER2 0.310 ER 16 3+ 0.302 KI67 0.343 KI67 19 00.323 HER2 0.286 ER 20 3+ 0.277 PGR 0.274 KI67 23 3+ 0.412 HER2 0.347 HER2
+> Category B: Yale Cohort Manifest Samples (Stain Control)
+> Her2Neg Case 02 00.313 HER2 0.362 Omitted
+> Her2Neg Case 13 1+ 0.350 HER2 0.350 Omitted
+> Her2Neg Case 38 2+ 0.323 KI67 0.321 Omitted
+> Her2Pos Case 01 1+ 0.331 HER2 0.350 Omitted
+> Her2Pos Case 48 3+ 0.291 HER2 0.323 Omitted
+> Her2Pos Case 73 3+ 0.388 PGR 0.262 Omitted Category C: ACROBAT Registration Slices (Cross-Evaluation)
+> O09-03495 1+ 0.314 HER2 0.344 2+ O16-11870 3+ 0.346 KI67 0.311 3+ S09-19750 00.314 HER2 0.372 3+ S10-00647 1+ 0.324 HER2 0.350 3+ S14-12226 00.339 PGR 0.316 2+ S18-25097 3+ 0.273 HER2 0.306 3+
+
+Table 5. Representative multi-task model inference log breakdown across heterogeneous data source splits. 
+
+Interestingly, the result listed in Table 6 shows that the proposed framework achieved some gains. For in-stance, the performance result establishes a strong baseline on the massive patch-level structural task (Tumor Pathol-ogy, N=47,872 tiles), securing a robust 72.4% classifica-tion accuracy and a 66.0% Macro F1 score, 68.2% recall rate, and a quadratic weighted Kappa of 0.326. The chal-lenge of sample scarcity is exhibited in the data because the clinical classification task (HER2 Predictor, N=85) captures an early 24.7% accuracy, while the Protein Profile (N=59) tracks at 16.9% accuracy, all during the first epoch.                      
+
+> Evaluation Task Acc. ↑Macro F1 Precis. Recall
+> HER2 Predictor ( N=85 )0.247 0.155 0.246 0.152 Protein Profile ( N=59 )0.169 0.152 0.258 0.319 Tumor Pathology ( N=47 ,872 )0.724 0.660 0.653 0.682
+
+Table 6. Comprehensive quantitative metrics summary across all three concurrent downstream fine-tuning tasks. 
+
+We summarize our findings by drawing a comparative analysis with related works. Table 7 shows the perfor-mance evaluation across similar methods. First, for multi-task latent versatility, our proposed framework simultane-ously solves multiple clinical goals from raw H&E input alone, attaining an accuracy of 76.1% and 70.7% Macro-F1 on tumor-region detection in its first epoch. Secondly, on the HER2 scoring, we observed that our method ob-tained a competitive ordinal scoring, with our early-stage training reaching a 61.2% accuracy at epoch 1. This marks a solid foundation compared to contemporary frameworks like convoHER2 (85.1%), which operate on highly sim-plified binary configurations. Thirdly, the issue of cross-modality transfer feasibility achieved a 35.0% accuracy on multi-antigen protein signature indexing from simple H&E tissue alone.                                          
+
+> Ref. Input Task AUC Acc. Macro-F1
+> Stage 2a: HER2 Status / Score from H&E-only
+> [6] H&E tumour ROIs HER2 ±
+> (binary) 0.90 / 0.81 ——[21] H&E WSI (MoCo-v2 + CLAM) HER2 ±
+> (binary)
+> 0.85 ±0.02 ——[17] H&E patches (BCI) HER2 0/1+/2+/3+ —0.851 —
+> Ours H&E (CoMM-pretrained) HER2 0/1+/2+/3+ —0.612 0.469 Stage 2b: HER2 IHC Scoring (Multi-Stain)
+> [18] H&E + HER2 IHC (MaskFormer) IHC stain intensity —0.940 —
+> Stage 2c: Tumour-Region Tile Classification
+> [6] H&E tumour ROIs HER2 −/+/other (3-way) 0.87–0.88 ——[18] H&E patches (ViT-s) malignant vs normal —1.000 1.000
+> Ours H&E tiles tumour vs non-tumour —0.798 0.749 Ours H&E tiles tumour vs non-tumour —0.761 0.707 Stage 2d: Antigen / Protein Stain Classification Ours H&E (CoMM-pretrained) HER2 / ER / PGR / KI67 —0.350 0.281
+
+Table 7. Comparison with related H&E-based HER2 and tumour-region studies. Values for related work are as reported by original authors (— = not reported). Our results are preliminary (early epochs). 
+
+## 5. Conclusion and Future Work 
+
+In this work, we presented contrastive-style multimodal learning, a unified multi-task and cross-modality feature learning framework designed to resolve the diagnostic bot-tleneck of HER2 assessment, protein classification, and tu-mor classification. By formulating a three-stage training paradigm, we demonstrated that large-scale, self-supervised pretraining across highly heterogeneous pathology cohorts has the capacity to enable standard H&E whole-slide im-ages to effectively capture sub-visual molecular and multi-omics expression boundaries. The preliminary tracking re-veals optimization challenges regarding minor class biases due to severe real-world dataset sample imbalances. Fu-ture extensions of this research will focus on incorporat-ing class-balanced loss optimization constraints to mitigate early-stage classification saturation on low-sample ordinal cohorts. In addition, the absence of an ablation study to in-vestigate non-staged training, cohort confounding, and fur-ther comparison with related works needs investigation. References 
+
+[1] Cancer Genome Atlas Network. Comprehensive molecu-lar portraits of human breast tumours. Nature , 490:61–70, 2012. [2] Ethan Cerami, Jianjiong Gao, Benjamin E. Dogrusoz, Ugu-rand Gross, S. Onur Sumer, Bulent Arman Aksoy, Anders Jacobsen, Christopher J. Byrne, Michael L. Heuer, Erik Lars-son, Yevgeniy Antipin, Boris Reva, Arthur P. Goldberg, Chris Sander, and Nikolaus Schultz. The cBio cancer ge-nomics portal: An open platform for exploring multidimen-sional cancer genomics data. Cancer Discovery , 2(5):401– 404, 2012. [3] Richard J Chen, Tong Ding, Ming Y Lu, Drew FK Williamson, Guillaume Jaume, Bowen Chen, Andrew Zhang, Daniel Shao, Andrew H Song, Muhammad Shaban, et al. Towards a general-purpose foundation model for com-putational pathology. Nature Medicine , 2024. [4] Kenneth Clark, Bruce Vendt, Kirk Smith, John Freymann, Justin Kirby, Paul Koppel, Sean Moore, Phillips Phillips, David Maffitt, Michael Pringle, Lawrence Tarbox, and Fred Prior. The Cancer Imaging Archive (TCIA): Maintaining and operating a public information repository. Journal of Digital Imaging , 26(6):1045–1057, 2013. [5] Benoit Dufumier, Javiera Castillo-Navarro, Devis Tuia, and Jean-Philippe Thiran. What to align in multimodal con-trastive learning? In International Conference on Learning Representations , 2025. [6] Saman Farahmand, Aileen I. Fernandez, Fahad Shabbir Ahmed, David L. Rimm, Jeffrey H. Chuang, Emily Reisen-bichler, and Kourosh Zarringhalam. Deep learning trained on hematoxylin and eosin tumor region of interest predicts HER2 status and trastuzumab treatment response in HER2+ breast cancer. Modern Pathology , 35(1):44–51, 2022. [7] Saman Farahmand, Aileen I. Fernandez, Fahad Shabbir Ahmed, David L. Rimm, Jeffrey H. Chuang, Emily Reisen-bichler, and Kourosh Zarringhalam. HER2 and trastuzumab treatment response H&E slides with tumor ROI annotations (version 3). The Cancer Imaging Archive, 2022. Dataset. [8] Jianjiong Gao, B¨ ulent Arman Aksoy, Ugur Dogrusoz, Gideon Dresdner, Benjamin Gross, S. Onur Sumer, Yichao Sun, Anders Jacobsen, Rileen Sinha, Erik Larsson, Ethan Cerami, Chris Sander, and Nikolaus Schultz. Integrative analysis of complex cancer genomics and clinical profiles us-ing the cBioPortal. Science Signaling , 6(269):pl1, 2013. [9] Chandler D. Gatenbee, Ann-Marie Baker, Sandhya Prab-hakaran, Ottilie Swinyard, Robbert J. C. Slebos, Gun-jan Mandal, Eoghan Mulholland, Noemi Andor, Andriy Marusyk, Simon Leedham, Jose R. Conejo-Garcia, Chris-tine H. Chung, Mark Robertson-Tessi, Trevor A. Graham, and Alexander R. A. Anderson. Virtual alignment of pathol-ogy image series for multi-gigapixel whole slide images. Na-ture Communications , 14(1):4502, 2023. [10] Hyunsu Jeong, Chiho Yoon, Jaewoo Kim, Eunwoo Park, Hyunhee Kim, Somang Park, Hyeon Gyu Kim, and Chan Kwon Jung. HER2 score-aware virtual immunohis-tochemistry via non-contrastive multi-task translation. Di-agnostics , 16(9):1319, 2026. [11] Karsten Krug, Eric J. Jaehnig, Shankha Satpathy, Lind-sey Blumenberg, Anastasia Karpova, Meenakshi Anurag, George Miles, Philipp Mertins, Yoav Geffen, Li-Chuan Tang, et al. Proteogenomic landscape of breast cancer tumorigenesis and targeted therapy. Cell , 183(5):1436– 1456.e31, 2020. Clinical Proteomic Tumor Analysis Con-sortium. [12] Qing Li, Jian Sang, et al. Genome-scale molecular profil-ing from routine histopathology with a multimodal pathol-ogy foundation model, 2026. Preprint, not peer reviewed; Research Square. [13] Ming Y. Lu, Bowen Chen, Andrew Zhang, Drew F. K. Williamson, Richard J. Chen, Tong Ding, Long Phi Le, Yung-Sung Chuang, and Faisal Mahmood. Visual lan-guage pretrained multiple instance zero-shot transfer for histopathology images. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 19764–19775, 2023. [14] Ming Y Lu, Bowen Chen, Drew FK Williamson, Richard J Chen, Ivy Liang, Tong Ding, Guillaume Jaume, Igor Odintsov, Long Phi Le, Georg Gerber, et al. A visual-language foundation model for computational pathology. 
+
+Nature Medicine , 30:863–874, 2024. [15] Wenqi Lu, Michael Toss, Muhammad Dawood, Emad Rakha, Nasir Rajpoot, and Fayyaz Minhas. SlideGraph+: Whole slide image level graphs to predict HER2 status in breast cancer. Medical Image Analysis , 80:102486, 2022. [16] Shanu Modi, William Jacot, Toshinari Yamashita, Joohyuk Sohn, Maria Vidal, et al. Trastuzumab deruxtecan in previ-ously treated HER2-low advanced breast cancer. New Eng-land Journal of Medicine , 387(1):9–20, 2022. [17] M. F. Mridha, Md. Kishor Morol, Md. Asraf Ali, and Md. Sakib Hossain Shovon. convoHER2: A deep neural network for multi-stage classification of HER2 breast cancer. Journal of Imaging , 8(8):213, 2022. [18] Olaide N. Oyelade, Oliver Hoxey, and Yulia Humrye. Be-yond one stain: Cross-modality feature learning boosts ac-curacy in HER2 status scoring. Informatics in Medicine Un-locked , 64:101785, 2026. [19] Jie Qin, Wei Yang, Yan Su, Yiran Zhu, Weizhen Li, Yun-yue Pan, Chengchang Pan, and Honggang Qi. HER2 expres-sion prediction with flexible multi-modal inputs via dynamic bidirectional reconstruction. In Proceedings of the ACM In-ternational Conference on Multimedia , 2025. [20] Lucas Robinet, Ahmad Berjaoui, and Elizabeth Cohen-Jonathan Moyal. Masked omics modeling for multimodal representation learning across histopathology and molecular profiles, 2025. [21] Ardhendu Sekhar, Vrinda Goel, Garima Jain, Abhijeet Patil, Ravi Kant Gupta, Tripti Bameta, Swapnil Rane, and Amit Sethi. HER2 and FISH status prediction in breast biopsy H&E-stained images using deep learning. In 2024 IEEE 24th International Conference on Bioinformatics and Bio-engineering (BIBE) , pages 1–8, 2024. [22] Jun Shi, Dongdong Sun, Zhiguo Jiang, Jun Du, Wei Wang, Yushan Zheng, and Haibo Wu. Weakly supervised multi-modal contrastive learning framework for predicting the HER2 scores in breast cancer. Computerized Medical Imag-ing and Graphics , 121:102502, 2025. [23] Tianyi Wang, Jianan Fan, Dingxin Zhang, Dongnan Liu, Yong Xia, Heng Huang, and Weidong Cai. MIRROR: Multi-modal pathological self-supervised representation learning via modality alignment and retention. IEEE Transactions on Medical Imaging , 2025. [24] P. Weitz, M. Valkonen, L. Solorzano, C. Carr, K. Kartasalo, C. Boissin, et al. The ACROBAT 2022 challenge: Automatic registration of breast cancer tissue. Medical Image Analysis ,97:103257, 2024. [25] Jinxi Xiang, Siyu Hou, Yuchen Li, Ryan Quinton, Xiaom-ing Zhang, et al. A multimodal foundation model of spatial transcriptomics and histology for biological discovery and clinical prediction, 2026. [26] Kai Yu, Shuang Zhou, Yiran Song, Zaifu Zhan, Jie Peng, et al. PRIME: Prototype-driven multimodal pretraining for cancer prognosis with missing modalities, 2026. [27] Yizhi Zhang, Lei Fan, Zhulin Tao, Donglin Di, Yang Song, Sidong Liu, and Cong Cong. Cross-stain contrastive learning for paired immunohistochemistry and histopathology slide representation learning, 2025. IEEE BIBM 2025.
