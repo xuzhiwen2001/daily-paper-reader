@@ -1,0 +1,1832 @@
+Title: CARD: causal representation and continuous dynamics for generalizable cellular perturbation response prediction
+
+URL Source: https://www.biorxiv.org/content/10.64898/2026.11.26.769387v1.full.pdf
+
+Number of Pages: 31
+
+Markdown Content:
+## CARD: causal representation and continuous dynamics for 1
+
+## generalizable cellular perturbation response prediction 23
+
+Leiliang Fan 1, † , Yuezhu Wang 1, † , Chaoyi Yin 1, † , Sili Shan 1, Qingyun Gu 1, Yinuo Liu 1,4
+
+Hao Li 1, Haonan Lu 1, Meiyu Chen 1, Bozheng Lu 1, Xin Gao 4, Xiaoyue Feng 5, and 5
+
+Huiyan Sun 1,2,3,* 
+
+67
+
+1. School of Artificial Intelligence, Jilin University, Changchun, China 8
+
+2. International Center of Future Science, Jilin University, Changchun, China 9
+
+3. Engineering Research Center of Knowledge-Driven Human-Machine Intelligence, 10 
+
+Jilin University, Changchun, China 11 
+
+4. Computational Bioscience Research Center (CBRC), King Abdullah University of 12 
+
+Science and Technology (KAUST), Thuwal, Saudi Arabia 13 
+
+5. Key Laboratory of Symbolic Computation and Knowledge Engineering of the 14 
+
+Ministry of Education, College of Computer Science and Technology, Jilin University, 15 
+
+Changchun, China. 16 17 
+
+*Corresponding authors: Huiyan Sun (huiyansun@jlu.edu.cn) 18  
+
+> †
+
+Leiliang Fan, Yuezhu Wang, and Chaoyi Yin contributed equally to this work and as 19 
+
+the first authors. 20 21 
+
+## Abstract 22 
+
+Predicting cellular responses to genetic perturbations remains challenging because 23 
+
+systematic variation can obscure perturbation-specific effects, while endpoint-based 24 
+
+models provide limited insight into how interventions reshape cellular states. Here we 25 
+
+introduce CARD, a generative framework coupling causal regulatory representation 26 
+
+with continuous dynamics to model perturbation-induced responses. CARD integrates 27 
+
+initial cellular state, perturbed-gene semantics and local causal regulatory context to 28 
+
+condition a rectified-flow model of continuous transitions from unperturbed to perturbed 29 
+
+states. Across five single-cell perturbation datasets, CARD consistently outperformed 30 
+
+established methods for single-gene, dual-gene and unseen perturbations. Beyond 31 
+
+predictive accuracy, CARD preferentially recovered perturbation-specific responses 32 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+robust to systematic bias across cell-cycle phases and identified key regulators of 33 
+
+disease-associated cellular transitions. CARD can also generalized from genetic 34 
+
+perturbations to drug-induced transcriptional responses through drug-associated gene 35 
+
+proxies. Together, these results establish CARD as a causally grounded and dynamic 36 
+
+framework for generalizable intervention modelling, advancing virtual-cell models 37 
+
+towards more reliable prediction of cellular responses. 38 39 
+
+## Introduction 40 
+
+Genetic perturbations provide a powerful means to uncover causal relationships between 41 
+
+molecular regulators and cellular phenotypes, offering a foundation for understanding 42 
+
+cell-state transitions, disease progression, and therapeutic vulnerabilities 1,2 . Advances in 43 
+
+single-cell CRISPR screening, including Perturb-seq, now enable transcriptome-wide 44 
+
+characterization of cellular responses to targeted genetic interventions at unprecedented 45 
+
+resolution 3,4 . Yet, the experimentally accessible perturbation space remains vanishingly 46 
+
+small relative to the dual-gene complexity of the genome. Computational models must 47 
+
+therefore infer responses to perturbations that are sparsely sampled or entirely absent 48 
+
+from experimental data. This challenge is compounded by the substantial non-49 
+
+perturbation-associated variation inherent to single-cell measurements: batch effects, 50 
+
+technical noise, cell-state heterogeneity, and latent confounders can generate 51 
+
+transcriptional differences that are correlated with, but not caused by, the perturbation 52 
+
+itself. Distinguishing genuine perturbation-induced responses from such systematic 53 
+
+variation is therefore essential for models that aim not merely to reproduce observed 54 
+
+expression patterns, but to predict the consequences of interventions. 55 
+
+Recent advances in representation learning, generative modelling and biological 56 
+
+knowledge integration have substantially improved the prediction of cellular responses 57 
+
+to perturbations. Methods such as CPA 5 and BioLord 6 learn structured latent 58 
+
+representations of perturbation-associated transcriptomic changes, whereas GEARS 7
+
+59 
+
+incorporates prior gene relationships through graph neural networks to generalize across 60 
+
+dual-gene perturbations. Yet perturbation prediction poses a fundamentally different 61 
+
+problem from observational state modelling. A genetic perturbation is an intervention, 62 
+
+and the central question is therefore not simply which transcriptional state is associated 63 
+
+with a perturbation, but which cellular changes are attributable to it. Observed 64 
+
+differences between unperturbed and perturbed cells do not necessarily provide this 65 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+distinction, as cellular heterogeneity, technical effects and other systematic variation can 66 
+
+contribute substantially to apparent perturbation responses 8-10 . Models that primarily 67 
+
+learn statistical mappings between observed states may absorb such variation and 68 
+
+propagate it into their predictions, generating false-positive responses even when overall 69 
+
+reconstruction accuracy is high. For predictive virtual cells, reconstruction accuracy 70 
+
+alone is therefore insufficient to establish intervention specificity. Reliable perturbation 71 
+
+prediction requires causal grounding that distinguishes intervention-associated 72 
+
+responses from systematic variation and constrains predictions through regulatory 73 
+
+relationships consistent with the intervention. 74 
+
+Generalizing this principle to unseen perturbations requires models to capture the 75 
+
+biological context that determines how an intervention is translated into a cellular 76 
+
+response. We reasoned that this context can be organized around three fundamental 77 
+
+questions: where the cell is when the perturbation occurs, what the perturbed gene does 78 
+
+and what it regulates. These correspond to the initial cellular state, the functional identity 79 
+
+of the perturbed gene and its causal regulatory context. The same perturbation can 80 
+
+produce different responses across cellular states, whereas functional knowledge of the 81 
+
+perturbed gene provides information that can be shared across interventions. Regulatory 82 
+
+context further specifies the pathways through which perturbation effects may propagate. 83 
+
+Existing approaches capture these determinants only partially. Regulatory networks 84 
+
+provide structural priors, but networks inferred primarily from observational data can 85 
+
+conflate regulatory relationships with indirect associations, particularly in sparse and 86 
+
+noisy single-cell data. Conversely, biomedical language models and single-cell 87 
+
+foundation models encode rich knowledge of gene function and cellular context 11,12 , but 88 
+
+do not explicitly specify the regulatory relationships through which interventions 89 
+
+propagate. Integrating cellular state, gene function and causal regulatory context into a 90 
+
+unified intervention representation therefore provides a principled basis for generalizing 91 
+
+beyond observed perturbations while retaining biological specificity. 92 
+
+Understanding what determines a perturbation response, however, addresses only 93 
+
+part of the problem. A predictive model must also represent how the response unfolds. 94 
+
+Most single-cell perturbation experiments provide discrete observations before and after 95 
+
+intervention, encouraging computational models to formulate perturbation prediction as 96 
+
+a static transformation between transcriptional endpoints. Biological responses instead 97 
+
+emerge through coordinated changes in regulatory activity that continuously reshape 98 
+
+cellular state. Endpoint-based prediction discards this transition structure and provides 99 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+limited information about how an intervention redirects cells from their initial states 100 
+
+towards perturbed phenotypes. A more natural formulation is therefore to represent 101 
+
+perturbation responses as continuous state transitions over the cellular expression 102 
+
+manifold, allowing the response endpoint and the state evolution leading to it to be 103 
+
+modelled within a common framework 13 . Continuous-time generative models provide a 104 
+
+natural formalism for learning such transitions 14 , but inferring stable and expressive 105 
+
+dynamics from sparse, noisy and high-dimensional single-cell measurements remains 106 
+
+challenging 15 . These considerations motivate a framework in which biologically 107 
+
+grounded intervention representations condition continuous generative dynamics, 108 
+
+connecting what determines a perturbation response with how that response reshapes 109 
+
+cellular state. 110 
+
+Here, we introduce CARD (CAusal Representation and cell Dynamics), a111 
+
+generative framework for generalizable cellular perturbation prediction that couples 112 
+
+causal regulatory representation with continuous dynamics. CARD reframes 113 
+
+perturbation prediction as an intervention-modelling problem in which reliable 114 
+
+prediction requires not only accurate reconstruction of perturbed states, but also 115 
+
+specificity to the intervention being modelled. To achieve this, CARD represents each 116 
+
+perturbation through three complementary biological determinants: the initial cellular 117 
+
+state, the functional semantics of perturbed genes and their local causal regulatory 118 
+
+context (Fig. 1a). This perturbation-specific representation conditions a rectified-flow 119 
+
+model that learns continuous dynamics from unperturbed to perturbed cellular states, 120 
+
+thereby unifying intervention context and state evolution within a single generative 121 
+
+framework. Across five single-cell perturbation benchmarks, CARD consistently 122 
+
+outperformed established approaches for single-gene, dual-gene and previously unseen 123 
+
+perturbations. Importantly, CARD preferentially recovered perturbation-specific 124 
+
+responses robust to systematic variation across cellular states and substantially reduced 125 
+
+false-positive predictions, demonstrating an advantage beyond reconstruction accuracy 126 
+
+alone. CARD further modelled disease-associated state transitions and prioritized 127 
+
+candidate regulators in pancreatic β cells, while knowledge learned exclusively from 128 
+
+genetic perturbations generalized to drug-induced transcriptional responses through 129 
+
+drug-associated gene proxies. Together, these results establish a general modelling 130 
+
+principle for predictive virtual cells: reliable generalization across interventions requires 131 
+
+representations that preserve intervention specificity and dynamics that capture how 132 
+
+interventions reshape cellular state. 133 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+## Results 134 
+
+Overview of the CARD framework 135 
+
+CARD is designed to predict perturbation-induced transcriptional responses by 136 
+
+integrating three biological determinants of an intervention, namely the initial cellular 137 
+
+state, the functional identity of the perturbed genes and their local causal regulatory 138 
+
+context, within a continuous generative framework. Given an unperturbed single-cell 139 
+
+expression profile and a target perturbation, CARD predicts the corresponding post-140 
+
+perturbation transcriptional state while modelling the continuous transition between the 141 
+
+two states. The framework consists of two major components: contextual representation 142 
+
+of the intervention and continuous dynamical transport of cellular states. 143 
+
+The contextual representation module constructs complementary representations 144 
+
+that encode where the cell is, what the perturbed genes do, and what they regulate (Fig. 145 
+
+1b). First, a state encoder maps the unperturbed expression profile to an initial cell state 146 
+
+embedding ℎstate , preserving the transcriptional context in which the intervention occurs. 147 
+
+In parallel, a pretrained language model 11 encodes functional information about about 148 
+
+the perturbed genes into a gene functional embedding ℎfunc . For dual-gene perturbations, 149 
+
+gene-level functional embeddings are integrated to characterize the joint intervention. 150 
+
+To represent the local regulatory context, CARD constructs a causal skeleton from an 151 
+
+initial co-expression network by applying conditional independence tests to remove 152 
+
+associations that can be explained by other measured variables. A graph neural network 153 
+
+then propagates information over the resulting graph, followed by perturbation-centered 154 
+
+aggregation across each target gene and its first-order neighbors to obtain a causal 155 
+
+regulatory context embedding ℎgraph . This representation captures the local regulatory 156 
+
+neighborhood associated with the specified intervention. Subsequently, three 157 
+
+embeddings are adaptively integrated through a gated attention mechanism to produce a 158 
+
+perturbation-specific conditional representation, c, while adapting the contribution of 159 
+
+each information source to the cellular context and perturbation under consideration. 160 
+
+The continuous dynamics module models the transition from the unperturbed to the 161 
+
+perturbed transcriptional state as a continuous transport process governed by an ordinary 162 
+
+differential equation (ODE) 16 (Fig. 1c). Let 
+
+z(0) denote an unperturbed expression state 163 
+
+and 
+
+z(1) its corresponding experimentally observed perturbed state. During training, 164 
+
+CARD samples ( 𝐀 ∈ [0,1] ) and constructs an intermediate state 
+
+z(𝐀) along the Rectified 165 
+
+Flow transport path connecting 
+
+z(0) and 
+
+z(1) . Importantly, this path represents a learned 166 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+transcriptional transition between paired cellular states rather than a longitudinal 167 
+
+trajectory measured repeatedly from the same cell. A KAN-parameterized 17 conditional 168 
+
+velocity field 𝐀 𝐀 
+
+z (𝐀), 𝐀, 𝐀 , receives the intermediate state, transition coordinate, and 169 
+
+intervention context and learns the transport direction connecting the two transcriptional 170 
+
+distributions. The perturbation-specific conditional representation 
+
+c , specifies the 171 
+
+perturbation and its cellular context, whereas 
+
+z(𝐀) and 𝐀 specify the current state and 172 
+
+position along the transport process. At inference, an observed unperturbed cell provides 173 
+
+the initial condition 
+
+z(0) . CARD constructs the contextual representation of the 174 
+
+specified intervention and numerically integrates the learned velocity field from 𝐀 = 0 175 
+
+to 𝐀 = 1 , yielding the predicted post-perturbation state 
+
+z (1) . Because the transport 176 
+
+dynamics are conditioned on representations of initial cell state, gene function, and 177 
+
+causal regulatory context rather than restricted to perturbations observed during training, 178 
+
+CARD can generalize the learned response landscape to unseen and dual-gene 179 
+
+interventions. This formulation further enables downstream applications in which 180 
+
+simulated perturbations are used to identify candidate regulators of cellular state 181 
+
+transitions and to predict drug-induced responses through drug–target mappings (Fig. 182 
+
+1d). 183 184 
+
+CARD accurately predicts and generalizes perturbation responses across genetic 185 
+
+contexts 186 
+
+A central requirement for perturbation modelling is to predict transcriptional responses 187 
+
+that are both quantitatively accurate and specific to the genetic intervention across 188 
+
+diverse cellular contexts. We therefore examined CARD's ability to reliably recover 189 
+
+perturbation-induced expression changes across datasets differing in cell type, 190 
+
+perturbation scale, and transcriptional background. We benchmarked CARD against 191 
+
+four established approaches, CPA, GEARS, BioLord, and CellOracle-GRN 18 , using the 192 
+
+Adamson 19 , Dixit 20 , K562 21 , RPE1 21 , and Norman 22 Perturb-seq datasets 193 
+
+(Supplementary Table 1 and Supplementary Note 1) under five random seeds. 194 
+
+Performance was evaluated using complementary metrics that quantify prediction error, 195 
+
+transcriptomic concordance, and regulatory direction, including normalized mean 196 
+
+squared error (NMSE), Pearson correlation, Pearson delta, and the fraction of incorrectly 197 
+
+predicted directions (Supplementary Note 2). Because most genes exhibit little 198 
+
+expression change following a given perturbation, transcriptome-wide metrics can be 199 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+dominated by non-responsive genes and therefore underestimate errors in the 200 
+
+perturbation-specific signal. We consequently focused our primary evaluation on the 201 
+
+top-20 differentially expressed genes (DEGs) for each perturbation, while retaining 202 
+
+whole-transcriptome metrics as a complementary measure of global expression fidelity 10 .203 
+
+CARD consistently recovered single-gene perturbation responses with high 204 
+
+accuracy across all four datasets, with particularly clear advantages on the larger K562 205 
+
+and RPE1 screens (Fig. 2a–c and Supplementary Fig. 1). For the top-20 DEGs, CARD 206 
+
+achieved an NMSE of 0.67 on K562, compared with 0.71 for both GEARS and BioLord, 207 
+
+0.96 for CPA and 1.28 for CellOracle-GRN (Fig. 2a). On RPE1, CARD similarly 208 
+
+achieved the lowest NMSE of 0.56, improving upon GEARS (0.60), BioLord (0.76), 209 
+
+CPA (0.96) and CellOracle-GRN (1.13). CARD simultaneously preserved the broader 210 
+
+transcriptional structure of perturbed cells, reaching Pearson correlations of 0.92, 0.95, 211 
+
+and 0.96 between predicted and observed post-perturbation profiles on K562, Dixit, and 212 
+
+Adamson, respectively (Fig. 2b). On RPE1, CARD remained competitive with a 213 
+
+correlation of 0.69. Together, these results indicate that CARD captures perturbation-214 
+
+responsive expression changes without compromising reconstruction of the global 215 
+
+perturbed transcriptional state. 216 
+
+We next examined another aspect of response fidelity: whether CARD could 217 
+
+recover not only the magnitude of transcriptional changes, but also their regulatory 218 
+
+direction. This distinction is important because a prediction that reverses an 219 
+
+experimentally observed activation or repression may appear quantitatively close while 220 
+
+implying an incorrect biological response. Across the top-20 DEGs, CARD consistently 221 
+
+maintained low fractions of incorrectly predicted directions, with values of 0.19 on 222 
+
+RPE1, 0.28 on K562, 0.24 on Dixit, and 0.08 on Adamson (Fig. 2c). These values were 223 
+
+lower than or comparable to those of GEARS and substantially below those of CPA and 224 
+
+CellOracle-GRN. Thus, CARD preserved both the magnitude and directionality of 225 
+
+perturbation-induced transcriptional responses across distinct cellular contexts. 226 
+
+With the performance for single-gene interventions established, we next tested 227 
+
+CARD's ability to generalize to the substantially more challenging setting of dual-gene 228 
+
+perturbations. Such prediction requires a model to infer the joint transcriptional 229 
+
+consequence of multiple interventions, including combinations that are not explicitly 230 
+
+represented during training. Using the Norman dataset (Supplementary Table 1 and 231 
+
+Supplementary Note 1), we stratified dual-gene perturbations according to whether their 232 
+
+constituent perturbations were represented during training into fully unseen 233 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+(combo_seen0), partially seen (combo_seen1), and fully seen (combo_seen2) settings. 234 
+
+CARD maintained strong performance across all three categories, with its relative 235 
+
+advantage becoming most pronounced as the degree of perturbation novelty increased 236 
+
+(Fig. 2d–g). The fully unseen combo_seen0 setting provided the most stringent test of 237 
+
+this generalization capacity. Here, CARD achieved a median NMSE of approximately 238 
+
+0.42 for the top-20 DEGs, whereas CPA and CellOracle-GRN exhibited errors 239 
+
+exceeding 0.95 (Fig. 2d). CARD also preserved the direction of transcriptional responses 240 
+
+in this setting, with an incorrect-direction fraction of 0.13 compared with 0.39 for CPA 241 
+
+(Fig. 2f). Consistently strong Pearson correlation and Pearson delta values provided 242 
+
+complementary evidence that CARD retained both global transcriptional concordance 243 
+
+and perturbation-specific response fidelity for unseen gene combinations (Fig. 2e, g). 244 
+
+The increasing advantage of CARD as perturbations became less represented during 245 
+
+training suggests that its predictions are not restricted to reproducing perturbation-246 
+
+specific expression patterns encountered in the training data. Instead, CARD can 247 
+
+compose information about cellular state, gene function, and regulatory context to infer 248 
+
+responses to previously unseen genetic combinations. 249 
+
+Representative perturbations further confirmed these aggregate trends at the level 250 
+
+of individual responses. For ECT2 perturbation in the Dixit dataset, CARD closely 251 
+
+reproduced the experimentally observed expression changes across responsive genes, 252 
+
+preserving both response magnitude and regulatory direction (Fig. 2h and 253 
+
+Supplementary Fig. 2). Similarly, for the combined perturbation of CDKN1A and 254 
+
+CDKN1B in the Norman dataset, CARD accurately recovered both upregulated and 255 
+
+downregulated responses among the leading DEGs (Fig. 2i). These examples illustrate 256 
+
+that the performance observed across benchmark datasets translates into faithful 257 
+
+reconstruction of individual perturbation-response profiles. 258 
+
+Together, these results establish the accuracy and generalizability of CARD across 259 
+
+both single-gene and dual-gene perturbations, as well as previously unseen interventions. 260 
+
+Its performance extends beyond global transcriptomic changes and regulatory direction 261 
+
+of perturbation-responsive genes. These properties provide the predictive foundation for 262 
+
+examining whether CARD can further distinguish genuine perturbation-induced 263 
+
+responses from systematic variation and thereby support reliable biological inference. 264 265 
+
+CARD distinguishes perturbation-specific responses from systematic variation 266 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+High predictive accuracy does not necessarily imply that a model has learned 267 
+
+perturbation-specific effects, because transcriptional responses measured in single cells 268 
+
+can be confounded by systematic sources of variation (Supplementary Note 3). We 269 
+
+therefore evaluated CARD's ability to distinguish responses consistently associated with 270 
+
+a genetic intervention from transcriptional variation driven by cell state. We focused on 271 
+
+cell-cycle heterogeneity, a major source of structured variation in single-cell 272 
+
+transcriptomes, and assigned 68,603 cells from the Adamson dataset to G0/G1, S, or 273 
+
+G2/M phases using established cell-cycle scoring procedures 23 .274 
+
+Cell-cycle state substantially influenced the transcriptional profiles observed under 275 
+
+the same perturbation (Fig. 3a). For PSMD4 perturbation, expression patterns differed 276 
+
+across cell-cycle phases even in unperturbed cells 24 , and responsive genes including 277 
+
+GINS2 and CDC45 retained pronounced phase-dependent variation after perturbation 25 .278 
+
+Moreover, cells receiving the same perturbation were unevenly distributed across cell-279 
+
+cycle phases, further coupling perturbation-associated profiles to cell-cycle composition. 280 
+
+Consistently, differential expression analysis within individual phases revealed 281 
+
+substantial phase-specific responses (Fig. 3b). For CARS perturbation, 891, 893, and 799 282 
+
+DEGs were identified in G0/G1, S, and G2/M cells, respectively, whereas only 452 were 283 
+
+shared across all three phases. Similar patterns were observed for EIF2S1 and HSPA9 ,284 
+
+indicating that cell-cycle heterogeneity can substantially influence apparent perturbation 285 
+
+responses. 286 
+
+We next evaluated the extent to which CARD preferentially recovered perturbation 287 
+
+responses that remained consistent across cell-cycle states. We defined cell-cycle-288 
+
+independent response genes (CCIRGs) as genes that were differentially expressed across 289 
+
+all three cell-cycle phases with concordant regulatory direction and used them as a 290 
+
+stringent reference for perturbation-specific responses (Fig. 3c and Supplementary Note 291 
+
+3). Model performance was evaluated from two complementary perspectives: precision, 292 
+
+defined as the fraction of genes with the largest predicted expression changes that 293 
+
+matched CCIRGs in both identity and direction, and capture rate, defined as the fraction 294 
+
+of CCIRGs recovered with the correct direction using the same DEG threshold applied 295 
+
+to define CCIRGs. For two representative held-out perturbations, FARSB and EIF2B2 ,296 
+
+CARD achieved top-20 precisions of 95% (19/20) and 80% (16/20), respectively, 297 
+
+compared with 70% and 65% for GEARS and 5% and 0% for CPA (Fig. 3c). This 298 
+
+advantage was consistently observed across different top-k cutoffs and five 299 
+
+independently generated train–test splits (Supplementary Fig. 3), indicating that the 300 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+improvement was not specific to a particular data partition. CARD also recovered 85.4% 301 
+
+of CCIRGs with concordant direction, compared with 66.2% for GEARS and 2.8% for 302 
+
+CPA. Together, these results show that CARD not only enriches stable, directionally 303 
+
+consistent responses among its strongest predictions, but also recovers a larger fraction 304 
+
+of cell-cycle-independent responses, supporting its ability to distinguish perturbation-305 
+
+specific signals from systematic variation. 306 
+
+Moreover, to determine which components contribute to CARD's performance 307 
+
+improvement, we performed ablation analyses on the Adamson, Dixit, and Norman 308 
+
+datasets (Fig. 3d,e). We compared the complete CARD framework with variants lacking 309 
+
+pretrained gene-semantic embeddings (w/o GPT Emb), lacking local causal graph 310 
+
+guidance (w/o CauG) (Supplementary Fig. 4 and 5), or replacing the KAN-based 311 
+
+velocity field with a conventional multilayer perceptron (KAN to MLP). Removing 312 
+
+gene-semantic embeddings produced the largest overall deterioration, increasing NMSE 313 
+
+by 132.7%, 181.3%, and 64.1% on Adamson, Dixit, and Norman, respectively, with 314 
+
+corresponding decreases in Pearson correlation. This result highlights the importance of 315 
+
+functional priors for perturbation-response prediction. 316 
+
+Local causal regulatory context provided complementary information. Removing 317 
+
+causal graph guidance increased NMSE by 28.5% on Dixit and reduced Pearson 318 
+
+correlation from 0.93 to 0.85, with NMSE also increasing by 12.7% on Adamson and 319 
+
+7.3% on Norman. The KAN-to-MLP gap widened with perturbation complexity, 320 
+
+indicating that the approximator’s expressivity matters most under intricate responses. 321 
+
+Replacing KAN with an MLP had little effect on Adamson but progressively impaired 322 
+
+performance on Dixit and Norman. On Norman, the MLP variant reached an NMSE of 323 
+
+approximately 0.21 and reduced Pearson correlation from 0.919 to 0.909. These results 324 
+
+indicate that gene semantics, regulatory context, and velocity-field approximator 325 
+
+choice provide complementary contributions to CARD, with the KAN-based variant 326 
+
+becoming particularly beneficial in more complex perturbation settings. 327 
+
+Together, these analyses show that CARD captures perturbation responses that 328 
+
+remain stable across systematic cell-state variation, while its contextual, regulatory, and 329 
+
+dynamical components jointly support predictive performance. This robustness provides 330 
+
+a basis for using CARD to identify genetic regulators underlying biologically relevant 331 
+
+cell-state transitions. 332 333 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+CARD identifies regulators of pancreatic β-cell state transitions 334 
+
+Given that CARD generates robust perturbation-response predictions, we next 335 
+
+investigated the extent to which these predictions could reveal regulators that drive 336 
+
+disease-associated cell-state transitions. We focused on the transition of human 337 
+
+pancreatic β cells from a non-diabetic (ND) to a type 2 diabetic (T2D) state, in which 338 
+
+coordinated transcriptional reprogramming is thought to be governed by key regulatory 339 
+
+factors 26,27 . We applied CARD to a published single-cell perturbation dataset comprising 340 
+
+8,961 ND β cells across six perturbation conditions and 287 T2D cells, harmonized over 341 
+
+3,007 shared genes 28 (Fig. 4a and Supplementary Note 1). We used this setting to 342 
+
+evaluate CARD’s ability to reproduce experimentally observed perturbation responses 343 
+
+from an ND transcriptional background and to identify interventions predicted to shift 344 
+
+cells towards a T2D-associated state 29 (Supplementary Note 4). 345 
+
+We evaluated this capability in two stages. First, we assessed whether CARD could 346 
+
+accurately predict the transcriptional responses of perturbations withheld from training. 347 
+
+We then evaluated the ability of the resulting virtual cells to recapitulate disease-relevant 348 
+
+state transitions and distinguish perturbations with different capacities to drive the ND-349 
+
+to-T2D transition. Based on previous experimental evidence 28 , the evaluation set 350 
+
+included perturbations reported to promote the T2D-associated transition, which we 351 
+
+defined as the positive set, together with weakly driving or non-driving perturbations as 352 
+
+the negative set. The positive set included ZRANB3 +MYT1L , CUX2 +RFX7 ,353 
+
+BACH2 +TSHZ2 , whereas the negative set included TCF4 , FOXO1 , and GAS7 28 , which 354 
+
+were nonetheless responsive to the perturbation. CARD applied these interventions to 355 
+
+ND baseline cells to generate predicted post-perturbation profiles, which were compared 356 
+
+with experimental observations using Log ₂ (Fold Change) Pearson correlation and top-357 
+
+K DEG overlap (Supplementary Note 2). This design therefore provided two 358 
+
+complementary tests: reconstruction accuracy for unseen interventions and recovery of 359 
+
+their known differences in disease-driving potential. 360 
+
+CARD accurately reconstructed the transcriptional consequences of perturbations 361 
+
+withheld from training (Fig. 4b–d). Across the tested interventions, predicted expression 362 
+
+changes showed strong agreement with experimental observations, with Pearson 363 
+
+correlations exceeding 0.90. CARD achieved correlations of 0.951 for ZRANB3 +MYT1 L, 364 
+
+0.964 for CUX2 +RFX7 and 0.952 for BACH2 +TSHZ2 (Fig. 4d). Perturbation-responsive 365 
+
+genes were also consistently recovered, with positive perturbations showing mean 366 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+overlaps of approximately 0.87 and 0.80 between predicted and observed top-50 and 367 
+
+top-100 DEGs, respectively (Fig. 4c). Genome-wide comparisons for representative 368 
+
+ZRANB3 +MYT1L , CUX2 +RFX7 and BACH2 +TSHZ2 perturbations further showed 369 
+
+close agreement between predicted and observed expression changes (Fig. 4d). These 370 
+
+results established that CARD could faithfully reconstruct disease-relevant 371 
+
+transcriptional responses before their effects on cell-state transitions were examined 372 
+
+(Supplementary Fig. 6). 373 
+
+We next evaluated the ability of these simulated responses to distinguish 374 
+
+perturbations with different capacities to drive β cells towards the T2D-associated state. 375 
+
+Predicted post-perturbation profiles were projected into a joint state space defined by 376 
+
+ND and T2D cells, and each transition was evaluated relative to the disease direction 377 
+
+connecting the ND and T2D centroids (Fig. 4e). We quantified the alignment and 378 
+
+magnitude of each perturbation-induced transition using cosine similarity to the disease 379 
+
+direction and progression scores from the initial ND state, respectively. Perturbations in 380 
+
+the positive set consistently produced stronger and more disease-aligned state shifts than 381 
+
+those in the negative set, demonstrating that CARD recovered their experimentally 382 
+
+established differences in disease-driving potential. Among the positive perturbations, 383 
+
+CUX2 +RFX7 produced the strongest transition, with a cosine similarity of 0.77 and a 384 
+
+progression score of 57.1%. Its predicted trajectory originated within the ND state space 385 
+
+and progressed towards the T2D-associated region (Fig. 4e). Similar disease-directed 386 
+
+transitions were observed for BACH2 +TSHZ2 and ZRANB3 +MYT1L . By contrast, the 387 
+
+negative perturbation TCF4 produced a substantially weaker shift, with a cosine 388 
+
+similarity of 0.56 and a progression score of 29.8%, and its predicted trajectory remained 389 
+
+distant from the core T2D region. These contrasting trajectories illustrate how CARD 390 
+
+can translate perturbation-specific transcriptional responses into quantitative estimates 391 
+
+of disease-directed cell-state change (Supplementary Fig. 7). 392 
+
+Together, these results show that CARD extends beyond accurate perturbation-393 
+
+response prediction to distinguish genetic interventions according to their capacity to 394 
+
+redirect cellular states along a disease-associated transition. By linking virtual 395 
+
+perturbations to continuous state-space transitions, CARD provides a framework for 396 
+
+prioritizing candidate regulators of pathological cell-state changes. 397 398 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+CARD generalizes genetic perturbation modelling to pharmacological responses 399 
+
+and drug repurposing 400 
+
+With CARD's ability to model genetic interventions validated, we next sought to 401 
+
+determine whether perturbation knowledge learned at the gene level could transfer to 402 
+
+pharmacological responses. Many drugs are linked to genes that mediate, modulate, or 403 
+
+otherwise associate with their cellular effects, providing a potential bridge between 404 
+
+genetic and chemical perturbations. We therefore developed a target-proxy strategy that 405 
+
+represents a drug through its high-confidence drug-associated target curated from 406 
+
+CMAP 30 , DGIdb 31 , ChEMBL 32 , DrugBank 33 , and PharmGKB 34 (Supplementary Note 5), 407 
+
+and evaluated the resulting predictions against experimentally measured drug responses 408 
+
+from the sci-Plex dataset 35 (Fig. 5a and Supplementary Note 1). Importantly, as CARD 409 
+
+was trained exclusively on genetic perturbations and had no exposure to drug-induced 410 
+
+transcriptional profiles or chemical structures, we further tested whether the response 411 
+
+patterns learned from genetic interventions could transfer to pharmacological response 412 
+
+prediction. 413 
+
+We first evaluated this cross-modal transfer using Fulvestrant, Capecitabine, and 414 
+
+Fluorouracil in MCF7 cells. CARD simulated perturbations of their associated target 415 
+
+proxies and predicted the resulting transcriptional states, which were compared with 416 
+
+experimentally observed drug responses using DEG-level Pearson correlation, 417 
+
+directional accuracy among the top-20 DEGs, and the fraction of low-uncertainty 418 
+
+predictions (Fig. 5b and Supplementary Note 6). Using CDK6 as a target proxy for 419 
+
+Fulvestrant, CARD achieved a Pearson correlation of 0.80, a directional accuracy of 420 
+
+0.90, and a low-uncertainty rate of 0.95. Simulations using PIK3CA for Capecitabine 421 
+
+and IGF2BP2 for Fluorouracil showed similarly consistent agreement with their 422 
+
+corresponding drug-induced responses. Thus, CARD could transfer response patterns 423 
+
+learned from genetic perturbations to pharmacological interventions through drug-424 
+
+associated gene proxies, despite having never been trained on chemical perturbation data. 425 
+
+Armed with this genetic-to-pharmacological transfer, we next turned to whether it 426 
+
+could support drug repurposing across disease contexts. We focused on Bosutinib, a 427 
+
+Src/Abl tyrosine kinase inhibitor primarily used for the treatment of chronic myeloid 428 
+
+leukemia (CML) 36 but also reported to exert anti-proliferative effects in MCF7 breast 429 
+
+cancer cells 37,38 . We reasoned that if CARD could reconstruct the Bosutinib-associated 430 
+
+transcriptional response in breast cancer cells using only genetic perturbation knowledge, 431 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+it could provide a functional basis for evaluating the activity of an established drug in a 432 
+
+new disease context. 433 
+
+By comparing transcriptional profiles before and after treatment, we found that 434 
+
+Bosutinib induced 154 DEGs in K562 CML cells and 364 DEGs in MCF7 breast cancer 435 
+
+cells, with 47 genes shared between the two responses (Fig. 5c). We used EIF4G1 , a 436 
+
+Bosutinib-associated gene, as a genetic proxy and applied CARD to simulate its 437 
+
+perturbation in the MCF7 context. The resulting in silico profile recovered 27 of the 47 438 
+
+shared Bosutinib-responsive genes, corresponding to 57.4% of the cross-context 439 
+
+transcriptional signature. Notably, this response was reconstructed without chemical 440 
+
+structures, compound-specific descriptors, or pharmacological training data. These 441 
+
+results suggest that genetic perturbation modelling can recover a substantial component 442 
+
+of the transcriptional program associated with the activity of an established drug in a 443 
+
+distinct disease context. Besides, the recovered signature included several genes 444 
+
+implicated in breast cancer biology, including PIK3CA 39 , ROR2 40 , HYOU1 41 , NSDHL 42 ,445 
+
+LSR 43 , and NUCB2 44 . Pathway enrichment further associated the predicted response with 446 
+
+SCF-KIT signaling, disease-associated PDGFR signaling, and ATM-dependent DNA 447 
+
+damage response programs (Fig. 5d), indicating that CARD recovered biologically 448 
+
+coherent processes associated with the Bosutinib response in MCF7 cells. Together with 449 
+
+its reported anti-proliferative activity in breast cancer cells, these findings illustrate how 450 
+
+CARD can connect gene-level perturbation knowledge to drug-induced cellular 451 
+
+responses and provide transcriptomic evidence for evaluating potential drug repurposing 452 
+
+opportunities. 453 
+
+These analyses establish that CARD enables transferring genetic perturbation 454 
+
+knowledge to pharmacological response prediction and extending this transfer across 455 
+
+disease contexts to evaluate drug repurposing hypotheses. By representing 456 
+
+pharmacological interventions through drug-associated gene proxies, CARD provides a 457 
+
+scalable framework for linking genetic perturbation modelling with virtual drug 458 
+
+screening and repurposing. 459 460 
+
+## Discussion 461 
+
+Predictive modelling of cellular responses is becoming a central objective of virtual-cell 462 
+
+research, yet accurate endpoint prediction alone is insufficient for distinguishing 463 
+
+perturbation-specific effects from systematic variation or for resolving how cellular 464 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+states change under intervention. Here, we introduced CARD, a generative framework 465 
+
+that integrates contextual representation with continuous dynamics to model cellular 466 
+
+responses to genetic perturbations. CARD accurately predicted single-gene, dual-gene, 467 
+
+and previously unseen perturbations, while preferentially recovering responses that 468 
+
+remained stable across systematic cell-state variation. These capabilities further enabled 469 
+
+the identification of regulators underlying disease-associated state transitions and the 470 
+
+transfer of genetic perturbation knowledge to pharmacological response prediction. 471 
+
+Together, our results position CARD as a step towards virtual-cell models that move 472 
+
+beyond endpoint reconstruction towards biologically grounded and intervention-473 
+
+oriented prediction.A central challenge for such models is the sparsity of experimentally 474 
+
+observed perturbations relative to the enormous space of possible interventions. 475 
+
+Generalization beyond measured perturbations therefore requires models to infer 476 
+
+responses from biological principles that can be shared across interventions rather than 477 
+
+relying solely on statistical associations in the training data. CARD addresses this 478 
+
+challenge by grounding perturbation responses in three complementary determinants: 479 
+
+where the cell is, what the perturbed gene does, and what it regulates. The initial cellular 480 
+
+state defines the context in which an intervention occurs, gene functional semantics 481 
+
+provide transferable knowledge about perturbation identity, and local causal subgraphs 482 
+
+constrain how its effects propagate through the regulatory network. Ablation analyses 483 
+
+supported the complementary contributions of these representations, whereas the cell-484 
+
+cycle analysis showed that CARD preferentially retained responses shared across 485 
+
+cellular states while suppressing phase-dependent variation. Although cross-state 486 
+
+consistency alone does not establish causality, these results indicate that CARD is less 487 
+
+susceptible to systematic cell-state variation when identifying perturbation-specific 488 
+
+responses. More broadly, our findings highlight the importance of evaluating 489 
+
+perturbation models not only by reconstruction accuracy, but also by their ability to 490 
+
+distinguish intervention-specific effects from systematic variation. 491 
+
+A further distinction of CARD lies in modelling perturbation responses as 492 
+
+continuous transitions between cellular states rather than static endpoint mappings. 493 
+
+Conditional rectified flow defines a continuous transport process from unperturbed to 494 
+
+perturbed transcriptional states, with the dynamics conditioned on cellular and 495 
+
+regulatory context. This formulation connects molecular response prediction with the 496 
+
+modelling of cell-state transitions, allowing perturbations to be evaluated not only by 497 
+
+their endpoint expression profiles but also by how they redirect cellular states. In 498 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+pancreatic β cells, this enabled candidate regulators to be prioritized according to the 499 
+
+direction and magnitude of their predicted shifts from the ND state towards a T2D-500 
+
+associated state. Importantly, these inferred paths represent modelled transcriptional 501 
+
+transitions rather than experimentally observed temporal trajectories. Longitudinal 502 
+
+measurements, lineage tracing and temporally resolved perturbation experiments will 503 
+
+therefore be important for determining the extent to which these inferred transitions 504 
+
+reflect biological dynamics. 505 
+
+Beyond genetic interventions, the transfer of perturbation knowledge across 506 
+
+intervention modalities expands the potential scope of CARD towards pharmacological 507 
+
+applications. Despite being trained exclusively on genetic perturbations, CARD 508 
+
+recovered drug-induced transcriptional responses by representing pharmacological 509 
+
+interventions through drug-associated gene proxies, supporting the transfer of learned 510 
+
+response patterns from genetic to chemical perturbations. The Bosutinib analysis further 511 
+
+provided a retrospective proof of concept for drug repurposing, showing that genetic 512 
+
+simulation in MCF7 cells recovered a substantial component of the transcriptional 513 
+
+response associated with Bosutinib treatment. This approach is complementary to, rather 514 
+
+than a substitute for, explicit modelling of chemical structure, pharmacodynamics and 515 
+
+polypharmacology, and drug-associated genes should not be interpreted as direct 516 
+
+molecular targets. Integrating functional perturbation knowledge with chemical 517 
+
+representations, dose-dependent effects and drug-specific mechanisms could therefore 518 
+
+provide a more comprehensive basis for future virtual drug screening and repurposing. 519 
+
+Several limitations point to important directions for future development. First, 520 
+
+CARD currently models perturbation responses within predefined cellular contexts and 521 
+
+may therefore have limited generalizability to unseen cell types, tissues, or 522 
+
+microenvironments. Separating regulatory structures conserved across contexts from 523 
+
+context-specific response dynamics may improve transfer to new biological systems. 524 
+
+Second, the causal subgraphs used by CARD provide regulatory constraints rather than 525 
+
+complete causal mechanisms and remain limited by incomplete network coverage and 526 
+
+sparse interventions. More comprehensive perturbation datasets, paired multi-omic 527 
+
+measurements such as transcriptomic and chromatin-accessibility profiles, and 528 
+
+temporally resolved data could provide richer information for refining causal regulatory 529 
+
+relationships. Third, CARD primarily models transcriptomic responses, whereas cellular 530 
+
+phenotypes involve coordinated changes across multiple molecular layers. Extending 531 
+
+CARD to multimodal perturbation data, together with prospective validation of 532 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+predicted regulators and repurposing candidates, will be important for developing more 533 
+
+comprehensive and experimentally testable models of cellular responses. 534 
+
+More broadly, our findings highlight a shift in virtual-cell modelling from 535 
+
+reproducing observed cellular states towards predicting how cells respond to 536 
+
+intervention. Achieving this goal will require models that generalize beyond 537 
+
+experimentally observed perturbations while remaining robust to biological and 538 
+
+technical variation. CARD represents a step in this direction by providing an 539 
+
+intervention-oriented framework for predicting and interpreting cellular responses 540 
+
+across genetic, disease, and pharmacological contexts. 541 542 
+
+## Methods 543 
+
+Overview of CARD 544 
+
+CARD considers a single-cell perturbation dataset consisting of 𝐀 constructed control-545 
+
+target examples 𝐀 = 𝐀 𝐀 , 𝐀 𝐀 , 𝐀 𝐀 𝐀=1 𝐀 , where 𝐀 𝐀 is the 𝐀 -dimensional control 546 
+
+expression profile, 𝐀 𝐀 is the observed post-perturbation expression profile and 𝐀 𝐀 =547 
+
+𝐀 𝐀1 , …, 𝐀 𝐀𝐀 𝐀 denotes the perturbation set for example 𝐀 . Each 𝐀 𝐀 contains 𝐀 𝐀 548 
+
+perturbed-gene indices, where 𝐀 𝐀 = 0, 1, and 2 correspond to control, single-gene, and 549 
+
+dual-gene conditions, respectively. For a perturbed example, 𝐀 𝐀 is randomly sampled 550 
+
+from the control-cell population and computationally paired with an observed perturbed 551 
+
+cell 𝐀 𝐀 , whereas, for a control example, 𝐀 𝐀 = ∅ and 𝐀 𝐀 = 𝐀 𝐀 . Thus, each pair does not 552 
+
+represent longitudinal observations of the same cell. The goal of CARD is to learn a 553 
+
+conditional mapping 𝐀 𝐀 : ℝ𝐀 × ℙ → ℝ 𝐀 that maps the input control profile and 554 
+
+perturbation set to the predicted post-perturbation expression profile 𝐀   𝐀 .555 
+
+Specifically, given 𝐀 𝐀 and 𝐀 𝐀 , CARD first derives a perturbation-specific Causal 556 
+
+Skeleton Graph Embedding from a causally constrained approximation to the undirected 557 
+
+causal skeleton, a Function LLM Embedding from projected GenePT vectors, and a Cell 558 
+
+State Embedding from the control profile. The Contextual Embedding Module provides 559 
+
+these three representations to the Adaptive Gated Fusion, which integrates them into an 560 
+
+intervention-specific condition vector. The Dynamical Transport Module then 561 
+
+conditions a Kolmogorov-Arnold-network velocity field on this vector to model the 562 
+
+transition from 𝐀 𝐀 to 𝐀 𝐀 . The complete network is trained end-to-end using rectified-563 
+
+flow velocity matching and generates 𝐀   𝐀 by integrating the learned velocity field from 564 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+the input control profile. 565 566 
+
+Contextual representation module 567 
+
+To represent the contextual determinants of perturbation responses, CARD constructs 568 
+
+three 𝐀 ℎ -dimensional embeddings for example 𝐀 : an initial cell state embedding 569 
+
+ℎ𝐀 state ∈ ℝ 𝐀 ℎ , a gene functional embedding ℎ𝐀 func ∈ ℝ 𝐀 ℎ , and a causal regulatory context 570 
+
+embedding ℎ𝐀 graph ∈ ℝ 𝐀 ℎ . The state embedding maps the input control expression profile 571 
+
+into a shared latent space through a multilayer perceptron, the graph embedding 572 
+
+summarizes the local graph neighbourhood of the perturbed genes, and the functional 573 
+
+embedding encodes GenePT-derived gene-function information. The graph and 574 
+
+functional embeddings depend only on 𝐀 𝐀 , whereas the state embedding depends on 𝐀 𝐀 575 
+
+and retains example-specific basal transcriptional context. The three embeddings are 576 
+
+concatenated to form the raw condition vector supplied to the Adaptive Gated Fusion. 577 578 
+
+Initial cell state embedding. The cell state component encodes the sampled control 579 
+
+profile 𝐀 𝐀 , thereby retaining example-specific basal transcriptional context. A two-layer 580 
+
+multilayer perceptron maps the expression profile to the shared latent space: 581 
+
+ℎ𝐀 state = BN 2 𝐀 2ReLU BN 1 𝐀 1𝐀 𝐀 + 𝐀 1 + 𝐀 2 1582 
+
+where 𝐀 1 , 𝐀 2 , 𝐀 1 and 𝐀 2 are learnable parameters, and BN 1 and BN 2 denote 583 
+
+batch-normalization layers. The resulting embedding is denoted ℎ𝐀 state .584 585 
+
+Gene functional embedding. The functional component uses pretrained GenePT 586 
+
+vectors as gene-function priors. Let 𝐀 𝐀 denote the GenePT vector for perturbed gene 𝐀 .587 
+
+CARD applies the same trainable linear projection to each perturbed gene and combines 588 
+
+the resulting representations additively: 589 
+
+ℎ𝐀 func =
+
+> 𝐀∈𝐀 𝐀
+
+𝐀 func 𝐀 𝐀 + 𝐀 func   , 2
+
+where 𝐀 func and 𝐀 func are shared across genes. For a control example, 𝐀 𝐀 = ∅ and the 590 
+
+empty sum gives ℎ𝐀 func = 𝐀 dh . For a single-gene perturbation 𝐀 𝐀 = {𝐀 1} , the 591 
+
+representation is ℎ𝐀 func = 𝐀 func 𝐀 𝐀 1 + 𝐀 func . For a dual-gene perturbation 𝐀 𝐀 = {𝐀 1, 𝐀 2},592 
+
+CARD uses the additive composition ℎ𝐀 func = (𝐀 func 𝐀 𝐀 1 + 𝐀 func ) + (𝐀 func 𝐀 𝐀 2 + 𝐀 func ).593 594 
+
+Causal regulatory context embedding. CARD constructs a causally constrained gene 595 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+graph from examples comprising both control and perturbation conditions. For each 596 
+
+gene, an initial candidate set is formed by retaining its most strongly correlated 597 
+
+neighbours above a prespecified threshold. For each candidate pair 𝐀, 𝐀 , CARD then 598 
+
+tests conditional independence over a collection 𝐀 𝐀𝐀 of small conditioning sets drawn 599 
+
+from their shared neighbours. 600 
+
+During the skeleton-refinement step, a candidate edge is removed if the 601 
+
+corresponding genes are conditionally independent given at least one tested conditioning 602 
+
+set; otherwise, the edge is retained: 603 
+
+Auv CS = 0, ∃ S ⊆ Cuv such that X u ⫫ Xv | X S,1, otherwise, 3604 
+
+where 𝐀 and 𝐀 index genes, and 𝐀 𝐀 and 𝐀 𝐀 denote their expression random variables 605 
+
+across the cells used for graph construction. 𝐀 denotes a tested conditioning-gene 606 
+
+set, 𝐀 𝐀 = (𝐀 𝐀 )𝐀∈𝐀 denotes the joint expression variables for the genes in 𝐀 , and 𝐀 𝐀𝐀 is 607 
+
+the collection of conditioning sets examined for the pair 𝐀, 𝐀 . 𝐀 CS ∈ {0,1} 𝐀×𝐀 is the 608 
+
+estimated adjacency matrix of the undirected causal skeleton, where the upright 609 
+
+superscript CS denotes the causal skeleton. Thus, 𝐀 𝐀𝐀 CS = 0 indicates deletion of the 610 
+
+candidate edge {𝐀, 𝐀}, whereas 𝐀 𝐀𝐀 CS = 1 indicates that the edge is retained. The retained 611 
+
+adjacencies represent candidate causal adjacencies rather than directed causal effects and 612 
+
+are weighted by absolute Pearson correlation. 613 
+
+Each gene 𝐀 is assigned a learnable base embedding 𝐀 𝐀 and a positional 614 
+
+embedding. The activated base representation is ℎ𝐀 base = ReLU BN 𝐀 𝐀 . To propagate 615 
+
+information over the retained causal skeleton, CARD first converts the binary skeleton 616 
+
+adjacency 𝐀 CS into a symmetric weighted adjacency matrix 𝐀 W . For 𝐀 ≠ 𝐀 , its entries 617 
+
+are defined as: 𝐀 𝐀𝐀 W = 𝐀 𝐀𝐀 CS |𝐀(𝐀 𝐀 , Xv )| , where 𝐀(𝐀 𝐀 , Xv ) is the Pearson correlation 618 
+
+between genes 𝐀 and 𝐀 across the cells used for graph construction; diagonal entries 619 
+
+of 𝐀 Ware initially zero. Self-connections are subsequently added as 𝐀  = 𝐀 W + 𝐀 , and the 620 
+
+corresponding degree matrix is defined by 𝐀  𝐀𝐀 = 𝐀 𝐀  𝐀𝐀   .621 
+
+Let 𝐀 (0) ∈ ℝ 𝐀×𝐀 ℎ denote the initial matrix of learnable positional embeddings, 622 
+
+with one row for each gene. At propagation layer 𝐀 , the positional representations are 623 
+
+updated as: 624 
+
+𝐀 𝐀+1 = ϕ 𝐀 𝐀  −12𝐀  𝐀  −12𝐀 𝐀 𝐀 𝐀 , 𝐀 = 0, . . . , 𝐀 − 1, 4
+
+where 𝐀 (𝐀) contains the positional representations at layer 𝐀 , 𝐀 (𝐀) is a trainable 625 
+
+transformation matrix, and 𝐀 𝐀 denotes the ReLU activation for 𝐀 = 0, . . . , 𝐀 − 2 and the 626 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+identity mapping for the final layer 𝐀 = 𝐀 − 1 . The symmetrically normalized 627 
+
+operator 𝐀  −1/2 A 𝐀  −1/2 propagates information between genes connected in the 628 
+
+estimated undirected causal skeleton. The matrices 𝐀   and 𝐀   are fixed after graph 629 
+
+construction and are not trainable model parameters. 630 
+
+After 𝐀 propagation layers, let ℎ𝐀 pos = 𝐀 𝐀 (𝐀) denote the final positional 631 
+
+representation of gene 𝐀 . The base and positional representations are combined as: 632 
+
+ℎ𝐀 = MLP ℎ 𝐀 base + 𝐀 pos ℎ𝐀 pos . 5633 
+
+For a single-gene perturbation, CARD pools the final embedding of the perturbed gene 634 
+
+with the embeddings of its first-order neighbours in the retained graph, assigning greater 635 
+
+weight to the perturbed gene. For a dual-gene perturbation, the two local neighbourhood 636 
+
+representations are computed separately and then averaged. For a control example, 637 
+
+CARD uses the mean embedding across all genes. This procedure yields the 638 
+
+perturbation-specific graph representation ℎ𝐀 graph .639 640 
+
+Adaptive gated fusion. The adaptive gated fusion first concatenates the three contextual 641 
+
+representations: 642 
+
+𝐀 𝐀 raw = ℎ𝐀 graph ; ℎ 𝐀 func ; ℎ 𝐀 state . 6
+
+A two-layer network then predicts element-wise gates from the joint context: 643 
+
+𝐀 𝐀 = 𝐀 𝐀 𝐀,2 ReLU LN 𝐀 𝐀,1 𝐀 𝐀 raw + 𝐀 𝐀,1 + 𝐀 𝐀,2 , 7
+
+where 𝐀 𝐀 ∈ [0,1] 3𝐀 ℎ contains feature-wise gate values, and LN denotes layer 644 
+
+normalization. A residual pathway preserves information from the ungated condition 645 
+
+vector: 646 
+
+𝐀 𝐀 = BN 𝐀 ⊙ 𝐀 𝐀 ⊙ 𝐀 𝐀 raw + 1 − 𝐀 𝐀 𝐀 raw , 8
+
+where 𝐀 is a learnable scalar, 𝐀 = 𝐀 𝐀 squashes it to the range (0,1), ensuring the 647 
+
+residual weight is properly bounded; ⊙ denotes element-wise multiplication, and BN 648 
+
+denotes batch normalization. The resulting condition vector 𝐀 𝐀 is subsequently supplied 649 
+
+to the dynamical transport module. 650 651 
+
+Continuous dynamics module 652 
+
+CARD represents the transition from the sampled control state 𝐀 𝐀 (0) to the observed 653 
+
+post-perturbation state 𝐀 𝐀 (1) as a conditional rectified flow. During training, a time 𝐀 654 
+
+is sampled uniformly from 0,1 , and an intermediate expression state is constructed 655 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+along the linear path: 656 
+
+𝐀 𝐀 𝐀 = 1 − 𝐀 𝐀 𝐀 0 + 𝐀𝐀 𝐀 1 . 9
+
+The target velocity along this path is 𝐀 𝐀 (1) − 𝐀 𝐀 (0) . Conditioned on the intervention-657 
+
+specific vector 𝐀 𝐀 , the velocity network 𝐀 𝐀 is trained by velocity matching: 658 
+
+LRF = 𝐀 𝐀,𝐀 1G  g=1 G 𝐀 𝐀,𝐀 𝐀 𝐀 𝐀 , 𝐀, 𝐀 𝐀 − 𝐀 𝐀,𝐀 1 − 𝐀 𝐀,𝐀 0 2
+
+, 10 659 
+
+where 𝐀 indexes the cell example, 𝐀 ∈ Uniform(0,1) is the sampled time point, and 𝐀 𝐀,𝐀 660 
+
+denotes the empirical expectation over randomly sampled cells and time points within 661 
+
+each training mini-batch. The velocity network separately projects the current state, a 662 
+
+sinusoidal embedding of 𝐀 ， and 𝐀 𝐀 into a shared hidden space. Its nonlinear trunk 663 
+
+comprises KAN layers, with learned time and condition projections added after each 664 
+
+layer. Each KAN transformation combines a SiLU-activated base pathway with a 665 
+
+learnable B-spline pathway, and a final linear projection maps the hidden representation 666 
+
+to a 𝐀 -dimensional velocity. The output projection is initialized to zero to stabilize early 667 
+
+training. 668 
+
+At inference, CARD initializes the trajectory from the sampled control profile and 669 
+
+obtains the predicted terminal state by integrating the learned conditional velocity field: 670 
+
+dz 𝐀 𝐀 d𝐀 = 𝐀 𝐀 
+
+z 𝐀 𝐀 , 𝐀, 𝐀 𝐀 , 11 z 𝐀 0 = 𝐀 𝐀 0 , 12 z 𝐀 1 =y  𝐀 , 13 
+
+where 
+
+z 𝐀 𝐀 denotes the predicted trajectory, 
+
+z 𝐀 (0) = 𝐀 𝐀 0 initializes the prediction 671 
+
+from the observed control state, and y 𝐀 = z  𝐀 (1) is the predicted post-perturbation state 672 
+
+obtained by integration. The observed terminal state z 𝐀 (1) is used only during training as 673 
+
+the prediction target and is not involved in inference. Reported predictions use fixed-674 
+
+step Euler integration from 𝐀 = 0 to 𝐀 = 1. 675 676 
+
+Training objective and optimization 677 
+
+Parameter updates are driven by rectified-flow velocity matching together with 678 
+
+regularization of the KAN spline coefficients. Let 𝐀 𝐀 denote the spline-coefficient 679 
+
+tensor in KAN layer 𝐀 . The effective objective used for parameter updates is: 680 
+
+Ltrain = λ RF LRF + λKAN 
+
+L  𝐀=1 𝐀 mean |S 𝐀 | +mean S 𝐀 2 . 14 
+
+Parameters are optimized with AdamW, step-wise learning-rate decay, and element-wise 681 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+gradient clipping. 682 683 
+
+## Prediction 684 
+
+At test time, CARD generates a post-perturbation expression profile for each sampled 685 
+
+control cell under the specified perturbation condition. Cell-level predictions are 686 
+
+averaged within each condition to obtain a condition-level response profile for 687 
+
+downstream analyses. Further details of quantitative evaluation are provided in the 688 
+
+Supplementary Methods. 689 690 
+
+## Data availability 691 
+
+Processed single-cell perturbation datasets were stored as AnnData objects containing 692 
+
+harmonized expression matrices, perturbation-condition labels, gene identifiers, and 693 
+
+differential-expression annotations. All datasets used for CARD training, evaluation, and 694 
+
+application analyses are publicly available. Gene Expression Omnibus accession 695 
+
+numbers are GSE90063 for Dixit et al., GSE90546 for Adamson et al., GSE133344 for 696 
+
+Norman et al., GSE146194 for the Replogle K562 and RPE1 datasets, GSE136887 for 697 
+
+the non-diabetic pancreatic dataset, GSE137766 for the T2D pancreatic dataset, and 698 
+
+GSE139944 for sci-Plex. 699 700 
+
+## Code availability 701 
+
+The source code for CARD is available at https://github.com/ctrl-post/CARD. 702 703 
+
+## Acknowledgments 704 
+
+This work was supported by funding from the National Natural Science Foundation of 705 
+
+China (No.62372210), the Natural Science Foundation of Jilin Province 706 
+
+(No.20240101025JJ), and the Scientific Research Innovation Project for Doctoral 707 
+
+Students of the Jilin Provincial Department of Education (No. JJKH20250123BS). 708 709 
+
+## Author Contributions 710 
+
+L.F. contributed to methodology, software, investigation, data curation, and formal 711 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+analysis, and wrote the original draft. Y.W. contributed to methodology, software, and 712 
+
+investigation, and reviewed and edited the manuscript. C.Y. contributed to investigation 713 
+
+and formal analysis, and reviewed and edited the manuscript. S.S. and Y.L. performed 714 
+
+the baseline experiments. Q.G., S.S., Hao Li, Haonan Lu, and B.L. contributed to the 715 
+
+downstream tasks and data analysis. L.F., Y.W., C.Y., Q.G., S.S., Y.L., and M.C. prepared 716 
+
+the figures. X.G. and X.F. contributed to study supervision and manuscript review and 717 
+
+editing. H.S. supervised the study and contributed to manuscript review and editing. All 718 
+
+authors read and approved the final manuscript. 719 720 
+
+## Competing interests 721 
+
+The authors declare no conflict of interest. 722 723 724 725 726 727 728 729 730 731 732 733 734 735 736 737 738 739 740 741 742 743 744 745 746 747 748 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+## Figures 749 
+
+750 
+
+Fig. 1 | Overview of the CARD framework. a, Problem formulation of perturbation- response 751 
+
+prediction, defining perturbation effect as a function of cell state, causal regulation, and gene function. 752 
+
+b, Contextual representation module, comprising initial cell-state embedding, gene functional 753 
+
+embedding, and causal regulatory context embedding. An adaptive gated fusion performs dynamic 754 
+
+weighted fusion to output intervention- tailored conditional context vectors. c, Continuous dynamics 755 
+
+module. Rectified flow matching trains a KAN- based velocity network; an ODE solver generates 756 
+
+state trajectories at inference for perturbed- state prediction. d, Schematic of CARD downstream 757 
+
+use- cases: identifying drivers of cell- state transitions, drug- response prediction and drug 758 
+
+repurposing. 759 760 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+761 
+
+Fig. 2 | CARD performance on single- and dual-gene perturbation prediction. a–c , For single-762 
+
+gene perturbations across K562, RPE1, Dixit, and Adamson datasets, shown are CARD results 763 
+
+alongside GEARS, Biolord, CPA, and CellOracle-GRN on the DEGs, with metrics including 764 
+
+Normalized MSE, Pearson correlation, and direction accuracy. d–g , For Norman dual-gene 765 
+
+perturbations, displayed are CARD outputs under seen0/seen1/seen2 settings and baseline 766 
+
+comparisons on Normalized MSE, Pearson correlation, fraction of incorrect direction, and Pearson 767 
+
+delta. h, i , Predicted versus ground-truth log ₂ (fold change) for representative single- and dual-gene 768 
+
+perturbations for the top-20 DEGs, comparing CARD predictions with measured expression changes. 769 770 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+771 
+
+Fig. 3 | Systematic bias (cell cycle) reduction analysis of CARD and ablation analysis. a, Visual 772 
+
+and schematic overview of cell- cycle- related bias in perturbation- response prediction, including 773 
+
+gene- expression heatmaps for control/ PSMD4 perturbation, a bias conceptual diagram, and stacked 774 
+
+bar plots of cell- cycle phase composition per perturbation. b, Counts of phase- specific and 775 
+
+cross- phase intersecting DEGs across perturbations grouped by cell- cycle phase. c, Performance of 776 
+
+CARD, GEARS and CPA in predicting stable perturbation responses and excluding false positives. 777 
+
+Precision is reported at top- 20/50/100/200 candidate- gene cut- offs for FARSB and EIF2B2 778 
+
+perturbations. d,e, Ablation benchmark across Dixit, Adamson, and Norman datasets. Mean NMSE 779 
+
+(d) and Pearson correlation (e) of full CARD and its ablated variants over three random seeds. 780 781 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+782 
+
+Fig. 4 | CARD prediction of perturbation- driven ND- to- T2D β- cell state transitions. a ,783 
+
+Workflow schematic for CARD- based inference of T2D β- cell states from perturbed ND β- cells, 784 
+
+with six curated perturbation conditions indicated. b, Pearson correlation between predicted and 785 
+
+observed expression changes across six perturbations for top- 50 and top- 100 gene sets. c, Box plots 786 
+
+of DEG overlap for perturbation predictions at top- 50 and top- 100 gene cut- offs. d, Scatter plots of 787 
+
+genome- wide predicted against observed log₂(fold change) for representative perturbations. e, 788 
+
+Projections of perturbation- driven cell- state trajectories. Cosine similarity and progression metrics 789 
+
+are annotated for each tested perturbation, with markers for cell populations, centroids, predicted 790 
+
+cells and observed endpoints. 791 792 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+793 
+
+Fig. 5 | CARD enables drug response prediction and repurposing via target-proxy 794 
+
+perturbations. a , Drug perturbations are mapped to gene perturbations using high-confidence targets 795 
+
+from curated databases. b, CARD predicts transcriptional responses to Fulvestrant, Fluorouracil, and 796 
+
+Capecitabine, evaluated by low-uncertainty rate, top-20 directional accuracy, and DEG Pearson 797 
+
+correlation. c, Workflow and results of the Bosutinib repurposing case study. d, Pathway enrichment 798 
+
+of shared DEGs across disease contexts, using Reactome, WikiPathway, and KEGG annotations. 799 800 801 802 803 804 805 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+## References 806 
+
+1 Song, B. et al. Decoding heterogeneous single-cell perturbation responses. 807 
+
+Nature cell biology 27 , 493-504 (2025). 808 
+
+2 Yao, D. et al. Scalable genetic screening for regulatory circuits using compressed 809 
+
+Perturb-seq. Nature biotechnology 42 , 1282-1295 (2024). 810 
+
+3 Nugent, P. J. et al. Decoding post-transcriptional regulatory networks by RNA-811 
+
+linked CRISPR screening in human cells. Nature methods 22 , 1237-1246 (2025). 812 
+
+4 Zheng, X. et al. Massively parallel in vivo Perturb-seq reveals cell-type-specific 813 
+
+transcriptional networks in cortical development. Cell 187 , 3236-3248. e3221 814 
+
+(2024). 815 
+
+5 Lotfollahi, M. et al. Predicting cellular responses to complex perturbations in 816 
+
+high‐throughput screens. Molecular systems biology 19 , MSB202211517 (2023). 817 
+
+6 Piran, Z., Cohen, N., Hoshen, Y. & Nitzan, M. Disentanglement of single-cell 818 
+
+data with biolord. Nature Biotechnology 42 , 1678-1683 (2024). 819 
+
+7 Roohani, Y., Huang, K. & Leskovec, J. Predicting transcriptional outcomes of 820 
+
+novel multigene perturbations with GEARS. Nature Biotechnology 42 , 927-935 821 
+
+(2024). 822 
+
+8 Ota, M. et al. Causal modelling of gene effects from regulators to programs to 823 
+
+traits. Nature 650 , 399-408 (2026). 824 
+
+9 Gao, Y., Dong, K., Shan, C., Li, D. & Liu, Q. Causal disentanglement for single-825 
+
+cell representations and controllable counterfactual generation. Nature 826 
+
+communications 16 , 6775 (2025). 827 
+
+10 Viñas Torné, R. et al. Systema: a framework for evaluating genetic perturbation 828 
+
+response prediction beyond systematic variation. Nature Biotechnology , 1-10 829 
+
+(2025). 830 
+
+11 Chen, Y. & Zou, J. Simple and effective embedding model for single-cell biology 831 
+
+built from ChatGPT. Nature biomedical engineering 9, 483-493 (2025). 832 
+
+12 Zhu, O. & Li, J. Scouter: Predicting Transcriptional Responses to Genetic 833 
+
+Perturbations with LLM embeddings. bioRxiv , 2024.2012. 2006.627290 (2024). 834 
+
+13 Islam, S. & Bhattacharya, S. Dynamical systems theory as an organizing 835 
+
+principle for single-cell biology. npj Systems Biology and Applications 11 , 85 836 
+
+(2025). 837 
+
+14 Richter, T., Wang, W., Palma, A. & Theis, F. J. Generative models of cell 838 
+
+dynamics: from Neural ODEs to flow matching. Communications Biology 839 
+
+(2026). 840 
+
+15 Fu, Z., Chen, C., Wang, S., Wang, J. & Chen, S. iAODE for benchmarking and 841 
+
+continuum modeling of single-cell chromatin accessibility. Communications 842 
+
+Biology (2026). 843 
+
+16 Lederer, A. R. et al. Statistical inference with a manifold-constrained RNA 844 
+
+velocity model uncovers cell cycle speed modulations. Nature methods 21 , 2271-845 
+
+2286 (2024). 846 
+
+17 He, H. et al. scKAN: interpretable single-cell analysis for cell-type-specific gene 847 
+
+discovery and drug repurposing via Kolmogorov-Arnold networks. Genome 848 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+biology 26 , 300 (2025). 849 
+
+18 Kamimoto, K. et al. Dissecting cell identity via network inference and in silico 850 
+
+gene perturbation. Nature 614 , 742-751 (2023). 851 
+
+19 Adamson, B. et al. A multiplexed single-cell CRISPR screening platform enables 852 
+
+systematic dissection of the unfolded protein response. Cell 167 , 1867-1882. 853 
+
+e1821 (2016). 854 
+
+20 Dixit, A. et al. Perturb-Seq: dissecting molecular circuits with scalable single-855 
+
+cell RNA profiling of pooled genetic screens. Cell 167 , 1853-1866. e1817 (2016). 856 
+
+21 Replogle, J. M. et al. Mapping information-rich genotype-phenotype landscapes 857 
+
+with genome-scale Perturb-seq. Cell 185 , 2559-2575. e2528 (2022). 858 
+
+22 Norman, T. M. et al. Exploring genetic interaction manifolds constructed from 859 
+
+rich single-cell phenotypes. Science 365 , 786-793 (2019). 860 
+
+23 Wolf, F. A., Angerer, P. & Theis, F. J. SCANPY: large-scale single-cell gene 861 
+
+expression data analysis. Genome biology 19 , 15 (2018). 862 
+
+24 Tirosh, I. et al. Dissecting the multicellular ecosystem of metastatic melanoma 863 
+
+by single-cell RNA-seq. Science 352 , 189-196 (2016). 864 
+
+25 Cui, H. et al. scGPT: toward building a foundation model for single-cell multi-865 
+
+omics using generative AI. Nature methods 21 , 1470-1480 (2024). 866 
+
+26 Ruchko, E. et al. β-cell heterogeneity and molecular plasticity in type 2 diabetes: 867 
+
+multi-omics perspectives and the role of gut microbiota. Frontiers in Cell and 868 
+
+Developmental Biology 13 , 1698296 (2025). 869 
+
+27 Liu, W. et al. Dissecting the impact of transcription factor dose on cell 870 
+
+reprogramming heterogeneity using scTF-seq. Nature Genetics 57 , 2522-2535 871 
+
+(2025). 872 
+
+28 Son, J. et al. BACH2 inhibition reverses β cell failure in type 2 diabetes models. 873 
+
+The Journal of clinical investigation 131 (2021). 874 
+
+29 Yu, H., Qian, W., Song, Y. & Welch, J. D. Perturbnet predicts single-cell 875 
+
+responses to unseen chemical and genetic perturbations. Molecular Systems 876 
+
+Biology 21 , 960 (2025). 877 
+
+30 Subramanian, A. et al. A next generation connectivity map: L1000 platform and 878 
+
+the first 1,000,000 profiles. Cell 171 , 1437-1452. e1417 (2017). 879 
+
+31 Cannon, M. et al. DGIdb 5.0: rebuilding the drug–gene interaction database for 880 
+
+precision medicine and drug discovery platforms. Nucleic acids research 52 ,881 
+
+D1227-D1235 (2024). 882 
+
+32 Zdrazil, B. et al. The ChEMBL Database in 2023: a drug discovery platform 883 
+
+spanning multiple bioactivity data types and time periods. Nucleic acids research 884 
+
+52 , D1180-D1192 (2024). 885 
+
+33 Knox, C. et al. DrugBank 6.0: the DrugBank knowledgebase for 2024. Nucleic 886 
+
+acids research 52 , D1265-D1275 (2024). 887 
+
+34 Alsulami, R. et al. Predicting and interpreting cell-type-specific drug responses 888 
+
+in the small-data regime using inductive priors. Nature Machine Intelligence , 1-889 
+
+13 (2026). 890 
+
+35 Srivatsan, S. R. et al. Massively multiplex chemical transcriptomics at single-891 
+
+cell resolution. Science 367 , 45-51 (2020). 892 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted November 30, 2026. ;https://doi.org/10.64898/2026.11.26.769387 doi: bioRxiv preprint
+
+36 Hochhaus, A. et al. From fatal disease to functional cure: 25 years of tyrosine 893 
+
+kinase inhibition in chronic myeloid leukemia. Leukemia , 1-19 (2026). 894 
+
+37 Hu, S. et al. LINCS gene expression signature analysis revealed bosutinib as a 895 
+
+radiosensitizer of breast cancer cells by targeting eIF4G1. International Journal 896 
+
+of Molecular Medicine 47 , 72 (2021). 897 
+
+38 Beetham, H. et al. Loss of integrin-linked kinase sensitizes breast cancer to SRC 898 
+
+inhibitors. Cancer research 82 , 632-647 (2022). 899 
+
+39 Huang, D., Tang, L., Yang, F., Jin, J. & Guan, X. PIK3CA mutations contribute 900 
+
+to fulvestrant resistance in ER-positive breast cancer. American journal of 901 
+
+translational research 11 , 6055 (2019). 902 
+
+40 Menck, K. et al. WNT11/ROR2 signaling is associated with tumor invasion and 903 
+
+poor survival in breast cancer. Journal of Experimental & Clinical Cancer 904 
+
+Research 40 , 395 (2021). 905 
+
+41 Rao, S. et al. Biological function of HYOU1 in tumors and other diseases. 906 
+
+OncoTargets and therapy , 1727-1735 (2021). 907 
+
+42 Yoon, S.-H. et al. NSDHL contributes to breast cancer stem-like cell 908 
+
+maintenance and tumor-initiating capacity through TGF-β/Smad signaling 909 
+
+pathway in MCF-7 tumor spheroid. BMC cancer 24 , 1370 (2024). 910 
+
+43 Reaves, D. K. et al. Nuclear localized LSR: a novel regulator of breast cancer 911 
+
+behavior and tumorigenesis. Molecular Cancer Research 15 , 165-178 (2017). 912 
+
+44 Zeng, L. et al. Identification of nucleobindin-2 as a potential biomarker for breast 913 
+
+cancer metastasis using iTRAQ-based quantitative proteomic analysis. Journal 914 
+
+of Cancer 8, 3062 (2017). 915 916

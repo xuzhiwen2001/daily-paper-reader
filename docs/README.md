@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-11-21 ~ 2026-11-30</span>
+      <span class="dpr-home-dashboard-kicker">2026-11-22 ~ 2026-12-01</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
     <strong class="dpr-home-dashboard-count">共 3 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>2</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>1</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>3</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>0</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-11-30 18:43:53 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-01 18:48:48 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,9 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>2026-11-21至30共处理3篇文献，精读2篇均达9.0分，聚焦组织学基因表达重建与未见扰动识别。最值得看的是从组织学图像重建基因表达场，以及用密集响应对比迁移区分未见扰动。普通读者可优先精读这两篇9.0分论文，速读6.0分的多组学预训练文作为背景补充。</p>
+<p>本期完成3篇精读，重点在细胞扰动响应预测与基因—组织形态关联评测两条线。</p>
+<p>最值得看的是10.0分的CARD（因果表示+连续动力学做可泛化扰动响应预测）和8.0分的PathGeneLink（用证据锚定基因—形态关联，支撑虚拟分子预测的形态学评测）。</p>
+<p>普通读者可先看CARD的泛化设定与实验，再借PathGeneLink的“证据链”思路判断虚拟分子预测是否可信。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +80,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">2 篇</strong>
+    <strong class="dpr-home-dashboard-count">3 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Reconstructing Gene Expression Fields from Histology">Reconstructing Gene Expression Fields from Histology</span></li><li><span class="dpr-home-dashboard-paper-title" title="Transferring Dense Response Contrasts to Distinguish Unseen Perturbations">Transferring Dense Response Contrasts to Distinguish Unseen Perturbations</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="CARD: causal representation and continuous dynamics for generalizable cellular perturbation response prediction">CARD: causal representation and continuous dynamics for generalizable cellular perturbation response prediction</span></li><li><span class="dpr-home-dashboard-paper-title" title="PathGeneLink: Constructing Evidence-Grounded Gene-Histomorphology Associations toward Morphology-Grounded Evaluation of Virtual Molecular Predictions">PathGeneLink: Constructing Evidence-Grounded Gene-Histomorphology Associations toward Morphology-Grounded Evaluation of Virtual Molecular Predictions</span></li><li><span class="dpr-home-dashboard-paper-title" title="Right Look, Wrong Destination: What Velocity-Field Models of Perturbation Cannot See Yet">Right Look, Wrong Destination: What Velocity-Field Models of Perturbation Cannot See Yet</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">spatial-gene <strong>1</strong></span><span class="dpr-home-dashboard-tag">virtual-cell <strong>1</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>2</strong></span><span class="dpr-home-dashboard-tag">spatial-gene <strong>1</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +93,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">1 篇</strong>
+    <strong class="dpr-home-dashboard-count">0 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Staged Contrastive Pretraining of Heterogeneous Pathology Cohorts: Aligning H&amp;E with IHC, Transcriptomics, and Proteomics">Staged Contrastive Pretraining of Heterogeneous Pathology Cohorts: Aligning H&amp;E with IHC, Transcriptomics, and Proteomics</span></li></ul>
+<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">spatial-gene <strong>1</strong></span></div>
+
 </section>
 </div>
 
