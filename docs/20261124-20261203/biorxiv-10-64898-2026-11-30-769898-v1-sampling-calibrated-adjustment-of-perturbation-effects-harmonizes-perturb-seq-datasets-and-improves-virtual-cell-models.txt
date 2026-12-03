@@ -1,0 +1,1352 @@
+Sampling-Calibrated Adjustment of Perturbation 
+Effects harmonizes Perturb-Seq datasets and 
+improves Virtual Cell models 
+Gerold Csendes1, Bence Czakó1, Zsolt Gyüre1, László Mérő1, Gema Sanz1, Milán 
+Sztilkovics1, Kristóf Z. Szalay1, Bence Szalai1, * 
+1 Turbine Ltd., Budapest, Hungary 
+* correspondence: bence.szalai@turbine.ai 
+Abstract 
+Large-scale Perturb-seq experiments provide increasingly comprehensive measurements of 
+cellular responses to genetic perturbations, forming a key resource for understanding gene 
+function and developing Virtual Cell models. However, the consistency of perturbation-
+response representations across studies and the influence of technical factors on their 
+biological interpretation and predictive utility remain poorly understood. 
+ 
+Here, we systematically analyzed seven large-scale CRISPRi Perturb-seq datasets and 
+found that, although the direction of transcriptional responses was moderately reproducible 
+across studies, perturbation effect magnitudes showed strong laboratory-specific similarities. 
+We identified the number of measured cells per perturbation as a major determinant of these 
+differences, with perturbations represented by fewer cells exhibiting systematically inflated 
+pseudo-bulk differential expression magnitudes. Downsampling experiments using 
+unperturbed control cells reproduced this relationship, demonstrating that sampling 
+variability alone can generate substantial apparent perturbation effects. 
+ 
+To address this bias, we developed Sampling-Calibrated Adjustment of Perturbation Effects 
+(SCAPE), a normalization method that calibrates perturbation-response magnitudes against 
+the effect expected from sampling alone. SCAPE reduced laboratory-specific similarities in 
+perturbation effect magnitudes and strengthened their association with independent gene 
+essentiality measurements from DepMap. Furthermore, SCAPE improved perturbation 
+prediction performance across multiple Virtual Cell modelling settings, including cross-
+context prediction and joint modelling of transcriptomic and viability information. 
+ 
+Together, our findings reveal sampling-dependent distortion as an important and previously 
+underappreciated limitation of large-scale Perturb-seq data and demonstrate that accounting 
+for this effect improves biological interpretability, cross-study comparability, and Virtual Cell 
+modelling. 
+Introduction 
+Predicting cellular responses to genetic or chemical perturbations is a central goal of 
+systems biology and precision medicine. Accurate prediction of perturbation effects in new 
+biological contexts could accelerate target identification, guide experiment prioritization, and 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+ultimately enable personalized therapeutic strategies. While perturbation modelling has a 
+long history in mechanistic and ordinary differential equation–based frameworks (Eduati et 
+al. 2017; Yuan et al. 2021; Montagud et al. 2022), recent advances in large-scale molecular 
+profiling and machine learning have led to the re-emergence of these approaches under the 
+increasingly popular concept of “Virtual Cells” (VCs) (Y. Roohani et al. 2023; Adduri et al. 
+2026; Wenkel et al. 2026). Artificial intelligence–based virtual cell (AIVC (Bunne et al. 2024)) 
+models aim to predict post-perturbation cellular states, including cell viability, transcriptional 
+responses, and other molecular phenotypes following genetic or chemical perturbations. 
+Historically, perturbation modelling often relied on (phospho)proteomics measurements, as 
+they directly capture components of signalling cascades activated by perturbations (Eduati et 
+al. 2017; Yuan et al. 2021). More recently, however, the field has shifted toward post-
+perturbation RNA sequencing (RNA-seq), driven by the scalability, standardization, and 
+comparatively low cost of transcriptomic profiling (Szalai and Veres 2023; Y. Roohani et al. 
+2023; Adduri et al. 2026; Wenkel et al. 2026; Nilsson et al. 2022). In particular, recent single-
+cell RNA-seq technologies have enabled perturbation studies at previously unprecedented 
+scale. Perturb-seq approaches coupling CRISPR or CRISPRi perturbations with single-cell 
+transcriptomics enabled genome-wide genetic perturbation studies across multiple cellular 
+contexts (Replogle et al. 2022; Nadig et al. 2024; Huang et al. 2025). Large chemical 
+screens, such as the Parse PBMC cytokine stimulation dataset (Oesinghaus et al. 2025) and 
+the Tahoe drug perturbation screen (Zhang et al. 2026), contain tens to hundreds of millions 
+of single-cell profiles.  
+Despite the massive scale of these datasets at the single-cell level, perturbation responses 
+are commonly represented and analyzed using pseudo-bulk profiles generated by averaging 
+normalized single-cell expression vectors within each perturbation condition (Verma et al. 
+2026; Littman et al. 2025), as most current perturbation experiments are coming from in vitro 
+cell lines systems, where cellular heterogeneity is negligible. Consequently, datasets 
+containing hundreds of millions of single cells are effectively reduced to a comparatively 
+small number of perturbation-response centroids (Csendes et al. 2025; Viñas Torné et al. 
+2026). This representation is widely used both for biological interpretation and for training 
+and evaluating perturbation prediction models. Importantly, most current virtual cell 
+benchmarks also evaluate model performance at the pseudo-bulk level, even when 
+underlying models operate on single-cell data (Schäfer et al. 2026). 
+One of the most important applications of current perturbation and VC models is predicting 
+perturbation responses in new cellular contexts, such as unseen cell lines or patient-derived 
+biosamples (Arc Virtual Cell Initiative Team and Goodarzi 2026). In principle, such models 
+aim to achieve zero-shot generalization across biological contexts. In practice, however, the 
+limited diversity of currently available Perturb-seq datasets makes true zero-shot 
+generalization difficult. Existing large-scale CRISPR perturbation datasets cover only a small 
+number of cell lines, limiting the ability of models to learn robust relationships between 
+baseline cellular state and perturbation response. As a consequence, most current 
+benchmarks evaluate few-shot settings, where perturbation responses from the target 
+cellular context are partially available during training and models are required to generalize 
+to unseen perturbations. The  Virtual Cell Challenge 2025 (VCC25, (Y. H. Roohani et al. 
+2025)) followed a similar setup. Participants were provided with single-cell Perturb-seq data 
+generated in H1 embryonic stem cells for a subset of CRISPRi perturbations and were 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+tasked with predicting transcriptional responses for previously unseen perturbations. 
+Importantly, this large-scale community benchmark demonstrated that relatively simple 
+models operating on pseudo-bulk representations can outperform substantially more 
+complex approaches, highlighting both the importance and the limitations of current 
+perturbation-response representations and evaluation strategies. 
+Here, using our top-performing VCC25 modelling framework (Szalay 2025), we 
+systematically investigated the consistency of pseudo-bulk perturbation representations 
+across multiple Perturb-seq studies. We show that simple linear models using perturbation 
+profiles from external Perturb-seq datasets can effectively predict responses in new cellular 
+contexts, but that the utility of different datasets varies substantially. Unexpectedly, we found 
+that the number of captured cells associated with a perturbation strongly influences 
+perturbation effect magnitude and that including cell count information improves predictive 
+performance. Systematic analysis across multiple genome-wide CRISPRi Perturb-seq 
+studies revealed a strong relationship between perturbation effect size and the number of 
+measured cells, which could largely be reproduced through control-cell downsampling, 
+indicating a technical rather than biological origin. We further show that this sampling-
+dependent distortion reduces consistency between studies and weakens associations with 
+downstream biological phenotypes. We introduce Sampling-Calibrated Adjustment of 
+Perturbation Effect (SCAPE), a noise correction strategy for removing the cell count related 
+bias, which substantially improves cross-study agreement and significantly enhances 
+perturbation prediction performance in virtual cell models. 
+Results 
+1.1 Perturb-seq data as features improve perturbation prediction in new 
+cellular contexts 
+A central challenge for perturbation prediction models is few-shot context generalization, 
+where responses to unseen perturbations are predicted in a cellular context for which a 
+subset of perturbation responses is available for training. VCC25 adopted a similar setting, 
+requiring participants to predict transcriptional responses to unseen CRISPRi perturbations 
+in H1 embryonic stem cells based on a limited set of available perturbation measurements. 
+ 
+Current perturbation prediction models typically operate at either the single-cell (Adduri et al. 
+2026; Wenkel et al. 2026) or pseudo-bulk level (Csendes et al. 2025; Verma et al. 2026; 
+Littman et al. 2025). Single-cell approaches use control-cell expression together with a 
+perturbation representation to predict the expression state of perturbed cells, whereas 
+pseudo-bulk approaches directly predict perturbation-level differential expression profiles. 
+Because pseudo-bulk models operate on perturbation-response centroids rather than 
+individual cells, they substantially reduce the number of samples learned from millions of 
+single-cell observations to hundreds or thousands of perturbation profiles - allowing relatively 
+simple models to achieve competitive performance in benchmark settings, including the 
+VCC. 
+ 
+To investigate which perturbation representations best support cross-context generalization, 
+we trained a simple Ridge regression model to predict pseudo-bulk differential expression 
+(PB-DE) profiles in H1 cells using several feature types (Figure 1A, Methods). These 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+included prior knowledge–based representations of the perturbed gene, such as Gene 
+Ontology (GO) annotations (The Gene Ontology Consortium 2019) and protein language 
+model embeddings (ESM2) (Lin et al. 2023), as well as low-dimensional perturbation-
+response representations (Methods) derived from independent Perturb-seq studies 
+generated in HCT116, HEK293T (Huang et al. 2025), KOLF2 (Nourreddine et al. 2024), and 
+K562 (Replogle et al. 2022) cells. In addition, we tested whether including the number of 
+measured cells (n_cell) for each perturbation in the target H1 dataset influenced predictive 
+performance. 
+ 
+We evaluated model performance using three complementary metrics reflecting distinct 
+properties of perturbation-response profiles: (i) Pearson delta for technically reproducible 
+perturbations (Methods), measuring agreement in the direction of gene expression changes 
+(Figure 1B), (ii) partial correlation, measuring directional agreement over trivial biases 
+(Methods, Figure 1C), and (iii) correlation of PB-DE L2 norms, capturing agreement in 
+perturbation effect size (Figure 1D). Genome-wide screens are dominated by perturbations 
+with weak, noisy transcriptional responses. Directional metrics computed over all 
+perturbations would therefore penalize models for failing to reproduce noise, so we assess 
+direction only on technically reproducible perturbations and evaluate effect size as a 
+separate metric (Methods). 
+ 
+Across all metrics, perturbation representations derived from external Perturb-seq datasets 
+consistently outperformed protein language model (ESM2) and prior knowledge–based (GO) 
+representations. Among these, K562-derived perturbation features achieved the strongest 
+performance, outperforming other Perturb-seq feature sets, including KOLF2-derived 
+representations despite the closer developmental similarity of KOLF2 to the H1 embryonic 
+stem cell context (Figure 1B). These findings suggest that transferability of perturbation-
+response representations across datasets is not trivially explained by expected biological 
+similarity. 
+ 
+Unexpectedly, incorporating n_cell as an additional feature improved predictive 
+performance, particularly for perturbation magnitude (L2 norm correlation, Figure 1D). 
+Because cell count is not expected to directly encode perturbation biology, this observation 
+suggested that technical properties of perturbation-response estimation may contribute to 
+apparent model performance. Together with the variable transferability of external Perturb-
+seq datasets, these findings motivated a systematic analysis of perturbation effect 
+consistency across studies. 
+ 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+Figure 1: Few-shot generalization on the Virtual Cell Challenge dataset (A) Schematic representation of modelling framework 
+(B) Mean Pearson correlation between predicted and observed PB-DE vectors for the reproducible perturbations (y axis) using 
+different perturbation features (x axis) and including target cell count (colour code, teal / coral for False / True, respectively). (C) 
+Mean Partial correlation (regressing out train mean) between predicted and observed PB-DE vectors for the reproducible 
+perturbations (y axis) using different perturbation features (x axis) and including target cell count (colour code, teal / coral for 
+False / True, respectively). (D) L2 norm correlation between predicted and observed PB-DE vectors (y axis) using different 
+perturbation features (x axis) and including target cell count (colour code, teal / coral for False / True, respectively). 
+1.2 Cross-study reproducibility of perturbation responses reveals cell 
+count as confounder 
+To assess the consistency of perturbation-response representations across studies, we 
+systematically analyzed seven recent CRISPRi Perturb-seq datasets spanning multiple cell 
+types and laboratories (Table 1). For each perturbation, we quantified three complementary 
+properties: (i) the direction of perturbation-induced transcriptional changes using Pearson 
+correlation between pseudo-bulk differential expression (PB-DE) vectors, (ii) perturbation 
+effect magnitude using the L2 norm of PB-DE profiles, and (iii) the number of measured cells 
+per perturbation (n_cell). 
+We first asked whether perturbation responses are reproducible across studies. First, we 
+split the perturbation into technically reproducible and non-reproducible groups (Methods). 
+Across technically reproducible (“strong”) perturbations (Methods), PB-DE vectors showed 
+moderate agreement in direction between independent datasets, frequently exceeding 
+Pearson correlation values of 0.4 (Figure 2A). For the non-reproducible samples, the PB-DE 
+vectors are much less aligned (median 0.05 - 0.2) as these perturbation profiles have lower 
+magnitude and relatively more noise. In contrast to directional reproducibility, perturbation 
+effect magnitude showed substantially lower consistency across studies. Cross-study 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+correlations of PB-DE L2 norms were high primarily for experiments generated within the 
+same laboratory but markedly weaker between laboratories (Figure 2B). Interestingly, cross-
+study correlations of log10-transformed cell counts per perturbation showed a similar 
+pattern, with strong same-laboratory agreement and weaker reproducibility across 
+laboratories (Figure 2C). The similarity between these patterns suggested that perturbation 
+effect magnitude and cell count may be systematically related. 
+We therefore directly investigated the relationship between perturbation magnitude and cell 
+count. Across datasets, log10(n_cell) and log10(L2 norm) exhibited a strong inverse 
+relationship, with weak (low technical reproducibility) perturbations forming an approximately 
+linear trend and strong (highly reproducible) perturbations deviating upward from this 
+baseline (Figure 2D). The energy distance (E-distance; (Peidli et al. 2024)), which quantifies 
+the difference between the single-cell distributions of perturbed and control cells (Methods), 
+showed the same inverse relationship with cell count. In all seven screens, weak 
+perturbations formed an approximately linear trend with log10(n_cell), and Pearson 
+correlations between log10(n_cell) and log10(E-distance) ranged from −0.79 to −0.01 
+(Supplementary Figure 1). 
+One possible explanation for this observation is biological fitness: perturbations that strongly 
+alter transcriptional state may reduce cellular proliferation or viability, resulting in fewer 
+measured cells (Szalai et al. 2019). In fact, Replogle et al. (2022) “overrepresented 
+constructs that caused strong growth defects”, “to avoid low representation of sgRNAs 
+targeting essential genes”- 
+To assess this phenomenon, we compared perturbation effect size against independent 
+measures of gene fitness derived from DepMap gene effect scores (Arafeh et al. 2025). 
+While some relationship between perturbation strength and gene essentiality may be 
+expected, we observed only moderate associations between DepMap scores and PB-DE 
+effect size (Pearson correlation r=-0.34), using the genome wide Perturb-seq studies (Figure 
+2E). Importantly, downsampling control (non-perturbed) cells, and calculating PB-DE for the 
+downsampled cell population, reproduced the same inverse relationship between cell count 
+and perturbation effect size (Figure 2F), demonstrating that sampling effects can capture the 
+observed trend. Together, these findings suggest that the observed relationship between 
+perturbation magnitude and cell count cannot be explained solely by biological fitness effects 
+and is substantially influenced by technical sampling bias. 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+Table1: Used Perturb-seq studies 
+Dataset 
+Cell line 
+Laboratory 
+# of 
+perturbations 
+Citation 
+K562 GWPS 
+K562 leukaemia 
+Weissman 
+9866 
+(Replogle et al. 
+2022) 
+K562 essential 
+K562 leukaemia 
+Weissman 
+2057 
+(Replogle et al. 
+2022) 
+RPE1 essential 
+RPE1 epithelial 
+Weissman 
+2393 
+(Replogle et al. 
+2022) 
+Jurkat essential 
+Jurkat 
+leukaemia 
+Weissman 
+2393 
+(Nadig et al. 
+2024) 
+HEPG2 
+essential 
+HEPG2 liver 
+Weissman 
+2393 
+(Nadig et al. 
+2024) 
+HCT116 GWPS 
+HCT116 colon 
+carcinoma 
+Xaira 
+18293 
+(Huang et al. 
+2025) 
+HEK293T 
+GWPS 
+HEK293 
+embryonic 
+kidney 
+Xaira 
+18311 
+(Huang et al. 
+2025) 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+ 
+Figure 2: Effect size - cell count relationship (A) Pearson correlation (y axis) between the PB-DE vectors of the K562 genome 
+wide Perturb-Seq screen and different other screens (x axis). Values are shown for technically reproducible (Pearson 
+correlation between technical replicas > 0.4) / non-reproducible perturbations (colour code). (B) Correlation heatmap for 
+perturbation effect sizes (L2 norm) across the analysed studies. (C) Correlation heatmap for log10 cell counts across the 
+analysed studies. (D) Association between log10 cell count (x axis) and perturbation effect size (log10 L2 norm, y axis) in the 
+HCT-116 cell line. Colour code represents technical reproducibility. (E) Association between perturbation effect size (log10 L2 
+norm, x axis) and DepMap gene essentiality scores (y axis) for the two cell lines with genome wide perturb-seq (colour code). 
+(F) Association between log10 cell count (x axis) and perturbation effect size (log10 L2 norm, y axis) in the HCT-116 cell line for 
+downsampled control cells. 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+1.3 SCAPE correction improves perturbation-response consistency 
+Motivated by the observed relationship between perturbation magnitude and cell count, we 
+next sought to correct for this sampling-dependent bias. We developed Sampling-Calibrated 
+Adjustment of Perturbation Effects (SCAPE), a statistical normalization method based on the 
+relationship between log10-transformed cell count and perturbation magnitude estimated 
+from control-cell downsampling experiments (Figure 3A). 
+Specifically, we fit a linear regression model to the log10(n_cell)–log10(L2 norm) relationship 
+of downsampled control cells and used this model to estimate the expected perturbation 
+effect size given the observed number of cells. Each PB-DE profile was subsequently 
+rescaled relative to its expected effect size (Methods), thereby correcting for the cell count–
+dependent inflation of weak perturbation effects while preserving relative differences among 
+stronger perturbations. 
+Following correction, perturbation magnitudes showed improved consistency across 
+independent Perturb-seq studies. In particular, SCAPE normalization removed the previously 
+observed lab same-study driven cross-dataset L2 similarity, mostly by significantly 
+decreasing the correlation between datasets coming from the same lab (2 way ANOVA p 
+value=0.037 for interaction, Figure 3B). Moreover, corrected perturbation magnitudes 
+exhibited stronger agreement with independent DepMap gene effect measurements 
+(changing the correlation from -0.34 to -0.5, Figure 3C), supporting the biological validity of 
+the normalization procedure. 
+Another beneficial feature of SCAPE is that the corrected effect sizes are well aligned to 
+their corresponding technical reproducibility. Specifically, they correlate between 0.83 and 
+0.94 across datasets, compared to 0.20-0.65 for raw effect sizes (Supplementary Figure 2). 
+Thus, using SCAPE, larger effect sizes are more reproducible which is a reasonable 
+expectation for capturing the strength of transcriptional response. To validate whether 
+SCAPE alters cell state in undesired ways, we compared the raw and SCAPE corrected 
+pseudobulks of all datasets. Pseudo-bulk profiles reconstructed from SCAPE-corrected PB-
+DE remained within the expression space of their cell line (Supplementary Figure 3), 
+indicating that SCAPE does not overshoot when magnifying strong perturbations. 
+Together, these results indicate that a substantial component of perturbation effect 
+magnitude variability arises from sampling-dependent technical bias and that simple 
+normalization improves both cross-study comparability and correspondence with 
+downstream biological phenotypes. 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+ 
+Figure 3: SCAPE correction improves perturbation-response consistency (A) SCAPE normalization: linear regression model 
+was fitted on the (log10) n_cell (x axis) - L2 norm (y axis) relationship of the downsampled control cells (black line). For each 
+perturbation (data points) the expected null L2 norm was calculated (dashed arrow) using this linear model. The corrected PB-
+DE vector was calculated by dividing the PB-DE vector by the expected null L2 norm. (B) SCAPE correction decreases inflated 
+L2 norm correlation between same study datasets. L2 norm correlation (y axis) was calculated between same/different study (x 
+axis) datasets, before and after SCAPE normalization (colour code). (C) Association between perturbation effect size (log10 L2 
+norm, x axis) and DepMap gene essentiality scores (y axis) for the two cell lines with genome wide perturb-seq (colour code), 
+after SCAPE correction. 
+1.4 SCAPE correction improves prediction performance of Virtual Cell 
+models 
+Based on the increased biological signal observed in SCAPE-corrected PB-DE vectors, we 
+next asked whether SCAPE also improves the performance of Virtual Cell models. We 
+evaluated this in three settings: perturbation-exclusive generalization within a single cell type 
+(PEX), multimodal training, and few-shot generalization (Figure 4A). Model performance was 
+evaluated using the metrics described above (Section 1.1). 
+In the perturbation-exclusive (PEX) setting, perturbations within each screen (e.g., the Jurkat 
+screen of Nadig et al.) were split into five folds to evaluate model performance on held-out 
+perturbations (Figure 4A; Methods). We benchmarked all seven screens from Nadig et al., 
+Replogle et al., and Huang et al., including three genome-wide screens. We trained simple 
+multi-output Ridge regression models following an approach like our best-performing model 
+in the VCC2025 competition. Specifically, PB-DE profiles from other Perturb-seq screens 
+were compressed to 300 principal components and used as perturbation descriptors (PFDS 
+models, Perturbation descriptors From Different Screens). GO-based embeddings of the 
+perturbed genes served as a prior-knowledge reference. Unlike GO-based embeddings, 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+PFDS descriptors provided a context-specific representation of perturbations, capturing both 
+the experimental characteristics of the source screen and the biological context of the 
+profiled cell type. 
+As described above, screens generated within the same laboratory exhibited particularly 
+high similarity, which could largely be attributed to shared technical factors, including 
+CRISPRi methodology, cell culture conditions, and guide sampling. To explicitly account for 
+this potential confounding effect, rather than selecting a subset of source screens, we 
+evaluated all available descriptor sources for each benchmark and stratified PFDS models 
+according to whether the descriptors originated from a different laboratory (cross-lab; Xaira-
+derived descriptors for Weissman-lab benchmarks and vice versa) or the same laboratory 
+(same-lab). This yielded 26 PFDS target–source configurations (12 cross-lab and 14 same-
+lab) and seven GO-based configurations, all evaluated on identical cross-validation folds. 
+Figure 4B summarized the results for cross-lab configurations, while results for all 
+configurations were presented in Supplementary Figure 4 and Supplementary Table 1. 
+We compared model performance using raw and SCAPE-normalized PB-DE profiles. In the 
+latter setting, both the prediction targets and the perturbation descriptors were SCAPE-
+normalized for PFDS models. SCAPE-normalized PFDS models outperformed their raw 
+counterparts across all seven benchmarks in terms of high-replica Pearson delta (Figure 4B, 
+right panel). Across all descriptor sources, including same-lab sources (Supplementary 
+Figure 4), high-replica Pearson delta increased in all 26 PFDS configurations and all 130 
+fold-level comparisons (mean correlation from 0.600 to 0.661), with comparable 
+improvements for cross-lab (0.559 to 0.626) and same-lab (0.636 to 0.690) configurations. 
+Partial correlation also improved in all 26 PFDS configurations (0.210 to 0.234), whereas 
+SCAPE normalization of the prediction targets alone had a negligible effect on GO-based 
+models (high-replica Pearson delta from 0.520 to 0.528). The benefits of SCAPE were even 
+more pronounced for perturbation effect-size prediction (Figure 4B, left panel). Across all 
+descriptor sources, effect-size correlation increased from 0.49 to 0.60, with improvements in 
+23 of 26 configurations. Notably, each model was evaluated in its respective target 
+representation; thus, for SCAPE-normalized models, effect size corresponded to the PB-DE 
+norm relative to the sampling-noise floor (Methods). When using cross-lab descriptors, 
+SCAPE improved effect-size prediction in all but one benchmark. Similar improvements in 
+directional prediction were observed when SCAPE normalization was applied only to the 
+perturbation descriptors, while retaining raw prediction targets (Supplementary Figures 5 and 
+6, Supplementary Table 2). These results indicated that SCAPE-normalized perturbation 
+descriptors captured more transferable information about transcriptional responses, even 
+when the prediction targets remained uncorrected. 
+Next, we investigated whether SCAPE works in a multimodal scenario. As SCAPE 
+strengthened the association between effect size and DepMap gene effect in the genome-
+wide screens (1.3), we asked whether adding viability as a training target improves effect-
+size prediction. In prior work, DepMap was proven to be an important perturbation feature in 
+genetic perturbation benchmarks, encoding co-essentiality patterns useful for prediction 
+(Verma et al. 2026; Wang et al. 2026). Here, we used DepMap as a cell context-specific 
+training signal which guides the model to learn essentiality patterns in the specific cell lines. 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+We trained MLPs jointly on the PB-DE profile and the DepMap gene effect of the perturbed 
+gene in the same cell line (Methods), with a DepMap head that reads the predicted PB-DE 
+vector. In the two genome-wide screens (HCT116, K562-GW; Fig. 4C), SCAPE significantly 
+improved effect-size correlation without DepMap (+0.125, 95% interval +0.080 to +0.170; 
+HCT116 0.25 to 0.43, K562-GW 0.40 to 0.48). Adding DepMap did not significantly change it 
+on raw targets (+0.011, −0.011 to +0.033), but significantly improved it on SCAPE'd targets 
+(+0.065, +0.042 to +0.087; HCT116 0.43 to 0.50, K562-GW 0.48 to 0.54). The DepMap gain 
+was therefore significantly larger on SCAPE'd targets (interaction +0.053, +0.019 to +0.088; 
+positive in all ten folds, Supplementary Fig. 7), so that SCAPE and DepMap together 
+improved effect-size correlation more than expected from their separate effects. The 
+interaction was significant only in the genome-wide screens in this setup (Supplementary 
+Fig. 7 and 8). In contrast to performance on effect size, high-replica Pearson delta, which 
+reflects the direction of the effect, decreased significantly with DepMap on SCAPE'd targets 
+(−0.037, −0.064 to −0.010; lower in all ten folds), but not on raw targets (−0.008, −0.057 to 
++0.042), and SCAPE alone did not significantly change it (+0.001, −0.030 to +0.031; 
+Supplementary Fig. 9). 
+To further establish SCAPE’s benefit, we designed a benchmark on the K562-GW dataset 
+that we split by perturbations as in the previous setting. Here, we augmented the train set by 
+adding the 2 Xaira screens (genome-wide) resulting in 42,000 train perturbations. Notably, 
+this is not a PEX benchmark, as 99% of the test perturbations were seen in either of the 
+Xaira screens. We used a simple deep learning model (MLPs) with simple features 
+(learnable cell; learnable perturbation embeddings combined with GO). Also, a sampling 
+mechanism biased towards higher effect perturbations is used to allocate more capacity for 
+capturing not just the effect size but also their direction (Methods). Our aim with this 
+benchmark is to demonstrate the long-term vision of virtual cells to do representation 
+learning on diverse datasets which we view as an open problem even today. 
+Using SCAPE elevates the effect size performance from 0.48 to 0.57 and also improves 
+high-replica Pearson delta from 0.56 to 0.63 (Fig. 4D), showing its utility in benchmarks 
+involving more data and its suitability for deep learning. As a secondary observation, we can 
+see how a benchmark is gradually improved by more data, better representation and 
+SCAPE. The benchmark screen’s train set (K562-GW perturbations) only scores 0.39 in 
+effect size and improves by including the Xaira screens to 0.42 and to 0.57 by further using a 
+fully learnable perturbation representation (Supplementary Figure 10). In high replica 
+Pearson we saw similar changes albeit to a more limited degree. Only SCAPE’d 
+benchmarks can improve from 0.58 to 0.63 (Supplementary Figure 11), suggesting room for 
+improvement on direction-based metrics. 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+ 
+Figure 4: SCAPE correction improves Virtual Cell model performance. (A) Schematic representation of PEX, Multimodal and 
+Few-shot generalization setups. (B) Perturbation-exclusive (PEX) benchmark. Ridge regression models using PB-DE profiles 
+from a different screen as perturbation descriptors (PFDS models) were evaluated by 5-fold perturbation-level cross-validation 
+on seven Perturb-seq screens, grouped by the laboratory of the target screen (Xaira: Huang et al., Weissman: Replogle et al. 
+and Nadig et al.). Points show the mean over the cross-lab feature sources of each target (K562-GW for HCT116 and 
+HEK293T, HCT116 and HEK293T for the Replogle et al. and Nadig et al. targets), each averaged over five folds, for models 
+trained on raw (teal) or SCAPE-normalized (coral) targets and features. Left: effect-size correlation (Pearson correlation 
+between observed and predicted PB-DE L2 norms across all test perturbations). Right: high-replica Pearson delta (mean 
+Pearson correlation between observed and predicted PB-DE profiles of technically reproducible test perturbations, technical 
+reproducibility ≥ 0.4). Results for every feature source, including same-lab sources and GO baselines, are shown in 
+Supplementary Figure 4 and Supplementary Table 1 (C) Effect-size correlation of MLPs trained on PB-DE alone (w/o DepMap) 
+or jointly with DepMap gene effect (w/ DepMap), on raw (teal) and SCAPE'd (coral) targets, in the genome-wide screens 
+(HCT116, K562-GW). Bars: mean ± s.d. over five folds. (D) Cell context generalization benchmark. MLPs trained on K562-GW 
+together with the HCT116 and HEK293T screens of Huang et al. were evaluated on held-out K562-GW perturbations by 5-fold 
+cross-validation, with raw (teal) or SCAPE-normalized (coral) targets. Bars show the mean over folds and whiskers the 
+standard deviation.  
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+ 
+Discussion 
+ 
+In this study, we investigated how technical properties of large-scale Perturb-seq 
+experiments influence cross-study comparability, biological interpretation, and the 
+performance of Virtual Cell models trained on these data. We identified the number of 
+measured cells per perturbation as an important confounder of estimated perturbation effect 
+magnitude. Perturbations represented by fewer cells systematically exhibited larger pseudo-
+bulk differential expression (PB-DE) norms, and study-specific cell-count patterns 
+contributed to the high similarity of perturbation effect magnitudes observed between 
+datasets generated within the same laboratory. We therefore developed Sampling-
+Calibrated Adjustment of Perturbation Effects (SCAPE), a normalization approach that 
+calibrates perturbation magnitude against the effect expected from sampling alone. SCAPE 
+reduced sampling-driven cross-study similarities, strengthened associations with 
+independent DepMap gene-effect measurements, and improved perturbation-prediction 
+performance across three modeling settings. 
+ 
+Our cross-dataset analysis revealed a notable difference between the reproducibility of 
+perturbation direction and magnitude (Figure 2). PB-DE vectors showed moderate 
+directional agreement across independent studies, particularly for technically reproducible 
+perturbations, whereas perturbation effect magnitude was substantially more similar 
+between experiments generated within the same laboratory. Cell-count distributions showed 
+a similar study-specific pattern. Further analysis revealed a strong inverse relationship 
+between the number of measured cells and perturbation effect magnitude, with perturbations 
+represented by fewer cells tending to exhibit larger PB-DE norms. 
+ 
+Part of this relationship may have a biological origin. Perturbations affecting proliferation or 
+viability may both induce strong transcriptional responses and result in fewer recovered 
+cells. However, the association between perturbation effect magnitude and independent 
+proliferation- and viability-related gene-effect measurements from DepMap was considerably 
+weaker than the observed cell-count–effect-size relationship. More importantly, 
+downsampling unperturbed control cells was sufficient to reproduce the same inverse 
+relationship. This demonstrates that sampling alone can generate an apparent perturbation 
+effect whose magnitude increases as the number of measured cells decreases. Thus, cell 
+count introduces a sampling-dependent noise floor into estimates of perturbation magnitude. 
+ 
+This effect has important consequences for the interpretation and integration of Perturb-seq 
+studies. Effect magnitude is frequently used to distinguish strong from weak perturbations, 
+prioritize perturbations for downstream analyses, and compare responses across 
+experimental conditions. Sampling-dependent inflation can therefore cause low-cell-count 
+perturbations to appear artificially strong. Moreover, because cell-count distributions depend 
+on experimental factors such as library design, guide representation, sequencing depth, and 
+study composition, the resulting bias can introduce study-specific structure into perturbation 
+effect magnitudes and complicate integration across laboratories and platforms. 
+ 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+To address this problem, we developed SCAPE (Figure 3). SCAPE estimates the sampling-
+dependent relationship between cell count and apparent perturbation magnitude by 
+repeatedly downsampling control cells and uses this relationship to calibrate observed PB-
+DE effect sizes. Rather than assuming that all low-cell-count perturbations are weak, SCAPE 
+adjusts their magnitude relative to the effect expected from sampling uncertainty. This 
+reduced the inflated similarity of perturbation effect magnitudes between studies generated 
+in the same laboratory and increased correspondence between Perturb-seq-derived 
+perturbation strength and independent DepMap gene-effect measurements. 
+ 
+Our findings are consistent with, and complementary to, TRADE (Nadig et al. 2024), which 
+models the distribution of true differential expression effects from per-gene fold changes and 
+their standard errors, and which showed that conventional summaries of Perturb-seq 
+responses conflate perturbation biology with the number of cells sampled. Both approaches 
+rest on the same observation: the squared magnitude of an estimated expression change is 
+the sum of the true effect and a sampling-variance term that grows as the number of cells 
+decreases. They address this term differently. TRADE removes it by empirical Bayes 
+deconvolution across genes and reports summaries of the true effect distribution, such as 
+the transcriptome-wide impact (TI, the variance of the true log fold changes across genes), 
+the effective number of differentially expressed genes and correlations corrected for 
+attenuation. Multiplied by the number of genes, TI estimates the squared length of the true 
+effect vector, that is, the noise-free counterpart of the PB-DE L2 norm used here. SCAPE 
+instead divides each PB-DE vector by the norm expected from sampling alone at its cell 
+count, estimated once per dataset from downsampled control cells. This preserves the 
+direction of each profile and expresses its magnitude as a signal-to-noise ratio that is close 
+to one for perturbations indistinguishable from sampling noise. TRADE is therefore better 
+suited to estimating how large an effect is, independently of sample size. SCAPE instead 
+gives a corrected profile for every perturbation, with its direction unchanged. This profile can 
+be used directly as a training target or feature. SCAPE needs neither replicate batches nor a 
+count model for each perturbation, and in effect it weights perturbations by how reliably they 
+were measured. TRADE does not currently output corrected per-perturbation profiles. 
+Empirical Bayes posterior means could provide them, but would shrink noisy profiles 
+unevenly across genes and underestimate their magnitude. Comparing such shrunken 
+profiles with SCAPE-normalized profiles as model targets is a natural next step. 
+ 
+Sampling-dependent distortion is also particularly relevant for perturbation-prediction 
+models. Many current Virtual Cell models are optimized using squared-error–based 
+objectives between predicted and observed expression or differential-expression vectors. 
+Perturbations with large PB-DE norms can therefore contribute disproportionately to the 
+training loss. If part of this magnitude results from sampling noise, models may be 
+encouraged to fit technical properties of the training data rather than reproducible 
+perturbation biology. Consistent with this interpretation, SCAPE improved predictive 
+performance across three distinct training settings, including perturbation-exclusive and few-
+shot context generalization scenarios relevant to cross-context generalization (Figure 4). 
+These results suggest that explicitly accounting for uncertainty in perturbation-level 
+measurements can improve not only dataset harmonization but also downstream predictive 
+modelling. 
+ 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+Several limitations remain. Cell count can encode genuine biological information, particularly 
+for perturbations affecting proliferation or survival, and therefore sampling-related effects 
+cannot always be completely separated from biological fitness effects. SCAPE primarily 
+calibrates perturbation magnitude and does not address all sources of cross-study 
+differences in the direction or composition of transcriptional responses. Because SCAPE 
+applies a single null curve per dataset estimated from control cells, it assumes that 
+perturbations do not substantially change total cell-to-cell variance, and it does not capture 
+batch-level variance that is not shared with control cells. In addition, our analyses focus on 
+CRISPR-based Perturb-seq datasets and pseudo-bulk differential-expression 
+representations; determining how broadly the same sampling effects apply to chemical 
+perturbations, other single-cell technologies, and alternative perturbation representations will 
+require further investigation. We also saw only partial improvement in the multimodal training 
+setup (Figure 4C), suggesting possible further improvement of multimodal harmonization 
+beside SCAPE. 
+ 
+In summary, we identify cell number as a major determinant of estimated perturbation effect 
+magnitude in Perturb-seq studies and show that sampling alone can reproduce this 
+relationship. SCAPE provides a simple way to calibrate perturbation effects against this 
+sampling-dependent noise floor, improving both cross-study consistency and Virtual Cell 
+model performance, especially in the case of genome-wide perturbation studies with lower 
+cell counts per perturbation. More broadly, our results highlight that the very large number of 
+cells generated by modern Perturb-seq experiments does not eliminate sampling uncertainty 
+at the perturbation level. Explicitly modeling this uncertainty may therefore be important for 
+building increasingly accurate and transferable Virtual Cell models. 
+ 
+ 
+ 
+ 
+Methods 
+Evaluation metrics 
+Rationale 
+Genome-wide screens are dominated by perturbations with weak transcriptional responses, 
+whose PB-DE profiles are small in magnitude and dominated by sampling noise. Directional 
+metrics computed over all perturbations, such as Pearson delta, would therefore penalize 
+models for not reproducing noise. We instead used a tiered evaluation: a magnitude metric 
+over all test perturbations, and directional metrics on technically reproducible perturbations. 
+This follows common practice in Perturb-seq analysis, where perturbations are first stratified 
+into responders and non-responders and only the responders are examined for detailed 
+transcriptional patterns (Replogle et al., 2022). 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+Technical reproducibility 
+For each perturbation, cells were randomly split into two halves. A PB-DE profile was 
+computed for each half against the full control profile, and the Pearson correlation between 
+the two half-profiles was averaged over five random splits.Perturbations with a technical 
+reproducibility of at least 0.4 were considered technically reproducible. 
+For each test perturbation 𝑝, let 𝑑! be the observed and 𝑑#! the predicted PB-DE profile. 
+Effect-size correlation 
+The Pearson correlation between observed and predicted L2 norms across all test 
+perturbations. 
+Pearson delta (technically reproducible perturbations) 
+The Pearson correlation between 𝑑! and 𝑑#! across genes, averaged over technically 
+reproducible test perturbations. 
+Partial correlation 
+Perturbation responses within a cell type share a common component, so a model can reach 
+a high Pearson delta just by predicting the average response. To remove this, we computed 
+the mean training-set PB-DE profile of the same cell type, 𝑑$"𝑟𝑎𝑖𝑛. After centering each 
+vector across genes, we regressed it out of both 𝑑! and 𝑑#! by least squares across genes, 
+then computed the Pearson correlation between the residuals. The metric is the mean over 
+all test perturbations. 
+Energy distance 
+For each screen, the difference between the cells of each perturbation and the non-targeting 
+control cells was quantified with the E-distance. Expression was restricted to the shared 
+gene panel, and only perturbations with at least 50 cells were included. Counts were library-
+size normalized and log1p-transformed, and E-distances were computed from Euclidean 
+distances on the first 50 principal components of 2,000 highly variable genes (Wolf et al. 
+2018). We used the original two-sample definition of the E-distance, in which within-group 
+distances are averaged over all pairs of cells (sample_correct=False). The two Huang et al. 
+screens, which are too large for the package, were processed with an equivalent chunked 
+implementation using 50,000 randomly selected control cells. 
+ 
+Pseudo-bulk profiles and SCAPE normalization 
+Pseudo-bulk differential expression. For each dataset, expression was restricted to a 
+panel of genes shared across all datasets, normalized to 104 counts per cell and log1p-
+transformed. The pseudo-bulk profile of a condition is the mean expression vector of its 
+cells, and the PB-DE profile of perturbation 𝑝 is the difference 
+𝑑! = 𝑚! −𝑚#"$%, 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+where 𝑚! is the mean over the 𝑛! cells assigned to perturbation 𝑝 and 𝑚#"$% is the mean 
+over all 𝑛#"$% non-targeting control cells of the same dataset. 
+Sampling noise in PB-DE magnitudes. Assuming that cells are independent draws from 
+populations with means 𝜇!, 𝜇#"$% and covariance matrices 𝛴!, 𝛴#"$%, and that perturbed and 
+control cells are sampled independently of each other, the PB-DE vector 𝑑! is an unbiased 
+estimate of the true effect 𝛿! = 𝜇! −𝜇#"$%, but its squared L2 norm is not: 
+𝐸2∥𝑑! ∥&
+&4 =∥𝛿! ∥&
+&+ 𝑡𝑟7𝛴!8
+𝑛!
++ 𝑡𝑟(𝛴#"$%)
+𝑛#"$%
+. 
+Because control pools are much larger than per-perturbation cell counts, the last term is 
+negligible. For a perturbation with zero true effect (𝛿! = 0), the root-mean-square norm 
+=𝐸∥𝑑! ∥&
+& is therefore approximately =𝑡𝑟7𝛴!8/𝑛!. By Jensen's inequality the expected norm 
+𝐸∥𝑑! ∥& is slightly smaller, but because the norm of a high-dimensional sampling-noise 
+vector concentrates around its root-mean-square value, 𝐸∥𝑑! ∥&≈𝑐=𝑡𝑟7𝛴!8/𝑛! with a 
+constant 𝑐≤1 that is close to one and does not depend on 𝑛!. The expected null norm 
+therefore appears as a straight line with slope −0.5 in log–log space (derivation in 
+Supplementary Note 1). 
+Null-curve estimation. For each dataset, we drew 𝑛 control cells without replacement, for 
+𝑛∈{2,4,8, … ,8192} (powers of two not exceeding the control pool size), with 15 replicates 
+per 𝑛. For each draw, we computed the L2 norm of the difference between the subsample 
+mean and the full control mean, and averaged the norms across replicates to obtain 𝑠‾(𝑛). 
+We then fitted the ordinary least-squares regression 
+𝑙𝑜𝑔'(𝑠‾(𝑛) = 𝑎+ 𝑏𝑙𝑜𝑔'(𝑛 
+separately for each dataset. 
+SCAPE normalization. Each PB-DE profile was divided by the null norm predicted for its 
+cell count: 
+𝑑!)*+,- =
+𝑑!
+𝑠7𝑛!8 ,   𝑠(𝑛) = 10.𝑛/. 
+This preserves the direction of each profile and expresses its magnitude relative to the 
+sampling noise expected at its cell count, so that perturbations indistinguishable from 
+sampling noise have magnitudes close to one (see Supplementary Note 1 for its 
+interpretation as a signal-to-noise ratio). In the virtual cell experiments in which PB-DE 
+profiles from a different screen served as perturbation features (PFDS models; see Results), 
+both the target dataset and the feature dataset were corrected, each with its own null curve. 
+Perturbation-exclusive (PEX) benchmark 
+Overview 
+The PEX benchmark measures how well a model predicts the PB-DE profiles of 
+perturbations that were never seen during training, within a single screen. For each target 
+screen, we trained multi-output Ridge regression models that map a perturbation descriptor 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+to the PB-DE profile of the perturbation and evaluated them by 5-fold perturbation-level 
+cross-validation. We varied three factors in a full factorial design: (i) the source of the 
+perturbation descriptor (PB-DE profiles of another screen, or GO), (ii) the representation of 
+the target PB-DE profiles (raw or SCAPE-normalized) and (iii) the representation of the PB-
+DE-derived descriptors (raw or SCAPE-normalized). 
+Input data 
+The benchmark was built from the processed pseudo-bulk outputs of all seven screens 
+(Table 1, see Pseudo-bulk profiles and SCAPE normalization). Each screen contributes one 
+PB-DE profile dp per perturbed gene (perturbations were identified by the targeted gene 
+symbol), together with its number of assigned cells np, its technical reproducibility and the 
+null norm s(np) predicted by the null curve of that screen. No minimum cell-count filter was 
+applied. All screens were restricted to the same gene panel, so targets and descriptors 
+share an identical gene order. To prevent the model from being rewarded for predicting the 
+knockdown itself, the entry of the perturbed gene was set to zero in every target PB-DE 
+profile before any further processing (perturbations whose target gene is not on the panel 
+were left unchanged). 
+Target screens and feature sources 
+We defined two benchmark families. For the four essential-scale targets (K562-ES, RPE1, 
+HepG2 and Jurkat), the candidate PFDS sources were the two genome-wide Huang et al. 
+screens (HCT116 and HEK293T) and the other three essential-scale screens. For the three 
+genome-wide targets (K562-GW, HCT116 and HEK293T), the candidate sources were the 
+other genome-wide screens. A screen was never used as a feature source for itself, and 
+K562-ES and K562-GW were never used as features for one another, so that no target was 
+paired with a feature screen from the same cell line. Sources were classified as cross-lab 
+when target and source originate from different laboratories (Huang et al. versus Replogle et 
+al. and Nadig et al., the latter two both from the Weissman laboratory) and as same-lab 
+otherwise. This yielded 26 PFDS target–source configurations (12 cross-lab and 14 same-
+lab, with only cross-lab sources for K562-GW) and one GO configuration per target 
+(Supplementary Table 1). 
+For each target, the benchmark perturbation set was the intersection of the perturbations 
+present in the target screen, in the GO embedding and in every PFDS source of the target’s 
+benchmark family. All feature sources of a target were therefore evaluated on exactly the 
+same perturbations and folds, which makes them directly comparable. This resulted in 1,944 
+perturbations for each essential-scale target and 9,444 for each genome-wide target, of 
+which 557 to 1,215 and 425 to 750, respectively, were technically reproducible (technical 
+reproducibility ≥ 0.4, Supplementary Table 1). 
+Perturbation descriptors 
+PFDS descriptors. For each target and feature source, we took the PB-DE matrix of the 
+source screen, restricted to the benchmark perturbations of the target and the common gene 
+panel (perturbations × genes), and reduced it to 300 dimensions by principal component 
+analysis (PCA, scikit-learn, mean-centred, unscaled, fixed random state). PCA was fitted 
+separately for every target × source × representation combination, on all benchmark 
+perturbations of the target, including those held out in a given fold. This step is unsupervised 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+and uses only the source screen, never the PB-DE profiles of the target, so it does not leak 
+target information. It corresponds to the realistic setting in which descriptors of the test 
+perturbations are available at prediction time. Unlike in the target profiles, the entry of the 
+perturbed gene was not set to zero in the source profiles, because it reflects the knockdown 
+in the other screen and contains no information about the target profiles. For SCAPE 
+descriptors, each source PB-DE profile was SCAPE-normalized (see below) before PCA. 
+For raw descriptors, the unscaled profiles were used. 
+GO descriptors. As a prior-knowledge reference, the perturbed gene was represented by a 
+word2vec embedding derived from its Gene Ontology annotations. GO descriptors do not 
+depend on PB-DE data and are therefore identical in the raw and SCAPE conditions. 
+Target representations 
+Raw targets were the PB-DE profiles dp (with the perturbed gene set to zero). For SCAPE 
+targets, each profile was divided by the null norm predicted from its cell count by the null 
+curve of the target screen, dp/starget(np). SCAPE descriptors were obtained in the same way 
+using the null curve of the source screen, ssource(np). Because the null norm depends only on 
+np, setting the perturbed gene to zero does not affect the normalization factor. 
+Cross-validation 
+The benchmark perturbations of each target were randomly permuted and split into five folds 
+of near-equal size (388 or 389 test perturbations per fold for essential-scale targets and 
+1,888 or 1,889 for genome-wide targets). Each fold served once as the test set, with the 
+remaining four folds as the training set, so that no perturbation appears in both training and 
+test data. The fold assignment of a target was identical across all feature sources, target and 
+descriptor representations, which allows paired comparisons between all conditions. No 
+validation split or hyperparameter tuning was used. 
+Model 
+For each combination of target, feature source, target representation, descriptor 
+representation and fold, we fitted a multi-output Ridge regression model (scikit-learn Ridge, 
+regularization strength α = 1.0, with intercept and without feature standardization) on the 
+training perturbations, mapping the descriptor xp to the target PB-DE profile across all genes 
+jointly. Control expression was not used as input, because a single control pseudo-bulk 
+profile is shared by all perturbations of a screen and therefore carries no perturbation-
+specific information. The fitted model predicted the PB-DE profiles of the held-out 
+perturbations in the representation of its training target. In total, the benchmark comprised 
+590 models (4 targets × 11 descriptor variants × 2 target representations × 5 folds for the 
+essential-scale family and 3 × 5 × 2 × 5 for the genome-wide family). 
+Evaluation 
+Each model was evaluated on its held-out fold with the metrics described above (Evaluation 
+metrics): effect-size correlation across all test perturbations, Pearson delta across technically 
+reproducible test perturbations, defined here as technical reproducibility ≥ 0.4 (high-replica 
+Pearson delta), and partial correlation, using the mean PB-DE profile of the training 
+perturbations of the same fold and representation. Metrics were computed in the 
+representation of the model’s target, i.e. SCAPE-normalized predictions were compared with 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+SCAPE-normalized observations. Pearson-based directional metrics are invariant to 
+rescaling individual observed profiles, so the observed directions and the set of technically 
+reproducible perturbations are the same for raw and SCAPE models and only the predictions 
+differ. The effect-size correlation, in contrast, refers to raw L2 norms for raw models and to 
+SCAPE-normalized norms, i.e. effect size relative to the sampling-noise floor, for SCAPE 
+models. 
+Comparisons 
+Our primary comparison was between matched representations: raw targets with raw 
+descriptors (Raw) versus SCAPE targets with SCAPE descriptors (SCAPE), and for GO 
+models, raw versus SCAPE targets. For each configuration, metrics were averaged over the 
+five folds, and the improvement was defined as Δ = SCAPE − Raw. We report the mean of Δ 
+and the number of configurations and folds in which Δ was positive. Figure 4B shows per-
+target means over the cross-lab PFDS sources. Results for every source, including same-lab 
+sources and GO, are shown in Supplementary Figure 4 and Supplementary Table 1, and no 
+source was excluded based on performance. The same procedure was used to summarize 
+the factorial combinations (Supplementary Figure 5). 
+Factorial contrasts. To separate the effects of normalizing descriptors and targets, we 
+compared descriptor representations within each target representation (raw versus SCAPE 
+descriptors with raw targets, and raw versus SCAPE descriptors with SCAPE targets) and 
+target representations within each descriptor representation, summarized in the same way, 
+separately for all, cross-lab and same-lab configurations. Contrasts within a target 
+representation compare models against identical observed profiles and are therefore 
+unaffected by the representation-dependent definition of effect size. For each configuration, 
+we also recorded which of the four combinations performed best. GO models were excluded 
+from these contrasts, as their descriptors do not depend on the normalization. 
+VCC 2025 Benchmark 
+VCC 2025 benchmark was performed similarly to the Perturbation Exclusive Benchmark, 
+using the VCC 25 train dataset. 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+DepMap gene effect multimodal training 
+Data 
+We used the HCT116, K562-GW, Jurkat and HepG2 screens, keeping perturbations with a 
+GO embedding and a DepMap CRISPR gene effect (release 26Q1) in the matching cell line 
+(17,551, 9,285, 2,232 and 2,232 perturbations). Targets were raw or SCAPE'd PB-DE 
+profiles over 6,408 genes, with the entry of the perturbed gene itself set to zero. The only 
+model input was the GO word2vec embedding of the perturbed gene. HCT116 and K562-
+GW are genome-wide screens; Jurkat and HepG2 are essential-gene screens. 
+Cross-validation 
+Perturbed genes were split into five folds, with 10% of the training genes held out for 
+validation, identically for raw and SCAPE'd targets. Since DepMap scores are available for 
+virtually all genes, the DepMap scores of validation and test genes were also used for 
+training: these genes were added as DepMap-only rows, for which only the DepMap loss 
+was computed and the PB-DE loss was masked. Thus, the model was trained on the 
+DepMap score of every gene it was evaluated on, but never on the PB-DE profile of a 
+validation or test gene. 
+Model and training 
+The PB-DE model is an MLP (512-256-128, GELU, layer norm, dropout 0.1) with a linear 
+readout. For multimodal training (Fig. 4C), a second MLP (64-64-1) predicts the gene effect 
+from the full predicted PB-DE vector. Both tasks used the MSE loss, L = L_PB-DE + λ · 
+L_DepMap with λ = 10⁻³. Models were trained with AdamW (learning rate 10⁻⁴, batch size 
+64) for 500 epochs, with one training run per fold. The epoch with the highest effect-size 
+correlation (L2) on the validation genes was selected, and the test metrics of that epoch are 
+reported. Metrics are as described above, with technically reproducible perturbations defined 
+by a technical reproducibility of at least 0.4. 
+Effect estimation 
+We estimated the effect of SCAPE (the metric on SCAPE'd minus raw targets, for models 
+trained without DepMap) and the effect of DepMap (the metric of the model trained with 
+DepMap minus that of the model trained without), the latter separately for raw and SCAPE'd 
+targets. We define synergy between SCAPE and DepMap as a DepMap gain that is larger 
+on SCAPE'd than on raw targets, and quantify it as the interaction, the DepMap gain on 
+SCAPE'd targets minus the DepMap gain on raw targets. The interaction is zero if the effects 
+of SCAPE and DepMap are additive, positive if the two together improve the metric more 
+than the sum of their separate effects (synergy), and negative if they improve it less. All 
+effects were computed per cell line and fold and pooled over folds and cell lines (n = 10 per 
+screen type; n = 20 over all four screens), with 95% t-intervals. As folds share training data, 
+the variance of a cell line's fold mean was set to s²(1/5 + n_test/n_train) with n_test/n_train = 
+0.20/0.72 (Nadeau and Bengio 2003), and an effect is called significant if its 95% interval 
+excludes zero. 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+Cell context generalization benchmark 
+Overview 
+The cell context generalization benchmark measures how well a model trained on several 
+screens predicts the PB-DE profiles of held-out perturbations in a target screen when the 
+same perturbations may have been measured in other cell lines. The target screen was the 
+genome-wide K562 screen (K562-GW; Replogle et al., 2022). Its perturbations were split 
+into training, validation and test sets by 5-fold perturbation-level cross-validation, and the 
+training set was augmented with all perturbations of the two genome-wide Huang et al. 
+screens (HCT116 and HEK293T). Unlike in the PEX benchmark, test perturbations were 
+therefore not removed from the other screens. About 99% of them were measured in at least 
+one of the two additional screens, so the task is to transfer a perturbation's response from 
+other cell lines to K562, using the remaining K562-GW perturbations to learn the K562 
+context. We trained multilayer perceptrons (MLPs) with learnable cell-line and perturbation 
+embeddings and compared models trained on raw and SCAPE-normalized PB-DE profiles. 
+Input data 
+The benchmark was built from the processed pseudo-bulk outputs of the three genome-wide 
+screens (Table 1, see Pseudo-bulk profiles and SCAPE normalization). Each screen 
+contributes one PB-DE profile 𝑑! per perturbed gene, together with its number of assigned 
+cells 𝑛!, its technical reproducibility and the null norm 𝑠7𝑛!8 predicted by the null curve of 
+that screen. No minimum cell-count filter was applied. All screens were restricted to the 
+shared gene panel, so all profiles have an identical gene order. Perturbations whose target 
+gene has no GO embedding (see Model) were removed from all three screens. As in the 
+PEX benchmark, the entry of the perturbed gene was set to zero in every PB-DE profile, in 
+the target and in the additional screens. This resulted in 9,568 K562-GW, 17,882 HCT116 
+and 17,900 HEK293T perturbations, measured on 6,408 genes. 
+Training, validation and test splits 
+The K562-GW perturbations were randomly permuted (fixed random seed) and split into five 
+folds of near-equal size. Each fold served once as the test set. Of the perturbations in the 
+remaining four folds, 20% were randomly selected as the validation set, used only for epoch 
+selection (see Model selection and ensembling), and the rest formed the K562-GW training 
+set. Validation and test sets contained only K562-GW profiles. The training set additionally 
+contained all HCT116 and HEK293T profiles, irrespective of fold, which gave about 42,000 
+training profiles per fold. Within K562-GW, no perturbation appeared in more than one of the 
+training, validation and test sets, and every perturbation was tested exactly once across the 
+five folds. The fold assignment was identical for all model variants and target 
+representations, which allows paired comparisons between them. 
+Target representations 
+Raw targets were the PB-DE profiles 𝑑! (with the perturbed gene set to zero). For SCAPE 
+targets, each profile was divided by the null norm predicted from its cell count by the null 
+curve of its own screen, 𝑑!/𝑠7𝑛!8, so that K562-GW, HCT116 and HEK293T profiles were 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+each normalized with their own null curve. In SCAPE models, all training, validation and test 
+profiles were SCAPE-normalized. 
+Model 
+Each training example is a pair of a cell line (screen) and a perturbation, and the model 
+predicts the PB-DE profile of that perturbation in that cell line across all genes jointly. The 
+cell line was represented by a learnable 256-dimensional embedding, one per screen. The 
+perturbation was represented either by the GO descriptor of the perturbed gene (the 100-
+dimensional word2vec embedding of its Gene Ontology annotations, as in the PEX 
+benchmark), which is fixed, or by the sum of a learnable 256-dimensional perturbation 
+embedding and a learnable linear projection (without bias) of the GO descriptor to 256 
+dimensions. The vocabulary of learnable perturbation embeddings was built from the training 
+set of each fold. A test perturbation therefore received a learned embedding only if it was 
+present in one of the additional screens, where its embedding was trained on its HCT116 or 
+HEK293T profiles. Test perturbations absent from all training data were mapped to a shared 
+padding embedding fixed at zero, so their representation reduces to the projected GO 
+descriptor. 
+The cell-line and perturbation features were concatenated, passed through dropout (rate 0.1) 
+and fed into an MLP with two hidden layers of 256 units, GELU activations and dropout (rate 
+0.1) after each hidden layer, followed by a linear output layer with one unit per gene. Linear-
+layer weights were initialized from a normal distribution with standard deviation 0.002, and 
+biases were initialized to zero. 
+Loss function 
+For perturbation 𝑝 with observed target profile 𝑦! and predicted profile 𝑦T!, the loss was 
+𝐿! = 1 −𝐶𝐶𝐶7𝑦!, 𝑦T!8 + W𝑙𝑜𝑔7‖𝑦T!‖& + 𝜀8 −𝑙𝑜𝑔7‖𝑦!‖& + 𝜀8Z
+&
+, 
+with 𝜀= 1001, averaged over the perturbations of a batch. CCC is Lin's concordance 
+correlation coefficient computed across genes, 
+𝐶𝐶𝐶(𝑦, 𝑦T) =
+2𝑐𝑜𝑣(𝑦, 𝑦T)
+𝑣𝑎𝑟(𝑦) + 𝑣𝑎𝑟(𝑦T) + W𝑦−𝑦TZ
+&, 
+where 𝑦 and 𝑦T are the means across genes. The first term rewards agreement in both the 
+direction and the scale of the predicted profile. The second term matches the L2 norm of the 
+prediction to that of the target on a logarithmic scale, so that magnitude errors are penalized 
+in relative rather than absolute terms and strong perturbations do not dominate the loss. 
+Both terms had weight one. 
+Effect-size sampling 
+Genome-wide screens are dominated by perturbations with weak responses. To allocate 
+more model capacity to strong perturbations, training examples were drawn with 
+replacement with probabilities that increase with effect size. For each training profile, the 
+effect size 𝑒! was the L2 norm of the profile in the model's target representation (‖𝑑!‖& for 
+raw models and ‖𝑑!‖&/𝑠7𝑛!8 for SCAPE models), computed before the perturbed gene was 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+set to zero. The values 𝑙𝑜𝑔71 + 𝑒!8 were robustly standardized by subtracting their median 
+and dividing by 1.4826 times their median absolute deviation, and clipped to [−5, 5]. The 
+resulting scores 𝑧! were converted into sampling probabilities 
+𝜋! = 0.8
+𝑒𝑥𝑝7𝑧!8
+∑2
+𝑒𝑥𝑝7𝑧28
++ 0.2
+𝑁, 
+where 𝑁 is the number of training profiles and the sum runs over all of them. The uniform 
+component keeps weak perturbations sampleable. Probabilities were computed over the 
+pooled training set of all three screens, and each epoch drew 𝑁 profiles. We also trained 
+every variant with uniform sampling (Supplementary Figure 10). 
+Training 
+Models were trained with the Adam optimizer for 150 epochs with batch size 256 and 
+bfloat16 mixed precision. The learning rate was increased linearly from 10−6 to 10−3 over the 
+first 10% of training steps and kept constant afterwards. No weight decay or gradient clipping 
+was used. One model was trained per fold, variant and target representation. 
+Model selection and ensembling 
+After every epoch, the model predicted the validation and test profiles. For each fold, epochs 
+were ranked on the validation set by three metrics: effect-size correlation, high-replica 
+Pearson delta and Pearson delta averaged over all validation perturbations with technical 
+reproducibility as weights. The high-replica Pearson delta used the same technical-
+reproducibility cutoff as the evaluation (see Evaluation). The five epochs with the best 
+average rank were selected, their test predictions were averaged element-wise, and the 
+averaged prediction was evaluated. The test set was not used for model selection. 
+Evaluation 
+Each model was evaluated on the K562-GW test perturbations of its fold with the metrics 
+described above (Evaluation metrics): effect-size correlation across all test perturbations, 
+Pearson delta across technically reproducible test perturbations, defined here as technical 
+reproducibility ≥ 0.6 (high-replica Pearson delta), and partial correlation. For partial 
+correlation, the mean profile was computed from the K562-GW training perturbations of the 
+same fold and representation only, excluding the HCT116 and HEK293T profiles, so that the 
+metric removes the shared response of K562 cells rather than a mixture across cell lines. As 
+in the PEX benchmark, metrics were computed in the representation of the model's target: 
+SCAPE-normalized predictions were compared with SCAPE-normalized observations. 
+Directional metrics are invariant to rescaling individual observed profiles, whereas the effect-
+size correlation refers to raw L2 norms for raw models and to SCAPE-normalized norms for 
+SCAPE models. 
+Compared configurations 
+To show how performance changes with more data, a better perturbation representation and 
+SCAPE, we compared three variants, each trained with raw and with SCAPE targets: (i) 
+K562-GW training perturbations only, with GO descriptors; (ii) K562-GW plus HCT116 and 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+HEK293T, with GO descriptors; and (iii) K562-GW plus HCT116 and HEK293T, with the sum 
+of projected GO descriptors and learnable perturbation embeddings. All variants used the 
+same architecture, loss, effect-size sampling, training schedule and epoch selection. For 
+each variant and target representation, metrics were averaged over the five folds, and raw 
+and SCAPE models were compared fold by fold (Figure 4D, Supplementary Figure 11). 
+ 
+Acknowledgements 
+ The authors used generative AI from OpenAI and Anthropic to assist with language and 
+grammar of the initial draft manuscript. 
+ 
+Contributions 
+GCs and BSz designed the research. ZsGy and GS performed the data analysis. BC, MSz, 
+and GCs performed the modelling and evaluation. All authors contributed to writing the 
+manuscript. 
+Competing interests 
+All authors are full-time employees of Turbine Ltd., KSz is a founder as well. 
+Code and data availability 
+All datasets used in this study are publicly available through their respective original 
+publications. The implementation of SCAPE for correcting Perturb-seq data is publicly 
+available at https://github.com/turbine-ai/SCAPE-public. The code used to reproduce the 
+analyses and computational modelling results presented in this study will be made publicly 
+available on GitHub in a subsequent revision of the manuscript. 
+ 
+References 
+Adduri, Abhinav K., Dhruv Gautam, Beatrice Bevilacqua, et al. 2026. “Predicting Cellular Responses to Perturbation across 
+Diverse Contexts with State.” Cell 189 (19): 5914–5931.e20. 
+Arafeh, Rand, Tsukasa Shibue, Joshua M. Dempster, William C. Hahn, and Francisca Vazquez. 2025. “The Present and Future 
+of the Cancer Dependency Map.” Nature Reviews. Cancer 25 (1): 59–73. 
+Arc Virtual Cell Initiative Team, and Hani Goodarzi. 2026. “Virtual Cell Challenge 2026: Benchmarking Zero-Shot 
+Generalization across Cellular Contexts.” Cell 189 (19): 5827–5830. 
+Bunne, Charlotte, Yusuf Roohani, Yanay Rosen, et al. 2024. “How to Build the Virtual Cell with Artificial Intelligence: Priorities 
+and Opportunities.” Cell 187 (25): 7045–7063. 
+Csendes, Gerold, Gema Sanz, Kristóf Z. Szalay, and Bence Szalai. 2025. “Benchmarking Foundation Cell Models for Post-
+Perturbation RNA-Seq Prediction.” BMC Genomics 26 (1): 1–9. 
+Eduati, Federica, Victoria Doldàn-Martelli, Bertram Klinger, et al. 2017. “Drug Resistance Mechanisms in Colorectal Cancer 
+Dissected with Cell Type-Specific Dynamic Logic Models.” Cancer Research 77 (12): 3364–3375. 
+Huang, Ann, Tsung-Han Hsieh, Jiang Zhu, et al. 2025. “X-atlas/Orion: Genome-Wide Perturb-Seq Datasets via a Scalable Fix-
+Cryopreserve Platform for Training Dose-Dependent Biological Foundation Models.” In bioRxiv. BioRxiv, June 16. 
+https://doi.org/10.1101/2025.06.11.659105. 
+Lin, Zeming, Halil Akin, Roshan Rao, et al. 2023. “Evolutionary-Scale Prediction of Atomic-Level Protein Structure with a 
+Language Model.” Science (New York, N.Y.) 379 (6637): 1123–1130. 
+Littman, Russell, Jacob Levine, Sepideh Maleki, et al. 2025. “Gene-Embedding-Based Prediction and Functional Evaluation of 
+Perturbation Expression Responses with PRESAGE.” In bioRxiv. BioRxiv. https://doi.org/10.1101/2025.06.03.657653. 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
+
+
+Montagud, Arnau, Jonas Béal, Luis Tobalina, et al. 2022. “Patient-Specific Boolean Models of Signalling Networks Guide 
+Personalised Treatments.” eLife 11 (February). https://doi.org/10.7554/eLife.72626. 
+Nadig, Ajay, Joseph M. Replogle, Angela N. Pogson, et al. 2024. “Transcriptome-Wide Characterization of Genetic 
+Perturbations.” In bioRxivorg. BioRxiv, July 3. https://doi.org/10.1101/2024.07.03.601903. 
+Nilsson, Avlant, Joshua M. Peters, Nikolaos Meimetis, Bryan Bryson, and Douglas A. Lauffenburger. 2022. “Artificial Neural 
+Networks Enable Genome-Scale Simulations of Intracellular Signaling.” Nature Communications 13 (1): 3069. 
+Nourreddine, Sami, Yesh Doctor, Amir Dailamy, et al. 2024. “A Perturbation Cell Atlas of Human Induced Pluripotent Stem 
+Cells.” In bioRxivorg. November 4. https://doi.org/10.1101/2024.11.03.621734. 
+Oesinghaus, Lukas, Sören Becker, Larsen Vornholz, et al. 2025. “A Single-Cell Cytokine Dictionary of Human Peripheral 
+Blood.” In bioRxivorg. BioRxiv, December 15. https://doi.org/10.64898/2025.12.12.693897. 
+Peidli, Stefan, Tessa D. Green, Ciyue Shen, et al. 2024. “scPerturb: Harmonized Single-Cell Perturbation Data.” Nature 
+Methods, January 26, 1–10. 
+Replogle, Joseph M., Reuben A. Saunders, Angela N. Pogson, et al. 2022. “Mapping Information-Rich Genotype-Phenotype 
+Landscapes with Genome-Scale Perturb-Seq.” Cell 185 (14): 2559–2575.e28. 
+Roohani, Yusuf H., Tony J. Hua, Po-Yuan Tung, et al. 2025. “Virtual Cell Challenge: Toward a Turing Test for the Virtual Cell.” 
+Cell 188 (13): 3370–3374. 
+Roohani, Yusuf, Kexin Huang, and Jure Leskovec. 2023. “Predicting Transcriptional Outcomes of Novel Multigene 
+Perturbations with GEARS.” Nature Biotechnology, ahead of print, August 17. https://doi.org/10.1038/s41587-023-01905-6. 
+Schäfer, Philipp S. L., Kendall A. Reid, Zach Boldyga, Ekin D. Aksu, Hugo Hakem, and Julio Saez-Rodriguez. 2026. “Towards 
+Principled Evaluation of Single-Cell Perturbation Prediction Models.” In bioRxiv. BioRxiv, July 27. 
+https://doi.org/10.64898/2026.07.23.740433. 
+Szalai, Bence, Vigneshwari Subramanian, Christian H. Holland, Róbert Alföldi, László G. Puskás, and Julio Saez-Rodriguez. 
+2019. “Signatures of Cell Death and Proliferation in Perturbation Transcriptomics Data-from Confounding Factor to 
+Effective Prediction.” Nucleic Acids Research 47 (19): 10010–10026. 
+Szalai, Bence, and Dániel V. Veres. 2023. “Application of Perturbation Gene Expression Profiles in Drug discovery—From 
+Mechanism of Action to Quantitative Modelling.” Frontiers in Systems Biology 3. 
+https://doi.org/10.3389/fsysb.2023.1126044. 
+Szalay, Kris. 2025. “How Did We Get a Regression Model to the Top of the Virtual Cell Challenge.” Turbine AI, December 9. 
+https://blog.turbine.ai/p/how-did-we-get-a-regression-model. 
+The Gene Ontology Consortium. 2019. “The Gene Ontology Resource: 20 Years and Still GOing Strong.” Nucleic Acids 
+Research 47 (D1): D330–D338. 
+Verma, Rishi, Abhinav Adduri, Beatrice Bevilacqua, et al. 2026. “PIE: Generalizing Perturbation Effects across Unseen 
+Perturbations, Contexts and Datasets.” In bioRxiv. BioRxiv, October 5. https://doi.org/10.64898/2026.10.02.756297. 
+Viñas Torné, Ramon, Maciej Wiatrak, Zoe Piran, et al. 2026. “Systema: A Framework for Evaluating Genetic Perturbation 
+Response Prediction beyond Systematic Variation.” Nature Biotechnology 44 (6): 1050–1059. 
+Wang, Chloe, Mehran Karimzadeh, Neal Ravindra, et al. 2026. “X-Cell: Scaling Causal Perturbation Prediction across Diverse 
+Cellular Contexts via Diffusion Language Models.” In bioRxiv. BioRxiv, March 20. 
+https://doi.org/10.64898/2026.03.18.712807. 
+Wenkel, Frederik, Wilson Tu, Cassandra Masschelein, et al. 2026. “TxPert: Using Multiple Knowledge Graphs for Prediction of 
+Transcriptomic Perturbation Effects.” Nature Biotechnology, May 1, 1–8. 
+Wolf, F. Alexander, Philipp Angerer, and Fabian J. Theis. 2018. “SCANPY: Large-Scale Single-Cell Gene Expression Data 
+Analysis.” Genome Biology 19 (1): 15. 
+Yuan, Bo, Ciyue Shen, Augustin Luna, et al. 2021. “CellBox: Interpretable Machine Learning for Perturbation Biology with 
+Application to the Design of Cancer Combination Therapy.” Cell Systems 12 (2): 128–140.e4. 
+Zhang, Jesse, Airol A. Ubas, Valentine Svensson, et al. 2026. “Tahoe-100M: Mapping Drug-Induced Molecular Phenotypes at 
+Single-Cell Resolution.” Cell 189 (19): 5945–5961.e8. 
+ 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 2, 2026. 
+; 
+https://doi.org/10.64898/2026.11.30.769898
+doi: 
+bioRxiv preprint 
