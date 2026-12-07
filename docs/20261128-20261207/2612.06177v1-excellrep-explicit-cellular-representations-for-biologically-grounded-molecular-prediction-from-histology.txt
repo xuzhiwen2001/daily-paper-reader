@@ -1,0 +1,2302 @@
+ExCellRep: Explicit Cellular Representations for Biologically Grounded
+Molecular Prediction from Histology
+Bangxu Tian
+Vinaya Gunasri
+Delmiro Fernandez-Reyes
+Petru Manescu
+University College London
+{bangxu.tian.24, v.gunasri, delmiro.fernandez-reyes, p.manescu}@ucl.ac.uk
+Abstract
+Molecular biomarkers such as microsatellite instability
+(MSI) and somatic mutations in BRAF and KRAS guide treat-
+ment in colorectal cancer. Predicting them from routine H&E
+slides could offer a faster, low-cost alternative to molecular
+testing. State of the art approaches rely on high-dimensional
+visual embeddings, obscuring which cellular and spatial
+properties drive their decisions. We ask whether such em-
+beddings are necessary at the prediction stage. We introduce
+ExCellRep, which predicts molecular status from explicit
+cellular micro environments. Each nucleus is described by
+named attributes: its type, size, local cellular composition,
+tissue compartment, and distance to the tumour boundary.
+Nuclei are connected by contour-aware edges encoding phys-
+ical proximity, and a hierarchical graph neural network
+aggregates these local cell graphs into whole-slide predic-
+tions. We use pretrained vision models for upstream meas-
+urement tools such as cell and tissue detection; no latent
+image embedding enters the molecular biomarker predictor.
+ExCellRep achieves MSI AUROCs of 0.906, 0.824, and 0.850
+on TCGA-COAD, CPTAC-COAD, and SurGen, performing
+on par with pathology foundation-model baselines and at-
+taining the highest AUROC on CPTAC-COAD. The same
+representation remains competitive for BRAF V600E and
+KRAS mutation prediction. Explicit inputs enable targeted
+interrogation through graph edits. Matched cell-type dele-
+tion produces contrasting control-adjusted responses, while
+composition-preserving identity swaps demonstrate sensitiv-
+ity to cellular arrangement. These findings support explicit
+cellular representations as a competitive basis for molecular
+prediction with directly testable input dependencies. Our
+code is publicly available.1
+1. Introduction
+Molecular
+biomarkers
+guide
+treatment
+decisions
+in
+colorectal cancer (CRC). Microsatellite instability (MSI),
+arising from defective DNA mismatch repair, identifies pa-
+tients likely to benefit from immune checkpoint blockade
+and informs Lynch syndrome screening [2, 36], while BRAF
+V600E and KRAS mutation status determine eligibility for
+1https://github.com/Abang111/ExCellRep
+targeted and anti-EGFR therapies [8]. Their assessment,
+however, requires immunohistochemistry or molecular test-
+ing that is costly, slow, and not universally available. Pre-
+dicting these biomarkers directly from routine haematoxylin
+and eosin (H&E) whole-slide images (WSIs), offers a faster,
+low-cost alternative for pre-screening [11, 23, 37]. Such cur-
+rent computational pathology pipelines tile each WSI into
+image patches, encode them, usually with foundation models
+pretrained on large-scale histology data [7, 27, 43], and ag-
+gregate the resulting embeddings into a slide-level prediction
+through multiple-instance learning (MIL) [17, 26, 33].
+Yet what these models base their predictions on remains
+largely opaque. Cellular morphology, composition, and tis-
+sue architecture are entangled within latent embeddings, and
+attention or attribution maps can localise informative regions
+without revealing which cellular characteristics within them
+drive the prediction. This matters because predictive evid-
+ence may reflect genuine biology or confounding factors [9],
+and the two are difficult to separate when the model’s inputs
+are themselves uninterpretable.
+Many of the histological phenotypes associated with these
+biomarkers can be described in terms of named cellular prop-
+erties. MSI, for instance, is characterized by lymphocytic
+infiltration and mucinous differentiation [14, 19], pheno-
+types defined by which cell types are present and how they
+are spatially arranged. Cell type alone is therefore insuffi-
+cient: a lymphocyte infiltrating tumour epithelium and one
+residing in distant stroma are of the same type, yet occupy
+biologically distinct microenvironments. Such phenotypes
+are difficult to assess consistently by eye, and summarising
+them into a few slide-level scores discards much of their
+predictive signal. Cell graphs, in which nuclei form nodes
+and spatial proximity defines edges, offer a way to learn
+from these configurations directly [16, 42], combining the
+expressiveness of learned models with inputs that remain
+biologically meaningful.
+Previous work has explored both learned and explicit
+representations of tissue organization. Cell-graph methods
+include approaches using nuclear morphology and appear-
+ance descriptors [42], while hierarchical and patch-level
+graphs incorporate learned visual features [6, 24, 31, 41].
+Explicit-feature approaches also quantify pathological prop-
+erties or summarize cellular networks into slide-level statist-
+ics [4, 25, 40], and interpretable tissue-region graphs have
+1
+arXiv:2612.06177v1  [cs.CV]  3 Dec 2026
+
+
+recently been proposed [38]. Building on these directions,
+we investigate whether a nucleus-resolved representation
+combining cellular identity, local composition, tissue con-
+text, and physical proximity can support competitive mo-
+lecular prediction across cohorts. Retaining these named
+measurements at individual nuclei also enables targeted per-
+turbations of cellular identity and arrangement to interrogate
+model behavior.
+We introduce ExCellRep, a framework that predicts mo-
+lecular status from explicit cellular representations. Each
+nucleus is described by named attributes: its predicted type,
+size, local cellular density and composition, tissue compart-
+ment, and distance to the tumour boundary. Contour-aware
+edges encode physical proximity, cell-type pairs, and cross-
+compartment relations, and a hierarchical graph neural net-
+work aggregates these local cell graphs into whole-slide
+predictions. Since every input corresponds to a specific his-
+tological property, hypotheses about what drives a prediction
+can be tested directly by editing the cellular graph.
+Our contributions are threefold. (i) Explicit cellular
+representations for molecular prediction: we introduce
+a nucleus-resolved, tissue-aware representation that retains
+cellular type, local composition, and physical spatial rela-
+tionships up to whole-slide aggregation, without latent visual
+embeddings at the prediction stage. (ii) Evaluation across
+biomarkers and cohorts: experiments on MSI, BRAF
+V600E, and KRAS demonstrate competitive MSI discrimin-
+ation against strong visual baselines on two external cohorts,
+with biomarker-dependent performance. (iii) Controlled in-
+terrogation of model behaviour: reciprocal region removal,
+matched cell-type deletion, and composition-preserving iden-
+tity swaps quantify predictive responses to selected regions
+and cellular configurations.
+2. Related Work
+Molecular prediction from H&E.
+MSI prediction from
+H&E was first demonstrated by Kather et al. [23] and sub-
+sequently validated at scale across independent CRC co-
+horts [11]. Later work extended prediction to driver muta-
+tions including BRAF and KRAS, using iterative patch se-
+lection [5] or transformer-based aggregation of patch fea-
+tures [37]. Beyond attention-based MIL [17], aggregation
+strategies include clustering-constrained attention [26] and
+transformers that model correlations between instances [33],
+while foundation models such as UNI, CONCH, and
+Virchow2 now provide the patch representations on which
+most recent pipelines build [7, 27, 43]. Our baselines span
+these approaches, enabling comparison against both task-
+specific and foundation-model pipelines.
+Graph representations in computational pathology.
+Cell graphs were introduced to model nuclei and their spatial
+neighbourhoods [16].Subsequent graph convolutional ap-
+proaches combined explicit nuclear morphology and appear-
+ance descriptors with spatial information for cancer grad-
+ing [42]. HACT-Net extends this to a hierarchy linking
+cell and tissue graphs [31], while HEAT and WiKG operate
+on patch-level graphs, modelling heterogeneous node types
+and dynamically learned relations between image regions,
+respectively [6, 24]. For molecular prediction, graph net-
+works have been applied to MSI and mutation status at both
+patch and cell level, including spatially aware and multi-
+level hierarchical designs [9, 10, 34, 41]. ExCellRep shares
+this graph-based perspective, but differs in what the graph
+encodes: each node is described entirely by explicit cellular
+and tissue attributes rather than learned visual features.
+Explicit histological features.
+A complementary line of
+work predicts from interpretable measurements.
+MSAI-
+Path quantifies established pathological features and com-
+bines them with clinical variables in tabular predictors [4].
+PathPrism derives spatial biomarkers, including tissue com-
+position and architectural descriptors, from semantic tissue
+maps [25]. Social network analysis summarises cell-graph
+topology into network statistics [40], and tissue-boundary-
+aligned graphs with interpretable node features have been
+explored for whole-slide analysis [38]. ExCellRep shares
+their emphasis on explicit features, but retains them at the
+level of individual nuclei through to prediction.
+Testing predictive evidence.
+Explicit inputs alone do not
+guarantee faithful explanations. Jaume et al. [18] evaluated
+graph explainers in pathology through the class separability
+of biologically meaningful concepts. We move from attribu-
+tion to intervention, testing predictive evidence through re-
+ciprocal region removal against a foundation-model baseline,
+matched cell-type removal, and composition-preserving spa-
+tial counterfactuals.
+3. Methods
+ExCellRep builds its predictive representation from explicit
+cellular attributes and physical spatial relationships. As il-
+lustrated in Fig 1, we first extract spatially registered nuclear
+instances and tissue compartments from H&E whole-slide
+images using pretrained vision models. Each nucleus is
+represented by its predicted type, size, local cellular com-
+position, and tissue context, while physically defined, typed
+edges encode spatial relationships between nuclei. An edge-
+aware graph network learns representations of these local
+microenvironments, which are hierarchically aggregated for
+whole-slide molecular prediction. The molecular predictor
+receives the extracted nuclear and tissue attributes and their
+spatial relationships; the pretrained image embeddings used
+to obtain these measurements are not passed to it.
+2
+
+
+a From tissue images to microsatellite instability prediction
+1  Measure tissue and nuclei
+2  Learn cellular relationships
+3  Pool features and predict
+H&E slide
+UNI2-h
+tissue probe
+HoVer-NeXt
+nuclei parser
+Tissue classes
+Classified nuclei
+Tumour-guided
+local graphs
+400 × 400 μm
+Edge-aware
+graph neural
+network
+Shared weights
+Three graph layers
+Pool
+Cell
+attention
+pooling
+Window
+features
+Pool
+Window
+attention
+pooling
+Slide
+features
+MSI
+head
+MSI
+probability
+b Explicit Cellular Representation
+Nuclear
+type (7)
+Nuclear
+radius (1)
+Local
+density (1)
+Local
+composition (7)
+Tissue
+class (9)
+Boundary
+distance (1)
+(i)
+Nuclear type and 
+morphometry
+(ii) Local cellular 
+composition
+(iii) Tissue context
+Adipose
+Background
+Debris
+Lymphocyte-rich tissue
+Mucin
+Muscle
+Normal mucosa
+Stroma
+Tumour epithelium
+Nuclear types
+Tissue classes
+Phenotype 
+predictor
++
+Typed edges using nuclear boundary distances
+Neutrophil
+Epithelial
+Lymphocyte
+Plasma cell
+Eosinophil
+Connective
+Mitosis
+Concat
+Figure 1. Overview of ExCellRep. (a) Prediction framework. Pretrained vision models extract classified nuclei and tissue compartments
+from H&E slides. Tumour-guided local graphs encode cellular relationships through contour-aware, typed spatial edges. Edge-aware
+message passing and hierarchical attention pooling produce slide-level representations, which are combined with predicted histological
+phenotypes for MSI classification. No latent visual embeddings enter the predictive graph; measured phenotype targets are used only
+during training. (b) Explicit cellular representation. Each nucleus is described by 26 features spanning three groups: (i) nuclear type
+and morphometry, including predicted class and radius; (ii) local cellular density and composition within a 25 µm neighbourhood; and (iii)
+tissue-compartment membership and signed distance to the processed tumour-region boundary. Graph layouts are schematic.
+3.1. Explicit Cellular Representation
+We construct a nucleus-resolved representation that separ-
+ates visual measurement from molecular prediction. Given
+an H&E whole-slide image (WSI), we extract two spatially
+registered descriptions: a tissue-compartment map and indi-
+vidual nuclear instances. For tissue classification, a linear
+probe trained on frozen UNI2-h features [7, 28] assigns ap-
+proximately 112 µm patches to nine categories, including
+tumour epithelium, normal mucosa, stroma, and mucin. The
+probe is trained on NCT-CRC-HE-100K [22], independently
+of molecular labels. HoVer-NeXt [3] provides nuclear con-
+tours, centroids, and seven predicted nuclear classes. Each
+nucleus inherits the tissue label at its spatial location, with
+coordinates converted to physical units using slide-specific
+resolution metadata. Both upstream models are fixed during
+molecular prediction, and their latent image embeddings are
+excluded from the predictive graph.
+Rather than encoding nuclei as latent visual descriptors,
+we represent each nucleus through six named attributes in
+three groups:
+xi = [e(ci), ri, log(1 + n25
+i ),
+π25
+i , e(ti), bi] ∈R26,
+(1)
+where e(ci) ∈R7 and e(ti) ∈R9 are one-hot encodings
+of the predicted nuclear class and tissue compartment. The
+scalar ri is the maximum distance from the nuclear centroid
+to its extracted contour, measured in micrometres. Local
+cellular context is encoded by the log-transformed nuclear
+count n25
+i
+and seven-dimensional class-composition vector
+π25
+i , computed within a biologically motivated 25 µm radius
+around each nuclear centroid [12, 29], including the cent-
+ral nucleus. These statistics are calculated before window
+partitioning and nuclear subsampling. Finally, bi denotes
+the signed distance to the processed tumour-region boundary
+in millimetres, negative inside the region. Together, these
+attributes explicitly encode predicted nuclear type, size, local
+cellular composition, and tissue context before graph aggreg-
+ation.
+3.2. Tissue-Aware Spatial Graph Construction
+We construct local cellular graphs that preserve physical
+proximity and tissue context without collapsing individual
+nuclei into slide-level statistics.
+To focus on tumour-
+associated microenvironments, we apply morphological clos-
+ing and hole filling to the predicted tumour-region map.
+Nuclei within the resulting mask are partitioned into non-
+overlapping 400 × 400 µm windows, each defining a graph
+Gw = (Vw, Ew). Windows containing fewer than 40 nuclei
+are discarded, and those exceeding 1,200 nuclei are sub-
+3
+
+
+sampled. We retain at most 400 windows per slide, priorit-
+ising the most cell-dense regions. These windows contain
+85.3% of the nuclei in eligible windows, averaged across
+slides. The processed tumour mask determines region se-
+lection, while the original tissue-compartment labels are
+preserved, retaining stromal and other tissue contexts within
+the selected regions.
+We construct contour-aware spatial neighbourhoods, us-
+ing distances between segmented nuclear boundaries to filter
+candidate edges and encode spatial relationships. To limit
+candidate connectivity, each nucleus proposes directed edges
+to up to 12 nearest neighbours by centroid distance. We com-
+bine this neighbour cap with a physical distance cutoff [35],
+retaining an edge only if the minimum distance between
+sampled nuclear contours is at most 40 µm. This two-stage
+construction bounds graph connectivity while preserving
+physically defined separation between neighbouring nuclei.
+For each directed edge i →j, we define a 26-dimensional
+relation representation:
+aij = [ρ(dij), dij/40,
+⊮[ti̸ = tj], Eci,cj] ∈R26,
+(2)
+where dij denotes the minimum Euclidean distance between
+sampled points on the two-dimensional nuclear boundaries
+of nuclei i and j obtained from HoVer-NeXt, measured in
+micrometres. The eight-dimensional Gaussian radial basis
+encoding ρ(dij) captures proximity across multiple physical
+scales spanning 0–40 µm. The binary indicator ⊮[ti̸ = tj]
+identifies cross-compartment relations, while the learned 16-
+dimensional embedding Eci,cj distinguishes ordered pairs
+of nuclear classes.
+Node-level composition features summarise local cell-
+type abundance, whereas typed edges preserve pair-specific
+physical distances, nuclear-class relations, and tissue context.
+These edges characterise the spatial organisation of cells
+without implying direct biological communication. Mes-
+sage passing operates within individual windows, with cross-
+window information integrated only through slide-level ag-
+gregation.
+3.3. Hierarchical Graph Learning and Prediction
+Given the tissue-aware cellular graphs, we learn slide-level
+representations through hierarchical graph encoding. Each
+26-dimensional nuclear feature vector is standardised using
+training-fold statistics and projected into a 96-dimensional
+latent space. Three edge-aware message-passing layers in-
+tegrate neighbouring nuclear representations with their typed
+spatial relations:
+m(ℓ)
+i
+=
+P
+j∈N in
+i ϕℓ(h(ℓ)
+j , h(ℓ)
+i , aji)
+max(1, |N in
+i |)
+,
+h(ℓ+1)
+i
+= Ψℓ(h(ℓ)
+i , m(ℓ)
+i ),
+(3)
+where ϕℓlearns relation-aware messages and Ψℓapplies
+residual updates and normalisation. Gated Jumping Know-
+ledge [39] combines representations across graph depths to
+capture multiple neighbourhood scales.
+A two-stage attention mechanism first aggregates nuclear
+representations within each window and then pools win-
+dow embeddings into a slide-level representation s. This
+hierarchy preserves local cellular relationships before whole-
+slide aggregation, without modelling spatial connections
+between windows. For MSI prediction only, we use auxiliary
+phenotype supervision to encourage the slide representation
+to capture lymphocytic infiltration and mucinous differenti-
+ation, histological features associated with MSI-H [14, 19].
+An auxiliary head estimates lymphocyte–epithelial proximity
+and mucin-associated tissue content from s as measurable
+proxies for these features. The predicted phenotypes are
+concatenated with s for classification, while their measured
+counterparts provide auxiliary Smooth L1 supervision during
+training. The training objective for MSI combines weighted
+binary cross-entropy with a phenotype loss weighted by 0.3.
+4. Experiments
+4.1. Experimental Setup
+Cohorts and prediction tasks.
+We evaluated ExCellRep
+across three colorectal cancer cohorts and three molecular
+biomarkers: MSI, BRAF V600E, and KRAS mutation status.
+TCGA-COAD was used for model development and internal
+evaluation, while CPTAC-COAD and SurGen [30] serve
+as independent out-of-distribution (OOD) cohorts. Table 2
+summarises the biomarker-specific sample sizes and class
+prevalence. For MSI prediction, MSI-L cases were grouped
+with MSS. The phenotype analyses additionally include 414
+TCGA slides with valid nuclear outputs, five of which are ex-
+cluded from predictive evaluation due to graph-construction
+failure.
+Training and evaluation.
+We used five fixed, patient-
+disjoint TCGA folds shared across locally trained methods.
+For the main comparisons, neural checkpoints are selected
+by the highest AUROC on the held-out fold, and internal
+metrics are reported on that same fold. These internal estim-
+ates are therefore subject to checkpoint-selection optimism.
+The selected TCGA models were transferred to CPTAC-
+COAD and SurGen without further fitting. We reported
+mean and standard deviation across five folds internally and
+five transferred models externally. External standard devi-
+ations describe variation between trained models, rather than
+uncertainty arising from patient sampling.
+Metrics and baselines.
+AUROC is the primary evalu-
+ation metric, complemented by AUPRC under class im-
+balance. Balanced accuracy and F1 are computed at a
+4
+
+
+Table 1. Main results. MSI prediction on internal and two independent external cohorts. All trained methods share identical five-fold
+TCGA partitions, with neural checkpoints selected by best-epoch AUROC. Baseline implementations follow original publications and public
+code where available. External evaluation uses the corresponding TCGA-trained models on CPTAC-COAD and SurGen [30] without further
+fitting. Results are mean ± standard deviation across five folds. IDaRS uses released weights and yields a single estimate. Bold indicates the
+highest average per column. MSAI-Path-style and SNA+GBM are adapted, not exact reproductions.
+TCGA-COAD
+CPTAC-COAD
+SurGen
+Method
+AUROC
+AUPRC
+BalAcc
+F1
+AUROC
+AUROC
+UNI2-h + ABMIL [17, 28]
+0.9091±0.0408
+0.6972±0.0669
+0.7492±0.0478
+0.6128±0.0780
+0.7808±0.0752
+0.8511±0.0197
+ExCellRep (ours)
+0.9061±0.0509
+0.7460±0.1301
+0.7810±0.0844 0.6264±0.1394 0.8238±0.0258
+0.8495±0.0188
+Virchow2 + ABMIL [17, 43]
+0.9030±0.0237
+0.7744±0.0696
+0.7535±0.1117
+0.5738±0.1483
+0.8171±0.0984
+0.8319±0.0166
+WiKG [24]
+0.8979±0.0148
+0.7177±0.0433
+0.6773±0.1001
+0.4701±0.2043
+0.7774±0.0602
+0.8302±0.0290
+IDaRS (released) [5]
+0.8933
+0.7388
+0.7229
+0.6061
+0.7289
+0.7731
+CONCH v1 + ABMIL [17, 27] 0.8929±0.0203
+0.6680±0.0684
+0.7188±0.0767
+0.5652±0.1250
+0.7221±0.0772
+0.8170±0.0415
+SlideGraph∞[9]
+0.8903±0.0322
+0.7069±0.0810
+0.7438±0.0610
+0.4351±0.0726
+0.6431±0.0948
+0.8286±0.0311
+Wagner Transformer [37]
+0.8686±0.0234
+0.6544±0.1094
+0.7781±0.0544
+0.5939±0.1136
+0.7577±0.0299
+0.8371±0.0111
+Two-phenotype LR
+0.8297±0.0353
+0.5888±0.1181
+0.6376±0.0542
+0.4071±0.1278
+0.6685±0.0022
+0.7405±0.0029
+Shen GCN2 [34]
+0.8259±0.0602
+0.5412±0.1205
+0.7064±0.0424
+0.4628±0.1009
+0.6817±0.0712
+0.8001±0.0154
+Cellular features + LR
+0.8030±0.0526
+0.4577±0.1118
+0.7499±0.0313
+0.4706±0.0738
+0.7720±0.0414
+0.7911±0.0500
+Cellular features + GBM
+0.7640±0.0439
+0.5232±0.0886
+0.7134±0.0340
+0.4434±0.0912
+0.6411±0.1164
+0.8056±0.0261
+SNA + GBM [40]
+0.7743±0.0493
+0.5462±0.1010
+0.7168±0.0509
+0.4982±0.0844
+0.6035±0.0228
+0.7042±0.0248
+MSAI-Path-style [4]
+0.7634±0.0754
+0.4050±0.1938
+0.7097±0.0712
+0.4510±0.1449
+0.6594±0.0104
+0.7295±0.0151
+TPC-GNN [41]
+0.7147±0.0700
+0.4166±0.1167
+0.6389±0.0460
+0.3601±0.0545
+0.5595±0.0653
+0.6025±0.0320
+Ding SPGNN [10]
+0.6229±0.0827
+0.2278±0.0330
+0.5746±0.0535
+0.2933±0.0795
+0.5418±0.0656
+0.5141±0.0300
+Table 2. Cohort composition across three molecular biomarkers.
+TCGA-COAD is used for training and internal evaluation, while
+CPTAC-COAD and SurGen are independent out-of-distribution
+(OOD) cohorts. Counts represent biomarker-specific eligible H&E
+slides. Prevalence (Prev.) denotes the percentage of positive cases.
+MSI
+BRAF V600E
+KRAS
+Split
+Cohort
+MSI-H MSS Total Prev. Pos. Neg. Total Prev. Mut. WT Total Prev.
+Train TCGA-COAD
+66
+343
+409 16.1% 43
+313
+356 12.1% 159 206 365 43.6%
+OOD CPTAC-COAD
+19
+53
+72
+26.4% 13
+97
+110 11.8%
+44
+66
+110 40.0%
+SurGen
+82
+431
+513 16.0% 95
+380
+475 20.0% 208 309 517 40.2%
+decision threshold of 0.5, without cohort-specific threshold
+tuning. We compare against visual multiple-instance learn-
+ing, patch- and cell-graph models, and explicit pathological
+feature baselines. Except for the released IDaRS model,
+comparisons use locally trained implementations rather than
+published results. The MSAI-Path-style baseline uses six
+image-derived variables without clinical covariates, while
+SNA+GBM combines cellular network statistics with gradi-
+ent boosting; neither constitutes an exact reproduction of
+its original study. Performance comparisons are descriptive,
+without formal tests of statistical superiority or equivalence.
+Upstream measurement validation.
+The tissue classifica-
+tion probe was trained without MSI labels and independently
+evaluated on CRC-VAL-HE-7K before application to the
+study cohorts. It achieves an overall accuracy of 0.9726
+and balanced accuracy of 0.9601, with recalls of 0.9959 for
+tumour epithelium and 1.000 for normal mucosa. No nor-
+mal mucosa tiles are misclassified as tumour. These results
+support the reliability of upstream tissue measurements on
+the reference benchmark.
+4.2. MSI Prediction Performance
+On TCGA-COAD, ExCellRep achieves an AUROC of
+0.9061 ± 0.0509, comparable to UNI2-h+ABMIL (0.9091)
+and leading the evaluated graph baselines. It also achieves
+the highest observed balanced accuracy (0.7810) and F1
+(0.6264), while Virchow2+ABMIL leads in AUPRC.
+On CPTAC-COAD, ExCellRep attains the highest ob-
+served AUROC (0.8238 ± 0.0258), narrowly exceeding
+Virchow2+ABMIL (0.8171), although this difference does
+not establish statistical superiority. Performance remains
+competitive on SurGen (0.8495 ± 0.0188). Together, results
+demonstrate ExCellRep achieves competitive discrimination
+across independent cohorts using explicit cellular and spatial
+representations rather than latent visual embeddings.
+4.3. Generalisation Across Molecular Biomarkers
+To examine whether explicit cellular microenvironments
+support molecular prediction beyond MSI, we extend our
+evaluation to BRAF V600E and KRAS mutation status. We
+retain the nucleus-resolved cellular representation and graph-
+learning framework, training separate models for each bio-
+marker on TCGA-COAD. The resulting models are trans-
+ferred to CPTAC-COAD and SurGen without further fitting.
+Table 3 summarises performance across all three cohorts.
+For BRAF V600E prediction, ExCellRep achieves
+the highest AUROC among the evaluated methods on
+5
+
+
+Table 3. Cross-biomarker evaluation. BRAF V600E and KRAS models were trained separately using the same explicit cellular
+representation. For each biomarker, locally trained methods share the same five-fold TCGA partitions and best-epoch selection protocol.
+External evaluation uses the corresponding TCGA-trained checkpoints without further fitting. Results are mean ± standard deviation across
+five folds. Bold indicates the highest observed mean per column.
+TCGA-COAD
+CPTAC-COAD
+SurGen
+Method
+BRAF V600E
+KRAS
+BRAF V600E
+KRAS
+BRAF V600E
+KRAS
+UNI2-h + ABMIL [17, 28]
+0.8650±0.0432
+0.6249±0.0716
+0.6572±0.0779
+0.5816±0.0602 0.8440±0.0111 0.6336±0.0284
+ExCellRep (ours)
+0.8944±0.0660 0.6506±0.0281 0.7080±0.0736 0.6054±0.0180 0.7796±0.0492
+0.6316±0.0146
+SlideGraph∞[9]
+0.8525±0.0810
+0.5725±0.0744
+0.6315±0.0702
+0.5385±0.0788
+0.7628±0.0582
+0.6340±0.0266
+Cellular features + LR
+0.8487±0.0623
+0.5794±0.0230
+0.6939±0.0485
+0.5657±0.0132
+0.7386±0.0463
+0.5678±0.0164
+Virchow2 + ABMIL [17, 43]
+0.8379±0.0957
+0.5724±0.0282
+0.6281±0.0551
+0.5072±0.0605
+0.7690±0.0691
+0.5627±0.0374
+WiKG [24]
+0.8347±0.0306
+0.5938±0.0384
+0.6558±0.0538
+0.6026±0.0617
+0.8024±0.0199
+0.6256±0.0098
+Wagner Transformer [37]
+0.8123±0.0616
+0.5896±0.0348
+0.6474±0.0334
+0.5830±0.0781
+0.7914±0.0273 0.6441±0.0253
+Cellular features + GBM
+0.8064±0.0664
+0.5617±0.0606
+0.5997±0.1480
+0.4689±0.0688
+0.7433±0.0228
+0.5277±0.0259
+CONCH v1 + ABMIL [17, 27] 0.7988±0.0263
+0.5496±0.0495
+0.5990±0.0955
+0.4550±0.0289
+0.7727±0.0535
+0.6027±0.0445
+MSAI-Path-style [4]
+0.7797±0.0701
+0.5572±0.0205
+0.4700±0.0113
+0.5918±0.0035
+0.6901±0.0110
+0.5518±0.0131
+Shen GCN2 [34]
+0.7736±0.0746
+0.5780±0.0503
+0.6793±0.0362
+0.5041±0.0787
+0.7196±0.0246
+0.5235±0.0785
+SNA + GBM [40]
+0.7377±0.0631
+0.5288±0.0519
+0.6539±0.0338
+0.5031±0.0604
+0.6895±0.0184
+0.5412±0.0133
+TPC-GNN [41]
+0.7340±0.0579
+0.5896±0.0364
+0.5121±0.1145
+0.5027±0.0502
+0.5452±0.0297
+0.5277±0.0251
+Ding SPGNN [10]
+0.5562±0.0803
+0.5086±0.0243
+0.4825±0.0633
+0.5060±0.0504
+0.5093±0.0194
+0.5002±0.0205
+both TCGA-COAD (0.8944 ± 0.0660) and CPTAC-COAD
+(0.7080±0.0736). On SurGen, it achieves 0.7796±0.0492,
+below UNI2-h+ABMIL (0.8440) and WiKG (0.8024).
+These results demonstrate that explicit cellular represent-
+ations remain competitive for a second biomarker, although
+performance varies substantially across external cohorts.
+KRAS prediction is more challenging across all eval-
+uated architectures.
+ExCellRep achieves the highest in-
+ternal AUROC (0.6506 ± 0.0281), with external AUROCs
+of 0.6054 ± 0.0180 on CPTAC-COAD and 0.6316 ± 0.0146
+on SurGen. Its external performance is comparable to sev-
+eral visual baselines, but no method achieves consistently
+strong discrimination. Together, these experiments demon-
+strate the applicability of the explicit cellular representation
+beyond MSI, while revealing substantial biomarker- and
+cohort-dependent variation in predictive performance.
+4.4. Ablation Study for MSI Prediction
+Removing tissue-compartment features produces the largest
+single-component AUROC decrease, from 0.9061 to 0.8744
+(Table 4). Jointly removing tissue features and boundary
+distance yields 0.8667; additionally replacing tumor-guided
+sampling with whole-tissue sampling lowers it to 0.8476.
+Removing auxiliary phenotype supervision yields 0.8819,
+while disabling message passing yields 0.8931. The latter
+retains precomputed neighborhood-composition features and
+therefore remains spatially informed. These results suggest
+that tissue context and explicit local measurements account
+for a substantial portion of predictive performance, with a
+smaller additional gain from learned neighbor aggregation.
+Table 4. Ablation study for MSI prediction. Five-fold mean
+AUROC under best-epoch evaluation. ∆denotes the change from
+the full model. Reduced type/composition jointly modifies both
+feature groups.
+Configuration
+AUROC
+∆
+Full model
+0.9061
+–
+Individual
+w/o tumour-boundary distance
+0.9005 −0.0056
+w/o GNN message passing
+0.8931 −0.0130
+Reduced cell-type and local-composition features
+0.8926 −0.0135
+w/o auxiliary phenotype loss
+0.8819 −0.0242
+w/o tissue-compartment node features
+0.8744 −0.0317
+Joint
+Reduced cell-type and local-composition features
++ w/o message passing
+0.8873 −0.0188
+w/o tissue features and tumour-boundary distance
+0.8667 −0.0394
+w/o tissue features and boundary distance
++ whole-tissue sampling
+0.8476 −0.0585
+4.5. Interpretability Analysis
+We first compare the evidence highlighted by ExCellRep and
+a strong foundation-model baseline, UNI2-h + ABMIL, on
+the same whole-slide images. For UNI2-h + ABMIL, patch
+importance is given by ABMIL attention weights. For Ex-
+CellRep, we compute Grad×Input attributions at the nucleus
+level and aggregate positive scores to the patch level, allow-
+ing both models to be compared on a shared patch-based
+view of the slide.
+Figure 2 shows limited overlap between the regions
+ranked highest by ExCellRep and UNI2-h + ABMIL in one
+MSI-H and one MSS slide. This suggests that the two mod-
+els may rely on different histological regions for prediction.
+Beyond localisation, ExCellRep enables targeted interven-
+6
+
+
+a) MSI-H
+b) MSS
+FM
+ (UNI2 + ABMIL)
+ExCellRep
+(Ours)
+Shared by Both 
+Models
+FM
+ (UNI2 + ABMIL)
+ExCellRep
+(Ours)
+Shared by Both 
+Models
+Figure 2. Cross-model localisation of predictive evidence in whole-slide images. (a) MSI-H and (b) MSS examples. ExCellRep ranks
+patches using aggregated positive nucleus-level Grad×Input attributions, whereas UNI2-h + ABMIL uses patch attention weights. For
+each model, the top 10% of patches are selected within the same analysis region. Blue, red, and purple borders indicate patches selected
+exclusively by ExCellRep, exclusively by FM-MIL, or by both models, respectively. Five illustrative patches from each selection category
+are shown. The two models exhibit limited spatial agreement despite analysing the same histological slides. Across all slides, the top-10%
+sets share 14% of patches on average (p < 0.001).
+tions on cell types and spatial organisation to test their effects
+on predictions.
+To examine whether these spatial differences reflect
+model-specific predictive evidence, we perform reciprocal re-
+moval of the top-10% patches selected by each model, using
+matched random removal as a control (Table 5). All interven-
+tions are compared against matched controls in logit space.
+We report excess logit loss (control minus intervention) for
+reciprocal region removal, and signed, control-adjusted MSI-
+H logit shifts (intervention minus control) for cellular and
+spatial perturbations.
+Removing FM-selected regions substantially affects
+UNI2-h+ABMIL but has negligible impact on ExCellRep.
+Conversely, removing ExCellRep-selected regions signific-
+antly affects ExCellRep while producing only a small re-
+sponse in FM-MIL. These findings provide functional evid-
+ence that the two models rely on distinct histological regions,
+beyond differences in attribution visualisation. Because at-
+tention weights and positive Grad×Input attributions repres-
+ent different quantities, their spatial agreement is descriptive
+rather than a direct comparison of equivalent explanations.
+Cell-type-specific evidence and spatial counterfactuals.
+Reciprocal patch removal shows that FM-MIL and Ex-
+CellRep rely on different regions, but does not reveal which
+cellular signals drive the prediction within them. We there-
+fore use the explicit cellular representation of ExCellRep to
+intervene directly on cell identities and spatial arrangement
+Table 5. Reciprocal evidence removal. Excess logit loss after
+removing model-selected top-10% patches, relative to matched
+random patch removal (control minus intervention). Larger values
+indicate greater loss of predictive evidence.
+Removed patches
+FM-MIL
+ExCellRep
+FM Top-10%
+1.256 (p < 0.001)
+0.001 (p = 0.360)
+ExCellRep Top-10%
+0.014 (p = 0.061)
+0.334 (p < 0.001)
+(Fig. 3). For cell type c, we define the relative intervention
+effect within FM-attended regions as
+∆rel(c) = ∆target(c) −∆other(c),
+(4)
+where ∆target(c) and ∆other(c) denote MSI-H logit shifts
+(post-removal minus original) following the removal of type-
+c nuclei and an equal number of other-class nuclei from the
+same regions, respectively. Negative relative shifts indic-
+ate a greater reduction in MSI-H logit following target-cell
+removal.
+Figure 3a shows negative relative effects for lymphocytes
+and neutrophils (∆rel = −0.061 and −0.038), and a positive
+effect for connective nuclei (∆rel = +0.067; all p < 0.001).
+Thus, even within regions highlighted by a strong visual
+foundation model, ExCellRep exhibits distinct, oppositely
+signed responses to cell-type-specific removal relative to
+matched controls.
+We then test whether ExCellRep depends only on cell
+7
+
+
+a) Which cell types provide predictive evidence?
+Cell-type-specific intervention effects
+Lymphocyte
+Neutrophil
+Connective
+0
+b) Does cellular arrangement matter?
+MSI-H evidence
+MSS evidence
+H&E (original)
+Original Graph
+Exclude
+Infiltrate
+FM top 10% attention (selected 5 tiles)
+Observed and 
+Unmodified cellular 
+arrangement
+Lymphocytes 
+reassigned away from 
+epithelium
+Lymphocytes 
+reassigned towards 
+epithelium
+Original H&E tile
+Lymphocyte–epithelial edges: 114 → 14 (Exclude) / 201 (Infiltrate)
+Value = Target-cell deletion − equal-count other-class deletion
+Exclude: decreased MSI-H evidence
+ALL WSIs
+MSI-H
+Infiltrate · increased MSI-H evidence
+-0.061
+-0.038
++0.067
+-0.085
++0.132
+-0.279
++0.272
+Figure 3. From attribution to intervention: interrogating cellular and spatial evidence. (a) Cell-type-specific effects within FM
+top-10% attention regions. Bars show median control-adjusted MSI-H logit shifts (target-cell removal minus equal-count other-class
+removal). Negative values indicate a greater reduction in MSI-H logit relative to the control, while positive values indicate a relative increase.
+Five illustrative FM-attended patches are shown. (b) Composition-preserving spatial counterfactuals. Lymphocyte and connective-cell
+identities are exchanged at fixed nuclear positions to decrease (Exclude) or increase (Infiltrate) lymphocyte–epithelial proximity, preserving
+per-window cell counts. A high-response MSI-H ROI illustrates the spatial changes; cohort-level bars show signed MSI-H logit shifts
+relative to matched random swaps.
+counts or also on cellular arrangement.
+In Fig. 3b, we
+construct composition-preserving spatial counterfactuals by
+reassigning lymphocyte identities away from epithelium
+(Exclude) or toward epithelium (Infiltrate), while keeping
+per-window cell counts fixed.
+In a representative ROI,
+lymphocyte–epithelial edges change from 114 →14 un-
+der Exclude and 114 →201 under Infiltrate. Across the
+cohort, Exclude produces MSI-H logit shifts of −0.085 over
+all slides and −0.279 on MSI-H slides, whereas Infiltrate
+yields +0.132 and +0.272, respectively.
+5. Discussion and Limitations
+Our findings suggest that latent visual embeddings are not
+necessary for competitive molecular prediction at the pre-
+diction stage. Explicit cellular graphs performed on par
+with foundation-model pipelines internally and showed a
+smaller internal-to-external decrease on CPTAC-COAD, al-
+though whether explicit representations are systematically
+more robust to cohort shift requires evaluation on further
+cohorts. Performance also varied by biomarker: all methods
+struggled on KRAS prediction, consistent with its weaker
+histological phenotype, while the gap to UNI2-h on SurGen
+BRAF prediction may reflect morphological signal that our
+fixed feature set does not capture. The reciprocal removal
+experiments further indicate that explicit and latent models
+rely on largely distinct evidence, suggesting that the two
+could be complementary.
+Cell deletion measures effects relative to a matched dele-
+tion control, while spatial identity swaps jointly alter lympho-
+cyte and connective-cell configurations. Sensitivity to lymph-
+ocyte–epithelial proximity may also partly reflect auxili-
+ary supervision of that quantity. These experiments there-
+fore demonstrate responses to controlled representation edits
+rather than isolated biological mechanisms.
+Several limitations remain. Internal results are subject
+to checkpoint-selection optimism, and external standard de-
+viations do not quantify patient-sampling uncertainty, par-
+ticularly in the small CPTAC cohorts. The fixed cellular
+vocabulary excludes potentially informative properties such
+as chromatin texture, while upstream segmentation and clas-
+sification errors may affect both prediction and interpretation.
+Tissue-probe validation on a reference benchmark does not
+establish measurement accuracy across all study cohorts.
+Window-based aggregation omits long-range tissue relation-
+ships, and the contribution of contour-based distances has
+not been isolated. BRAF performance may partly reflect as-
+sociations with MSI; the present analysis does not establish
+predictive information independent of MSI status.
+6. Conclusion
+ExCellRep predicts molecular status from explicit nuclear
+and tissue measurements using a hierarchical cellular graph.
+It achieves competitive MSI discrimination on two external
+cohorts, with variable performance for BRAF and KRAS.
+Controlled graph perturbations demonstrate sensitivity to
+cellular identity and arrangement, subject to the constraints
+of the representation and auxiliary supervision. These find-
+ings support explicit cellular measurements as a useful basis
+for molecular prediction and targeted interrogation of model
+behaviour.
+8
+
+
+References
+[1] Judith Alexander, Toshiaki Watanabe, Tsung-Teh Wu, Asif
+Rashid, Sheng Li, and Stanley R. Hamilton. Histopathological
+identification of colon cancer with microsatellite instability.
+The American Journal of Pathology, 158(2):527–535, 2001.
+14
+[2] Thierry André, Kai-Keen Shiu, Tae Won Kim, Benny Vittrup
+Jensen, Lars Henrik Jensen, Cornelis Punt, Denis Smith, Ro-
+cio Garcia-Carbonero, Manuel Benavides, Peter Gibbs, Chris-
+telle de la Fouchardiere, Fernando Rivera, Elena Elez, Jo-
+hanna Bendell, Dung T. Le, Takayuki Yoshino, Eric Van Cut-
+sem, Ping Yang, Mohammed Z. H. Farooqui, Patricia Mar-
+inello, and Luis A. Diaz. Pembrolizumab in microsatellite-
+instability-high advanced colorectal cancer. New England
+Journal of Medicine, 383(23):2207–2218, 2020. 1
+[3] Elias Baumann, Bastian Dislich, Josef Lorenz Rumberger,
+Iris D. Nagtegaal, Maria Rodriguez Martinez, and Inti Zlobec.
+HoVer-NeXt: A fast nuclei segmentation and classification
+pipeline for next generation histopathology. In Proceedings
+of the 7th International Conference on Medical Imaging with
+Deep Learning (MIDL), pages 61–86. PMLR, 2024. 3, 13
+[4] Elias Baumann, Luca EM Schäfer, Frédérique Meeuwsen,
+Richard Kirsch, Iris D Nagtegaal, Martin D Berger, Heather
+Dawson, and Inti Zlobec. MSAI-Path: Predicting microsatel-
+lite instability from routine histology slides without reinvent-
+ing the wheel. Modern Pathology, 39(1):100932, 2026. 1, 2,
+5, 6, 15, 18
+[5] Mohsin Bilal, Shan E Ahmed Raza, Ayesha Azam, Simon
+Graham, Mohammad Ilyas, Ian A. Cree, David Snead, Fayyaz
+Minhas, and Nasir M. Rajpoot. Development and validation
+of a weakly supervised deep learning framework to predict the
+status of molecular pathways and key mutations in colorectal
+cancer from routine histology images: A retrospective study.
+The Lancet Digital Health, 3(12):e763–e772, 2021. IDaRS.
+2, 5
+[6] Tsai Hor Chan, Fernando Julio Cendra, Lan Ma, Guosheng
+Yin, and Lequan Yu. Histopathology whole slide image ana-
+lysis with heterogeneous graph representation learning. In
+Proceedings of the IEEE/CVF Conference on Computer Vis-
+ion and Pattern Recognition (CVPR), pages 15661–15670,
+2023. 1, 2
+[7] Richard J. Chen, Tong Ding, Ming Y. Lu, Drew F. K. Wil-
+liamson, Guillaume Jaume, Andrew H. Song, Bowen Chen,
+Andrew Zhang, Daniel Shao, Muhammad Shaban, Mane
+Williams, Lukas Oldenburg, Luca L. Weishaupt, Judy J.
+Wang, Anurag Vaidya, Long Phi Le, Georg Gerber, Sharifa
+Sahai, Walt Williams, and Faisal Mahmood.
+Towards a
+general-purpose foundation model for computational patho-
+logy. Nature Medicine, 30(3):850–862, 2024. UNI. 1, 2, 3,
+14
+[8] C Cremolini, M Chalabi, E Elez, M Fassan, M Gelli, D
+Goéré, DP Modest, C Montagut, P Osterlund, J Ricke, et al.
+Metastatic colorectal cancer: Esmo clinical practice guideline
+for diagnosis, treatment and follow-up. Annals of Oncology,
+37(6):759–776, 2026. 1
+[9] Muhammad Dawood, Kim Branson, Sabine Tejpar, Nasir Raj-
+poot, and Fayyaz ul Amir Afsar Minhas. Confounding factors
+and biases abound when predicting molecular biomarkers
+from histological images. Nature Biomedical Engineering,
+2026. Advance online publication; volume and pages not yet
+assigned. 1, 2, 5, 6, 15
+[10] Kexin Ding, Mu Zhou, He Wang, Shaoting Zhang, and Di-
+mitri N. Metaxas. Spatially aware graph neural networks and
+cross-level molecular profile prediction in colon cancer his-
+topathology: A retrospective multi-cohort study. The Lancet
+Digital Health, 4(11):e787–e795, 2022. 2, 5, 6, 15
+[11] Amelie Echle, Heike Irmgard Grabsch, Philip Quirke, Piet A.
+van den Brandt, Nicholas P. West, Gordon G. A. Hutchins,
+Lara R. Heij, Xiuxiang Tan, Susan D. Richman, Jeremias
+Krause, Elizabeth Alwers, Josien Jenniskens, Kelly Offer-
+mans, Richard Gray, Hermann Brenner, Jenny Chang-Claude,
+Christian Trautwein, Alexander T. Pearson, Peter Boor, Tom
+Luedde, Nadine Therese Gaisa, Michael Hoffmeister, and
+Jakob Nikolas Kather. Clinical-grade detection of microsatel-
+lite instability in colorectal tumors by deep learning. Gast-
+roenterology, 159(4):1406–1416.e11, 2020. 1, 2
+[12] Anissa El Marrahi, Fabio Lipreri, Ziqi Kang, Louise Gsell,
+Alper Eroglu, David Alber, and Jean Hausser. Nipmap: niche-
+phenotype mapping of multiplex histology data by community
+ecology. Nature Communications, 14(1):7182, 2023. 3
+[13] Omar S. M. El Nahhas, Georg Wölflein, Marta Ligero, Tim
+Lenz, Marko van Treeck, Firas Khader, Daniel Truhn, and
+Jakob Nikolas Kather. Joint multi-task learning improves
+weakly-supervised biomarker prediction in computational
+pathology. In Medical Image Computing and Computer As-
+sisted Intervention – MICCAI 2024, pages 254–262. Springer
+Nature Switzerland, 2024. 16
+[14] Joel K. Greenson, Joseph D. Bonner, Ofer Ben-Yzhak, Hec-
+tor I. Cohen, Ines Miselevich, Murray B. Resnick, Phil-
+ippe Trougouboff, Lynn D. Tomsho, Evelyn Kim, Marcelo
+Low, Ronit Almog, Gad Rennert, and Stephen B. Gruber.
+Phenotype of microsatellite unstable colorectal carcinomas:
+Well-differentiated and focally mucinous tumors and the ab-
+sence of dirty necrosis correlate with microsatellite instability.
+The American Journal of Surgical Pathology, 27(5):563–570,
+2003. 1, 4, 19
+[15] Joel K. Greenson, Shu-Chen Huang, Casey Herron, Victor
+Moreno, Joseph D. Bonner, Lynn P. Tomsho, Ofer Ben-Izhak,
+Hector I. Cohen, Phillip Trougouboff, Jacob Bejhar, Yanina
+Sova, Mila Pinchev, Gad Rennert, and Stephen B. Gruber.
+Pathologic predictors of microsatellite instability in colorectal
+cancer. The American Journal of Surgical Pathology, 33(1):
+126–133, 2009. 14
+[16] Cigdem Gunduz, Bülent Yener, and S. Humayun Gultekin.
+The cell graphs of cancer. Bioinformatics, 20(Suppl. 1):i145–
+i151, 2004. 1, 2
+[17] Maximilian Ilse, Jakub M. Tomczak, and Max Welling.
+Attention-based deep multiple instance learning.
+In Pro-
+ceedings of the 35th International Conference on Machine
+Learning (ICML), pages 2127–2136. PMLR, 2018. 1, 2, 5, 6,
+15
+[18] Guillaume Jaume, Pushpak Pati, Behzad Bozorgtabar, Anto-
+nio Foncubierta-Rodríguez, Anna Maria Anniciello, Florinda
+Feroce, Tilman Rau, Jean-Philippe Thiran, Maria Gabrani,
+and Orcun Goksel. Quantifying explainers of graph neural
+9
+
+
+networks in computational pathology. In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern Re-
+cognition, pages 8106–8116, 2021. 2
+[19] Mark A. Jenkins, Shinichi Hayashi, Anne-Marie O’Shea,
+Lawrence J. Burgart, Tom C. Smyrk, David Shimizu, Paul M.
+Waring, Andrew R. Ruszkiewicz, Aaron F. Pollett, Mark
+Redston, Melissa A. Barker, John A. Baron, Graham R. Ca-
+sey, James G. Dowty, Graham G. Giles, Paul Limburg, Polly
+Newcomb, Joanne P. Young, Michael D. Walsh, Stephen N.
+Thibodeau, Noralane M. Lindor, Loïc Le Marchand, Steven
+Gallinger, Robert W. Haile, John D. Potter, John L. Hop-
+per, and Jeremy R. Jass. Pathology features in Bethesda
+guidelines predict colorectal cancer microsatellite instability:
+A population-based study. Gastroenterology, 133(1):48–56,
+2007. 1, 4
+[20] Saarthak Kapse, Pushpak Pati, Srijan Das, Jingwei Zhang,
+Chao Chen, Maria Vakalopoulou, Joel Saltz, Dimitris
+Samaras, Rajarsi R. Gupta, and Prateek Prasanna. SI-MIL:
+Taming deep MIL for self-interpretability in gigapixel his-
+topathology. In Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition, pages 11226–
+11237, 2024. 18
+[21] Jakob Nikolas Kather, Niels Halama, and Alexander Marx.
+100,000 histological images of human colorectal cancer and
+healthy tissue. Zenodo, 2018. 14
+[22] Jakob Nikolas Kather, Johannes Krisam, Pornpimol Char-
+oentong, Tom Luedde, Esther Herpel, Cleo-Aron Weis, Timo
+Gaiser, Alexander Marx, Nektarios A Valous, Dyke Ferber,
+et al. Predicting survival from colorectal cancer histology
+slides using deep learning: A retrospective multicenter study.
+PLoS medicine, 16(1):e1002730, 2019. 3, 14
+[23] Jakob Nikolas Kather, Alexander T. Pearson, Niels Halama,
+Dirk Jäger, Jeremias Krause, Sven H. Loosen, Alexander
+Marx, Peter Boor, Frank Tacke, Ulf Peter Neumann, Heike I.
+Grabsch, Takaki Yoshikawa, Hermann Brenner, Jenny Chang-
+Claude, Michael Hoffmeister, Christian Trautwein, and Tom
+Luedde. Deep learning can predict microsatellite instability
+directly from histology in gastrointestinal cancer. Nature
+Medicine, 25(7):1054–1056, 2019. 1, 2
+[24] Jiawen Li, Yuxuan Chen, Hongbo Chu, Qiehe Sun, Tian Guan,
+Anjia Han, and Yonghong He. Dynamic graph representation
+with knowledge-aware attention for histopathology whole
+slide image analysis. In Proceedings of the IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition (CVPR),
+pages 11323–11332, 2024. WiKG. 1, 2, 5, 6, 15
+[25] Junhao Liang, Xiaofeng Jiang, Nic Gabriel Reitsam, Tim
+Lenz, Li Zhang, Marco Gustav, Zunamys Itzell Carrero, Han-
+nah Sophie Muti, Peter Neidlinger, Jan Clusmann, Laura
+Žigutyt˙e, Vidhya Sainath, Fabian Wolf, Lisa A. Boardman,
+Amy J. French, Ellen L. Goode, Andrea Gsur, Stefanie
+Brezina, Marc J. Gunter, Robert Steinfelder, Tabitha Har-
+rison, Ulrike Peters, Amanda I. Phipps, Philip Quirke,
+Nicholas P. West, Michael Hoffmeister, Hermann Bren-
+ner, Durgesh Wankhede, Jitendra Jonnagaddala, Nicholas
+Hawkins, Robyn L. Ward, Elena Fountzilas, Kyriaki Papado-
+poulou, George Fountzilas, Thierry André, Julien Taieb,
+Jean-François Emile, Magali Svrcek, Lingjie Kong, and
+Jakob Nikolas Kather. Spatial biomarker discovery via inter-
+pretable semantic learning in histopathology. Cancer Cell, 44
+(8):1605–1622.e7, 2026. PathPrism. 1, 2
+[26] Ming Y. Lu, Drew F. K. Williamson, Tiffany Y. Chen,
+Richard J. Chen, Matteo Barbieri, and Faisal Mahmood. Data-
+efficient and weakly supervised computational pathology on
+whole-slide images. Nature Biomedical Engineering, 5(6):
+555–570, 2021. CLAM. 1, 2
+[27] Ming Y. Lu, Bowen Chen, Drew F. K. Williamson, Richard J.
+Chen, Ivy Liang, Tong Ding, Guillaume Jaume, Igor Odintsov,
+Long Phi Le, Georg Gerber, Anil V. Parwani, Andrew Zhang,
+and Faisal Mahmood. A visual-language foundation model
+for computational pathology. Nature Medicine, 30(3):863–
+874, 2024. CONCH. 1, 2, 5, 6, 15
+[28] Mahmood Lab. UNI2-h model card. Hugging Face model
+release, 2025. 3, 5, 6, 14, 15
+[29] Matthias Meyer-Bender,
+Harald Voehringer,
+Christina
+Schniederjohann, Sarah Koziel, Erin Chung, Ekaterina Pop-
+ova, Alexander Brobeil, Nicklas Griese, Nora Kolks, Lisa-
+Maria Held, et al. Spatialproteomics: an interoperable tool-
+box for analyzing highly multiplexed fluorescence image data.
+Nature Methods, pages 1–10, 2026. 3
+[30] Craig Myles, In Hwa Um, Craig Marshall, David Harris-
+Birtill, and David J Harrison. Surgen: 1020 h&e-stained
+whole-slide images with survival and genetic markers. GigaS-
+cience, 14:giaf086, 2025. 4, 5, 12
+[31] Pushpak Pati, Guillaume Jaume, Antonio Foncubierta-
+Rodríguez, Florinda Feroce, Anna Maria Anniciello, Giosue
+Scognamiglio, Nadia Brancati, Maryse Fiche, Estelle Dubruc,
+Daniel Riccio, Maurizio Di Bonito, Giuseppe De Pietro, Ger-
+ardo Botti, Jean-Philippe Thiran, Maria Frucci, Orcun Goksel,
+and Maria Gabrani. Hierarchical graph representations in di-
+gital pathology. Medical Image Analysis, 75:102264, 2022.
+HACT-Net. 1, 2
+[32] Christian M. Schürch, Salil S. Bhate, Graham L. Barlow,
+Darci J. Phillips, Luca Noti, Inti Zlobec, Pauline Chu,
+Sarah Black, Janos Demeter, David R. McIlwain, Shigemi
+Kinoshita, Nikolay Samusik, Yury Goltsev, and Garry P. No-
+lan. Coordinated cellular neighborhoods orchestrate anti-
+tumoral immunity at the colorectal cancer invasive front. Cell,
+182(5):1341–1359.e19, 2020. 19
+[33] Zhuchen Shao, Hao Bian, Yang Chen, Yifeng Wang, Jian
+Zhang, Xiangyang Ji, and Yongbing Zhang. TransMIL: Trans-
+former based correlated multiple instance learning for whole
+slide image classification. In Advances in Neural Information
+Processing Systems 34 (NeurIPS 2021), pages 2136–2147,
+2021. 1, 2
+[34] Yiqing Shen, Bingxin Zhou, Xinye Xiong, Ruitian Gao, and
+Yu Guang Wang. How graph neural networks enhance con-
+volutional neural networks towards mining the topological
+structures from histology. In ICML Workshop on Computa-
+tional Biology, 2022. 2, 5, 6, 15
+[35] Andrew Su, HoJoon Lee, Minh Tran, Richard C dela Cruz,
+Anuja Sathe, Xiangqi Bai, Ignacio Wichmann, Lance Pflieger,
+Bryce Moulton, Tyler Barker, et al. The single-cell spatial
+landscape of stage iii colorectal cancers. NPJ Precision On-
+cology, 9(1):101, 2025. 4, 19
+[36] Asad Umar, C. Richard Boland, Jonathan P. Terdiman, Sapna
+Syngal, Albert de la Chapelle, Josef Rüschoff, Richard Fishel,
+10
+
+
+Noralane M. Lindor, Lawrence J. Burgart, Richard Hamelin,
+Stanley R. Hamilton, Robert A. Hiatt, Jeremy Jass, Annika
+Lindblom, Henry T. Lynch, Päivi Peltomäki, Scott D. Ram-
+sey, Miguel A. Rodriguez-Bigas, Hans F. A. Vasen, Ernest T.
+Hawk, J. Carl Barrett, Andrew N. Freedman, and Sudhir
+Srivastava. Revised Bethesda guidelines for hereditary non-
+polyposis colorectal cancer (Lynch syndrome) and microsatel-
+lite instability. Journal of the National Cancer Institute, 96
+(4):261–268, 2004. 1
+[37] Sophia J. Wagner, Daniel Reisenbüchler, Nicholas P.
+West, Jan Moritz Niehues, Jiefu Zhu, Sebastian Foersch,
+Gregory Patrick Veldhuizen, Philip Quirke, Heike I. Grabsch,
+Piet A. van den Brandt, Gordon G. A. Hutchins, Susan D.
+Richman, Tanwei Yuan, Rupert Langer, Josien C. A. Jen-
+niskens, Kelly Offermans, Wolfram Mueller, Richard Gray,
+Stephen B. Gruber, Joel K. Greenson, Gad Rennert, Joseph D.
+Bonner, Daniel Schmolze, Jitendra Jonnagaddala, Nicholas J.
+Hawkins, Robyn L. Ward, Dion Morton, Matthew Seymour,
+Laura Magill, Marta Nowak, Jennifer Hay, Viktor H. Koelzer,
+David N. Church, Christian Matek, Carol Geppert, Chaolong
+Peng, Cheng Zhi, Xiaoming Ouyang, Jacqueline A. James,
+Maurice B. Loughrey, Manuel Salto-Tellez, Hermann Bren-
+ner, Michael Hoffmeister, Daniel Truhn, Julia A. Schnabel,
+Melanie Boxberg, Tingying Peng, and Jakob Nikolas Kather.
+Transformer-based biomarker prediction from colorectal can-
+cer histology: A large-scale multicentric study. Cancer Cell,
+41(9):1650–1661.e4, 2023. 1, 2, 5, 6, 15
+[38] Alexander Weers, Alexander H. Berger, Laurin Lux, Peter
+Schüffler, Daniel Rueckert, and Johannes C. Paetzold. From
+pixels to histopathology: A graph-based framework for inter-
+pretable whole slide image analysis. In Proceedings of the
+9th International Conference on Medical Imaging with Deep
+Learning (MIDL), pages 1153–1177. PMLR, 2026. Preprint:
+arXiv:2503.11846, 2025. 2
+[39] Keyulu Xu, Chengtao Li, Yonglong Tian, Tomohiro Sonobe,
+Ken-ichi Kawarabayashi, and Stefanie Jegelka. Representa-
+tion learning on graphs with jumping knowledge networks. In
+Proceedings of the 35th International Conference on Machine
+Learning (ICML), pages 5453–5462. PMLR, 2018. 4
+[40] Neda Zamanitajeddin, Mostafa Jahanifar, Mohsin Bilal, Mark
+Eastwood, and Nasir Rajpoot. Social network analysis of cell
+networks improves deep learning for prediction of molecular
+pathways and key mutations in colorectal cancer. Medical
+Image Analysis, 93:103071, 2024. 1, 2, 5, 6, 15
+[41] Hang Zhang, Xueru Xu, Guoyou Wang, and Yiqing Shen.
+Tpc-gnn: A three-level hierarchical graph neural network
+for microsatellite instability prediction from histopathology
+whole slide images. In 2024 IEEE International Confer-
+ence on Bioinformatics and Biomedicine (BIBM), pages 2880–
+2887, 2024. 1, 2, 5, 6, 15
+[42] Yanning Zhou, Simon Graham, Navid Alemi Koohbanani,
+Muhammad Shaban, Pheng-Ann Heng, and Nasir Rajpoot.
+CGC-Net: Cell graph convolutional network for grading of
+colorectal cancer histology images. In Proceedings of the
+IEEE/CVF International Conference on Computer Vision
+Workshops (ICCVW), pages 388–398, 2019. 1, 2
+[43] Eric Zimmermann, Eugene Vorontsov, Julian Viret, Adam
+Casson, Michal Zelechowski, George Shaikovski, Neil Ten-
+enholtz, James Hall, David Klimstra, Razik Yousfi, Thomas
+Fuchs, Nicolo Fusi, Siqi Liu, and Kristen Severson. Virchow2:
+Scaling self-supervised mixed magnification models in patho-
+logy, 2024. 1, 2, 5, 6, 15
+11
+
+
+ExCellRep: Explicit Cellular Representations for Biologically Grounded
+Molecular Prediction from Histology
+Supplementary Material
+This supplementary material accompanies the main paper.
+Section, table and figure numbers prefixed with “S” refer to
+this document; unprefixed numbers refer to the main paper.
+• Sec. S1: cohorts, label definitions and patient-level splits.
+• Sec. S2: MSI evaluation with inner-validation checkpoint
+selection.
+• Sec. S3: upstream nuclear and tissue measurements, edge
+encoding and auxiliary phenotype definitions.
+• Sec. S4:
+baseline implementations, adaptations, and
+explicit-feature and non-graph controls.
+• Sec. S5: graph-construction rationale and sensitivity to the
+neighbour cap and distance threshold.
+• Sec. S6: cross-model analysis of predictive regions.
+• Sec. S7: effect of auxiliary supervision on spatial re-
+sponses.
+• Sec. S8: software, optimisation and hardware.
+S1. Cohorts, Slide Inventory, and Data Splits
+S1.1. Data Sources and Molecular Label Definitions
+TCGA-COAD serves as the development cohort. CPTAC-
+COAD and SurGen are used for external evaluation of the
+corresponding TCGA-trained predictors, without refitting on
+either external cohort. TCGA diagnostic H&E whole-slide
+images (WSIs) were obtained from the Genomic Data Com-
+mons (GDC; https://portal.gdc.cancer.gov/).
+MSI annotations were obtained from the TCGA PanCancer
+Atlas study in cBioPortal (https://www.cbioportal.
+org/study/summary?id=coadread_tcga_pan_
+can_atlas_2018), restricting the analysis to COAD
+cases. Mutation annotations were derived from the TCGA
+MC3 calls (https://gdc.cancer.gov/about-
+data/publications/pancanatlas). CPTAC im-
+ages were obtained through the Imaging Data Com-
+mons (https://portal.imaging.datacommons.
+cancer.gov/). Molecular annotations were obtained
+from the cBioPortal coad_cptac_2019 study (https:
+//www.cbioportal.org/study/summary?id=
+coad_cptac_2019), with additional GDC mutation re-
+cords used to construct the KRAS union labels. SurGen
+images and molecular annotations were obtained from the re-
+leased dataset [30], available through the BioImage Archive
+under accession S-BIAD1285 (https://doi.org/
+10.6019/S-BIAD1285). The task-specific label defini-
+tions are summarised in Table S1.
+Missing or ambiguous labels are excluded from the corres-
+ponding task rather than converted to negative labels. Eligib-
+ility for one biomarker does not imply eligibility for another.
+In particular, the external BRAF endpoint distinguishes
+V600E from non-V600E, whereas the TCGA negative set
+is BRAF wild type. Similarly, the SurGen KRAS-negative
+definition reflects the reported assay coverage. These distinc-
+tions specify the targets used in the analyses and the scope
+of cross-cohort comparisons.
+S1.2. Inclusion Criteria, Quality Control, and
+Patient-Level Splits
+Slide eligibility and quality control.
+Predictive analyses
+require an available task-specific molecular label, valid
+microns-per-pixel (MPP) metadata, usable nuclear contours,
+and sufficient local graphs. Slides with missing or invalid
+MPP metadata are excluded; physical scale is not imputed.
+No stain normalisation is applied to the study slides. Slide
+eligibility requires at least 20 tumour-labelled tissue tiles,
+160 eligible nuclei, and four usable window graphs.
+Task-specific inventories.
+Table S2 summarises the pa-
+tients and slides included in each predictive task. Molecular-
+label availability is assessed separately for each task using
+the definitions in Table S1.
+Patient-level fold construction.
+Internal evaluation uses
+five fixed, patient-disjoint TCGA folds. All slides and de-
+rived graphs from a patient are assigned to the same fold,
+and locally trained comparators use the same task-specific
+fold assignments. Each retained TCGA patient contributes
+one slide to each task for which they are included. Table S3
+reports the fold inventories. For each evaluation split, im-
+putation, input standardisation, and concept-target standard-
+isation are fitted on the corresponding training partition and
+applied unchanged to its evaluation partition.
+S2. MSI Evaluation with Inner-Validation
+Checkpoint Selection
+We re-evaluated MSI prediction using the same five outer
+TCGA folds and external cohorts as in the main analysis.
+Neural checkpoints were selected by AUROC on an inner
+validation subset held out from parameter fitting within each
+outer training fold. The selected checkpoints were evalu-
+ated on the corresponding outer test folds and transferred
+to CPTAC and SurGen without further fitting. MSI-H was
+treated as the positive class throughout. Results are reported
+as mean ± standard deviation across five outer test folds
+12
+
+
+Table S1. Operational definitions of the three prediction targets. Label availability is assessed separately for each task. In SurGen, the
+endpoint reported under MSI is predominantly mismatch-repair deficiency (dMMR), with assay information retained rather than assumed to
+be identical to a sequencing-derived MSI label.
+Cohort
+MSI / MMR endpoint
+BRAF V600E endpoint
+KRAS endpoint
+TCGA-
+COAD
+Positive if the cBioPortal PanCancer
+Atlas MSIsensor score is ≥10. If
+MSIsensor is unavailable, MANTIS
+≥0.4 is used (eight annotation records).
+Values below the applicable threshold
+are negative.
+Positive for a BRAF p.V600E mutation
+recorded in cBioPortal. Negative cases
+require a sequenced sample with no
+recorded BRAF mutation. Samples
+without sequencing data or carrying
+only non-V600E BRAF mutations are
+excluded.
+Positive for any recorded
+nonsynonymous KRAS mutation,
+including seven non-hotspot mutations
+in the annotation records. Negative
+cases require a sequenced sample and
+no recorded KRAS mutation.
+CPTAC-
+COAD
+MSI-H is positive according to the MSI
+status in coad_cptac_2019; an
+explicitly non-MSI-H status is negative.
+V600E is positive. The three
+documented non-V600E variants
+N581S, G466V and R178* are assigned
+to the V600E-negative class.
+A union label is used: a mutation
+recorded in either cBioPortal or GDC is
+sufficient for a positive label. Missing
+records alone do not establish a negative
+result.
+SurGen
+SR386: dMMR is defined from
+MLH1/PMS2 immunohistochemical
+loss. SR1482: positivity follows the
+reported four-protein MMR assessment
+or PCR-based MSI-H result.
+Reported V600E, including low-level
+V600E, is positive; low-level calls retain
+a separate flag. Non-V600E calls are
+V600E-negative.
+Any reported KRAS mutation is
+positive. Explicit wild-type results for
+both exon 2 and exon 3 define the
+negative class.
+Table S2. Task-specific inventories for predictive evaluation. Patient counts are unique within each cohort and task. Pos. and Neg. denote
+positive and negative slide counts according to Table S1. Prevalence is the percentage of positive slides.
+Use
+Cohort
+Task
+Patients
+Slides
+Pos.
+Neg.
+Prev. (%)
+Train
+TCGA-COAD
+MSI
+409
+409
+66
+343
+16.1
+BRAF V600E
+356
+356
+43
+313
+12.1
+KRAS
+365
+365
+159
+206
+43.6
+OOD
+CPTAC-COAD
+MSI
+48
+72
+19
+53
+26.4
+BRAF V600E
+62
+110
+13
+97
+11.8
+KRAS
+62
+110
+44
+66
+40.0
+OOD
+SurGen
+MSI
+416
+513
+82
+431
+16.0
+BRAF V600E
+393
+475
+95
+380
+20.0
+KRAS
+418
+517
+208
+309
+40.2
+for TCGA and across five transferred models evaluated on
+each fixed external cohort. All performance metrics are cal-
+culated at the slide level, without aggregating predictions
+across slides from the same patient.
+Results for SNA+GBM, MSAI-Path-style and Two-
+phenotype LR are unchanged, as these methods do
+not select models on the outer test folds.
+As shown
+in Table S4, ExCellRep remains competitive with the
+foundation-model baselines under inner-validation check-
+point selection, achieving the highest observed mean
+AUROC on CPTAC among locally fitted methods.
+S3. Explicit Representation and Model Imple-
+mentation
+S3.1. Upstream Nuclear and Tissue Measurements
+Nuclear instances.
+We use HoVer-NeXt-Large [3] with
+the released lizard_convnextv2_large weights,
+trained on Lizard-Mitosis. The weight archive is available at
+https://doi.org/10.5281/zenodo.10635618.
+The model provides nuclear contours, centroids and seven
+predicted categories, ordered as neutrophil, epithelial, lymph-
+ocyte, plasma cell, eosinophil, connective tissue cell and mi-
+totic nucleus. The pretrained nuclear model is used as a fixed
+measurement stage. Its outputs describe segmented nuclei,
+rather than complete cell membranes or immunophenotypic-
+13
+
+
+Table S3. Patient-disjoint TCGA fold inventories. Fold identifiers
+are zero-based, and slide and patient counts coincide. BRAF de-
+notes BRAF V600E. Prevalence is the percentage of positive slides.
+Task
+Fold
+Slides
+Patients
+Pos.
+Prev. (%)
+MSI
+0
+83
+83
+14
+16.9
+1
+81
+81
+13
+16.0
+2
+82
+82
+13
+15.9
+3
+82
+82
+13
+15.9
+4
+81
+81
+13
+16.0
+All
+409
+409
+66
+16.1
+BRAF
+0
+72
+72
+9
+12.5
+1
+72
+72
+9
+12.5
+2
+72
+72
+9
+12.5
+3
+70
+70
+8
+11.4
+4
+70
+70
+8
+11.4
+All
+356
+356
+43
+12.1
+KRAS
+0
+73
+73
+32
+43.8
+1
+73
+73
+32
+43.8
+2
+73
+73
+32
+43.8
+3
+73
+73
+32
+43.8
+4
+73
+73
+31
+42.5
+All
+365
+365
+159
+43.6
+ally validated cell subtypes.
+Tissue compartments.
+Following foreground masking
+with Otsu’s method, each WSI is tiled into non-overlapping
+112×112 µm2 regions using its physical resolution; tiles are
+resized to 224×224 pixels. A frozen UNI2-h encoder [7, 28]
+produces tile features, which are L2-normalised before a
+logistic-regression tissue probe. The probe is trained on
+NCT-CRC-HE-100K-NONORM [21, 22], and fixed before
+application to the study cohorts. Molecular labels from the
+study cohorts are not used to fit the probe.
+The nine tissue labels are adipose (ADI), background
+(BACK), debris (DEB), lymphocyte-rich tissue (LYM), mu-
+cinous tissue (MUC), smooth muscle (MUS), normal mucosa
+(NORM), stroma (STR) and tumour epithelium (TUM), in
+that order. Each nucleus receives the label of the tile contain-
+ing its centroid. Coordinates from both measurement stages
+are registered to the WSI and converted to micrometres us-
+ing slide-specific metadata. Only the resulting categorical
+and geometric measurements enter the molecular predictor;
+the UNI2-h embeddings are not propagated into its node
+features.
+Independent tissue-probe evaluation.
+On the 7,180 CRC-
+VAL-HE-7K tiles from patients independent of the probe’s
+training set [21], accuracy is 0.9726 and balanced accuracy
+is 0.9601 (Fig. S1). TUM recall is 0.9959 (1,228/1,233),
+and NORM recall is 1.0000 (741/741), with no NORM-to-
+TUM errors. The largest reported confusion is MUS-to-STR,
+affecting approximately 23% of MUS tiles. This evaluation
+measures tissue classification on the reference benchmark; it
+does not constitute independent validation of nuclear labels
+in the study cohorts.
+Consistency and qualitative inspection.
+An aggregate
+comparison of tissue and nuclear predictions across approx-
+imately 3.04×108 nuclei provides a complementary consist-
+ency check. Epithelial nuclei account for 72.4% of nuclei in
+TUM and 42.3% in NORM; lymphocytes account for 77.5%
+in LYM; connective tissue nuclei account for 57.1% in STR
+and 74.2% in MUS. Figure S2 illustrates high-confidence
+and ambiguous tissue assignments; some BACK-labelled
+regions contain detectable nuclei. Additional regions for
+visual inspection of the registered measurements are shown
+in Fig. S3.
+S3.2. Edge Encoding
+Each directed edge i →j is encoded as
+aij =
+
+ρ(dij), dij/40,
+1[ti̸ = tj], E7ci+cj
+
+∈R26,
+(S1)
+where dij is the minimum distance between sampled nuclear
+contours. The eight fixed Gaussian responses are
+ρk(d) = exp
+
+−(d −µk)2
+2σ2
+
+,
+σ = 4,
+(µ1, . . . , µ8) = (0, 3, 6, 10, 15, 22, 30, 40).
+(S2)
+Distances, centres, and σ are expressed in micrometres. The
+cross-compartment indicator equals one whenever the two
+tissue classes differ.
+For nuclear classes ci, cj ∈{0, . . . , 6}, the index 7ci +cj
+identifies one of 49 ordered source–target class pairs. A train-
+able table E ∈R49×16 maps each pair to a 16-dimensional
+embedding. The resulting edge vector combines ten determ-
+inistic channels with 16 learned relation channels and is
+constructed during the predictor’s forward pass.
+Individual embedding coordinates have no prescribed
+physical meaning. Spatial proximity in a two-dimensional
+section does not, by itself, establish membrane contact or
+molecular communication.
+S3.3. Auxiliary Phenotype Definitions
+For MSI only, two slide-level auxiliary targets are computed
+from measured nuclear and tissue outputs, independently
+of graph-window sampling. Their selection is motivated
+by the established associations of MSI-H colorectal can-
+cer with intraepithelial lymphocytic infiltration and mucin-
+ous differentiation [1, 15]. We quantify related cellular and
+14
+
+
+Table S4. MSI AUROC under inner-validation checkpoint selection. Results are mean ± standard deviation. Bold indicates the highest
+mean among locally fitted methods.
+Method
+TCGA-COAD
+CPTAC-COAD
+SurGen
+UNI2-h + ABMIL [17, 28]
+0.8764 ± 0.0335
+0.8054 ± 0.0860
+0.8451 ± 0.0252
+ExCellRep (ours)
+0.8708 ± 0.0712
+0.8078 ± 0.0525
+0.8305 ± 0.0165
+CONCH v1 + ABMIL [17, 27]
+0.8620 ± 0.0479
+0.7188 ± 0.0668
+0.8028 ± 0.0370
+WiKG [24]
+0.8609 ± 0.0314
+0.7677 ± 0.0582
+0.8232 ± 0.0174
+SlideGraph∞[9]
+0.8581 ± 0.0524
+0.6231 ± 0.0774
+0.7866 ± 0.0378
+Virchow2 + ABMIL [17, 43]
+0.8569 ± 0.0307
+0.7993 ± 0.0922
+0.8279 ± 0.0131
+Wagner Transformer [37]
+0.8476 ± 0.0380
+0.7375 ± 0.0642
+0.8151 ± 0.0196
+Two-phenotype LR
+0.8297 ± 0.0353
+0.6685 ± 0.0022
+0.7405 ± 0.0029
+SNA + GBM [40]
+0.7743 ± 0.0493
+0.6035 ± 0.0228
+0.7042 ± 0.0248
+MSAI-Path-style [4]
+0.7634 ± 0.0754
+0.6594 ± 0.0104
+0.7295 ± 0.0151
+Shen GCN2 [34]
+0.7471 ± 0.0247
+0.6536 ± 0.0865
+0.7961 ± 0.0175
+TPC-GNN [41]
+0.5977 ± 0.1004
+0.5553 ± 0.0653
+0.5898 ± 0.0876
+Ding SPGNN [10]
+0.4942 ± 0.0955
+0.5251 ± 0.0559
+0.5514 ± 0.0645
+Figure S1. Independent tissue-probe evaluation on CRC-VAL-HE-7K. Rows denote reference classes and columns predicted classes.
+Fractions are row-normalised; class sample counts are shown beside the row labels.
+15
+
+
+Figure S2. Qualitative inspection of tissue predictions in a TCGA slide. Each row represents one predicted tissue class and contains five
+high-confidence patches (green) and five patches near the decision boundary (orange). Scores and class-wise tile counts are displayed.
+Mixed tissue and ambiguous patches illustrate uncertainty when the probe is applied to study slides.
+tissue characteristics through lymphocyte–epithelial prox-
+imity and a nucleus-weighted mucinous-compartment frac-
+tion. The use of these targets for auxiliary supervision is
+further motivated by prior evidence that regression of tumour-
+microenvironment signatures can improve histology-based
+MSI prediction [13].
+Lymphocyte–epithelial proximity.
+Let LT and ET de-
+note lymphocyte and epithelial nuclei assigned to the original
+TUM compartment. We define
+CLE =
+1
+|ET |
+X
+i∈LT
+X
+j∈ET
+1[0 ≤dij < 5 µm],
+(S3)
+where dij is the nuclear-boundary distance. This measures
+the number of qualifying lymphocyte–epithelial pairs per epi-
+16
+
+
+Figure S3. Qualitative examples of upstream tissue-compartment predictions. Each example pairs an H&E image (left) with spatially
+registered, tile-level tissue predictions (right). Each tile covers 112 × 112 µm2 (447 × 447 pixels at the native slide resolution). Colours
+indicate the predicted tissue classes: adipose tissue (ADI), background (BACK), debris (DEB), lymphocytes (LYM), mucus (MUC), smooth
+muscle (MUS), normal mucosa (NORM), stroma (STR), and tumour epithelium (TUM). Dark tiles denote BACK; regions without a coloured
+overlay or tile outline were not tiled.
+thelial nucleus. Individual nuclei may contribute to multiple
+pairs, so CLE can exceed one.
+Mucinous-compartment fraction.
+Let N t
+nuclei denote the
+number of nuclei assigned to tissue class t. We define
+CMUC =
+N MUC
+nuclei
+P
+t∈T N t
+nuclei
+,
+(S4)
+where T contains all nine tissue classes, including BACK.
+This is a nucleus-weighted compartment fraction, not an
+estimate of extracellular mucin area.
+S4. Baseline Implementations and Comparison
+Settings
+S4.1. Implementation Sources and Adaptations
+This section documents the adapted and explicit-feature
+baselines whose implementation choices are important for
+interpreting the comparisons. Locally trained methods use
+the corresponding task-specific TCGA partitions, and fitted
+17
+
+
+models are transferred to the external cohorts without refit-
+ting. MSAI-Path-style and SNA + GBM are adaptations of
+published feature-based approaches; their results should be
+interpreted for the implementations described here.
+MSAI-Path-style.
+The published MSAI-Path model com-
+bines six image-derived variables with three clinical covari-
+ates (age, sex and tumour location) in a logistic regression [4].
+Our reported comparator uses only the six image-derived
+variables:
+muc_tum_ratio, grade_pred, n_tls,
+iel_ratio, neu_full_r20 and fil_full_r20.
+The image_only configuration supplies the reported res-
+ults; the clinical_only and full outputs are not sub-
+stituted for this comparator.
+The implementation replaces the upstream measurements
+with our HoVer-NeXt nuclear outputs and UNI2-h tissue
+maps.
+It uses a 5-µm lymphocyte–epithelial proximity
+threshold for the IEL-related proxy; a TLS-like connected
+cluster requires at least 50 nuclei with 15-µm connectivity.
+Graphs used for Katz centrality are capped at 4,000 nodes.
+Because tumour-grade labels are unavailable, the original
+Gaussian-naive-Bayes grade classifier is replaced by the nor-
+malised ndeg_25_weight descriptor. This substituted
+feature is a network-derived proxy and should not be inter-
+preted as an independently validated tumour grade. These
+changes motivate the designation MSAI-Path-style.
+The six measurements are already slide-level variables.
+The feature pipeline applies the log transformations and 5th–
+95th percentile normalisation used in the implementation,
+followed by median imputation, standardisation and logistic
+regression with C = 1, class_weight=balanced, and
+a maximum of 2,000 iterations. No hyperparameter sweep
+is performed; the deterministic configuration is fitted once
+for each fold.
+SNA+GBM.
+Social-network descriptors are adapted
+from the public SI-MIL implementation [20], specific-
+ally extract_sna_features.py.
+We use these
+descriptors alone as input to a gradient-boosting classifier.
+Nuclear coordinates are converted to micrometres and par-
+titioned into 400-µm windows, with 40–1,200 nuclei per
+window and at most 400 windows per slide. Within each
+window, a k = 6 nearest-neighbour graph is constructed and
+the configured 5% outlier removal is applied.
+The sna feature setting describes four node statistics:
+degree, clustering coefficient, closeness centrality and de-
+gree centrality. For each statistic, the maximum, minimum,
+mean, standard deviation, skewness and kurtosis are com-
+puted, giving 24 window-level features. An alternative full
+setting adds cell-type-dependent features. Slide features
+are the component-wise mean of the window descriptors,
+ignoring undefined values (nanmean). The classifier is
+HistGradientBoostingClassifier with at most
+400 boosting iterations, learning rate 0.05, maximum depth
+3, at most 15 leaf nodes, balanced class weights, and random
+state equal to the experiment seed plus the fold identifier.
+Early stopping uses an internal subset of the training fold
+and AUROC, with patience 30. Missing values are handled
+natively by the classifier.
+S4.2. Explicit-Feature and Non-Graph Controls
+The controls below distinguish a small set of measured slide
+phenotypes from aggregation of the full explicit nuclear
+representation. Both retain image-derived measurements but
+omit learned message passing over the cell graph.
+Two-phenotype
+logistic
+regression.
+This
+con-
+trol
+uses
+exactly
+two
+whole-slide
+measurements:
+le_per_epi_0_5um_TU
+and
+frac_MUC,
+corres-
+ponding to Eqs. (S3) and (S4). They are computed directly
+from the upstream measurements and do not pass through
+graph windows. A StandardScaler is fitted on the
+training fold, followed by logistic regression with a
+maximum of 2,000 iterations and no class weighting. The
+fitted scaler and classifier are reused for the evaluation
+cohort. Unlike the MSI auxiliary head, this baseline receives
+the measured phenotype values as its actual predictor inputs.
+Cellular features with logistic regression or gradient
+boosting.
+These controls read the raw n × 26 node-feature
+matrices already stored in the graph caches and aggregate
+them into a slide-level vector, without constructing a new
+graph or performing learned message passing. Features are
+averaged within each window and then across windows, so
+each window contributes equally.
+The logistic-regression pipeline uses median imputa-
+tion,
+standardisation and an L2-regularised classifier
+with up to 20,000 iterations.
+The inverse regular-
+isation strength C is selected from nine values span-
+ning
+10−3
+to
+10.
+The
+gradient-boosting
+control
+uses HistGradientBoostingClassifier with 300
+boosting iterations, L2 regularisation 1.0, no early stop-
+ping and random state 0. Its search space is learning rate
+{0.03, 0.1} crossed with maximum depth {2, 3}; missing
+values are handled natively. Models are fitted on three train-
+ing folds and selected by AUROC on a separate inner fold,
+then evaluated on the outer test fold and external cohorts
+without refitting.
+S5. Graph Construction: Rationale and Sensit-
+ivity
+S5.1. Rationale for Local Cellular Neighbourhoods
+Local cellular neighbourhoods represent cell composition
+and spatial proximity. Intraepithelial lymphocytic infiltration
+is an established histological correlate of MSI in colorectal
+18
+
+
+Figure S4. Candidate-edge distance distribution before distance
+filtering across 409 slides. Points indicate the proportions of can-
+didate edges whose minimum nuclear boundary distance is within
+each threshold; connecting lines serve as visual guides. The default
+40 µm cutoff retains 99.6% of candidate edges.
+cancer, providing a biological motivation for representing
+local epithelial–lymphocyte relationships [14]. Related CRC
+spatial analyses have described cellular neighbourhoods us-
+ing ten-cell windows, including the central cell [32], or ten
+nearest neighbours restricted to a 40 µm radius [35]. These
+studies provide precedents for small local neighbourhoods
+and distance-based restrictions.
+For each nucleus, we identify up to k = 12 candidate
+neighbours by centroid proximity and retain candidate edges
+whose minimum distance between segmented nuclear bound-
+aries does not exceed τ = 40 µm. The neighbour cap con-
+trols graph size, while the distance threshold excludes phys-
+ically distant candidates in sparse regions. The 40 µm radius
+in Su et al. [35] was defined using centre-to-centre distances,
+whereas our threshold applies to nuclear boundary distances;
+the two distance measures are therefore not directly equival-
+ent.
+Across 409 slides, we examined approximately 1.31 bil-
+lion candidate edges before distance filtering. As shown in
+Fig. S4, 23.0%, 49.0%, and 90.6% of candidate edges have
+nuclear boundary distances of at most 5, 10, and 20 µm,
+respectively. The default 40 µm threshold retains 99.6% of
+candidates, excluding only approximately 0.4%. Thus, most
+candidate edges already connect nuclei at short distances,
+while the default threshold removes a small proportion of
+more distant candidate pairs.
+S5.2. Sensitivity to Neighbour Cap and Distance
+Threshold
+We assessed whether MSI prediction depends on the precise
+choice of graph connectivity parameters by retraining models
+with reduced neighbour caps and distance thresholds. With
+τ = 40 µm fixed, we reduced k from 12 to 8 and 4. With
+Table S5. Sensitivity to graph connectivity parameters. ∆AUROC
+denotes the mean paired difference from the default configuration
+(k = 12, τ = 40 µm), calculated using matched seeds and folds
+and averaged over three seeds and five folds. Negative values
+indicate lower AUROC than the matched default. The default
+configuration is shaded.
+k
+τ (µm)
+Edges/node
+∆AUROC
+12
+40
+11.95
+0.0000
+8
+40
+7.99
+−0.0011
+4
+40
+4.00
+−0.0002
+12
+20
+10.87
+−0.0006
+12
+10
+5.88
++0.0003
+k = 12 fixed, we reduced τ from 40 µm to 20 and 10 µm.
+All configurations used the same three random seeds and
+five-fold partitions, with node features and other training
+settings unchanged. Checkpoint selection followed the same
+best-epoch protocol as the main analysis. An unmodified
+control run reproduced the reference AUROCs exactly for
+the same seeds and folds.
+Table S5 reports mean paired AUROC differences from
+the default configuration.
+These changes substantially
+reduced graph connectivity while producing only small
+changes in predictive performance. Reducing k to 4 de-
+creased the number of edges per node from 11.95 to 4.00,
+while reducing τ to 10 µm decreased it to 5.88. The max-
+imum absolute mean change in AUROC was 0.0011. These
+results indicate limited sensitivity of MSI predictive perform-
+ance to the tested reductions in neighbour cap and distance
+threshold.
+S6. Cross-Model Analysis of Predictive Regions
+We examined whether UNI2-h+ABMIL and ExCellRep pri-
+oritise the same spatial regions and depend on those regions
+in similar ways. The analysis included 409 slides, with both
+models evaluated over a common patch grid within the ana-
+lysed windows. Patches were ranked using attention weights
+for UNI2-h+ABMIL and patch-level scores derived from
+nuclear attributions for ExCellRep. We quantified agreement
+using Dice overlap between the two models’ top-ranked
+patch sets and the within-slide Spearman correlation between
+their complete patch rankings. The top-10% and top-20%
+sets had Dice overlaps of approximately 0.14 and 0.26, re-
+spectively, compared with random-selection expectations of
+0.10 and 0.20 (Fig. S5a). Although the overlap exceeded
+random expectation, most selected patches differed between
+models. Agreement across the complete rankings was also
+weak, with a median Spearman correlation of approximately
++0.10 and both positive and negative correlations across
+slides (Fig. S5b).
+To test the predictive relevance of these rankings, we per-
+19
+
+
+formed reciprocal patch-removal and patch-retention experi-
+ments over selection budgets ranging from 1% to 50%. For
+each ranking source, we either removed the top-k% patches
+or retained only those patches, and evaluated the resulting
+predictions of both models. Each operation was compared
+with random selection of the same number of patches. The
+plotted excess evidence loss is the prediction-evidence loss
+under ranked selection minus that under the matched random
+control, measured in logit units. Positive values therefore
+indicate greater loss than the random control, whereas negat-
+ive values indicate better preservation of evidence. Colours
+identify the model used to rank patches; panel titles identify
+the model whose predictions are evaluated.
+The removal experiments revealed strong dependence on
+each model’s own prioritised regions (Fig. S5c,d). For UNI2-
+h+ABMIL, removing its own top-10% patches produced
+an excess evidence loss of approximately 1.26, compared
+with 0.014 when removing patches selected by ExCellRep.
+Conversely, removing ExCellRep’s own top-10% patches
+produced an excess loss of 0.334 in ExCellRep, whereas
+removing FM-selected patches produced little additional loss
+beyond random removal. This separation persisted across
+the evaluated budgets. At 50% removal, the excess losses
+under each model’s own ranking reached approximately 2.93
+for UNI2-h+ABMIL and 0.70 for ExCellRep. Thus, within
+each evaluated model, its own ranking identified regions
+with substantially greater predictive influence than the other
+model’s ranking.
+The retention experiments provided complementary evid-
+ence (Fig. S5e,f).
+At the 10% retention budget, UNI2-
+h+ABMIL showed an excess evidence loss of approximately
+−0.65 when retaining its own selected patches, compared
+with −0.21 when retaining ExCellRep-selected patches.
+Both selections preserved more FM evidence than random
+retention, but the advantage was larger for the FM’s own
+ranking. For ExCellRep, retaining its own top-10% patches
+yielded an excess loss of approximately −0.35, whereas re-
+taining FM-selected patches offered little advantage over
+random retention. These comparisons indicate limited and
+asymmetric transfer of regional importance between the mod-
+els; they measure preservation relative to random selection
+rather than recovery of the complete unmodified prediction.
+Together, the spatial-agreement and perturbation analyses
+support partially shared but distinct regional dependencies.
+Each model’s prioritised regions exert greater influence on its
+own predictions, and the differences in attention and attribu-
+tion maps are accompanied by corresponding differences in
+predictive response. These findings motivate the subsequent
+cell-type and spatial interventions, which examine the cellu-
+lar signals and arrangements contributing to these regional
+effects.
+S7. Effect of Auxiliary Supervision on Spatial
+Responses
+To assess the contribution of auxiliary supervision to spatial
+sensitivity, we compared the full model with a variant trained
+using the MSI classification loss alone. Results are reported
+for all 409 slides and separately for the MSI-H subset (n =
+66). For each slide and model, the relative intervention effect,
+denoted by δ, is the MSI-H logit change under the targeted
+intervention minus the change under matched random swaps.
+A negative value therefore indicates a lower MSI-H logit than
+the random-swap control, whereas a positive value indicates
+a higher logit.
+Table S6 reports the cohort-level relative effects for both
+models. Across all slides, the full model exhibits a stronger
+negative Exclude response (−0.085 versus −0.078) and a
+stronger positive Infiltrate response (+0.132 versus +0.122).
+We quantify the relative difference in response magnitude
+using the model without auxiliary loss as the reference:
+Ag,t =
+|Efull,g,t|
+|Ecls,g,t| −1
+
+× 100%,
+(S5)
+where Em,g,t denotes the cohort-level summary of δ for
+model m, slide group g, and intervention t, and cls denotes
+the model trained with classification loss alone. The full
+model’s response magnitudes are approximately 9% and 8%
+larger for Exclude and Infiltrate across all slides, respect-
+ively. In the MSI-H subset, the corresponding differences
+are approximately 44% and 8%.
+These results are consistent with an amplifying role for
+the auxiliary loss within ExCellRep. Across all slides, the
+model trained without auxiliary supervision retains approx-
+imately 92% of the full model’s response magnitude under
+both interventions. Negative Exclude and positive Infilt-
+rate effects also remain evident in the MSI-H subset. Thus,
+auxiliary supervision may reinforce the magnitude of spa-
+tial responses, while substantial spatial sensitivity remains
+present under MSI classification supervision alone. The ob-
+served responses are therefore not solely imposed by the
+auxiliary objective.
+S8. Software, Optimisation and Hardware
+The pipeline was implemented in Python 3.10.20 using Py-
+Torch 2.10.0 and PyTorch Geometric 2.7.0.
+Additional
+dependencies included NumPy 2.2.6, pandas 2.2.3, SciPy
+1.15.3, scikit-learn 1.7.2, scikit-image 0.25.2 and OpenSlide-
+Python 1.4.3. Training and GPU-based processing were
+performed on an NVIDIA GeForce RTX 4070 Ti SUPER
+GPU with 16 GB of GPU memory.
+The default training configuration uses the AdamW op-
+timiser with an initial learning rate of 3 × 10−4 and weight
+decay of 10−2. The learning rate follows a cosine annealing
+schedule over 30 epochs. The batch size is four slides, the
+20
+
+
+Figure S5. Cross-model agreement and regional predictive dependence across 409 slides. (a) Dice overlap between the two models’ top-10%
+and top-20% patch sets (filled points) versus the overlap expected for random sets of the same size (open points); p values are from paired
+Wilcoxon signed-rank tests across slides. (b) Within-slide Spearman correlations between the two models’ patch rankings; the solid line
+marks the median. (c,d) Removal and (e,f) retention of the top-k% patches. Red and blue denote rankings from UNI2-h+ABMIL and
+ExCellRep, respectively; panel titles identify the evaluated model. Evidence loss is the decrease in logit margin toward the evaluated model’s
+original prediction. In (c–f), it is reported relative to matched random selection of the same number of patches: positive values indicate
+greater loss, and negative values indicate better preservation than random. Horizontal dashed lines mark the random reference; vertical
+dotted lines mark k = 10%. Horizontal axes use a logarithmic scale to distinguish small selection budgets, with ticks showing actual patch
+percentages. Points in (a) show the average Dice overlap across slides, with error bars indicating the interquartile range. Lines in (c–f) show
+slide medians, with shaded bands indicating the 95% bootstrap confidence interval of the median.
+Table S6. Spatial responses with and without auxiliary supervision,
+reported for all slides and the MSI-H subset. Values are cohort-level
+relative effects in ∆logit, measured against matched random swaps.
+Magnitude increases compare the absolute effect of the full model
+with that of the model without auxiliary loss, using the latter as the
+reference.
+Intervention
+Full
+model
+Without
+auxiliary loss
+Magnitude increase
+vs. no aux.
+All slides (n = 409)
+Exclude
+−0.085
+−0.078
+≈9%
+Infiltrate
++0.132
++0.122
+≈8%
+MSI-H slides (n = 66)
+Exclude
+−0.279
+−0.194
+≈44%
+Infiltrate
++0.272
++0.251
+≈8%
+dropout rate is 0.2, and gradient norm clipping is applied
+with a maximum norm of 1.0.
+21

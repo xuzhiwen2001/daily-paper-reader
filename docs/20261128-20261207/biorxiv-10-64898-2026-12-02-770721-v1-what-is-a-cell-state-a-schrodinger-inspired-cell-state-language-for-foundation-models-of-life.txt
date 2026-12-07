@@ -1,0 +1,1587 @@
+Title: What is a cell state? A Schrödinger-inspired cell state language for foundation models of life
+
+URL Source: https://www.biorxiv.org/content/10.64898/2026.12.02.770721v1.full.pdf
+
+Number of Pages: 18
+
+Markdown Content:
+Liu et al. | A cell state language 
+
+> 1
+
+# What is a cell state? A Schrödinger-inspired cell state 
+
+# language for foundation models of life 
+
+Regulatory programs as tokens, probability functions as states, and actions as verbs 
+
+Liang  Liu  1,2* , Jie  Yan  1* 
+
+1 DeepVita  AI,  Boston,  MA,  USA 
+
+2 Longevity  Virtual  Cell  R&D  Center  of  the  Shenzhen  Tsinghua  University  Research  Institute,  Shenzhen,  China 
+
+*Correspondence:  frankliu@deepvita.ai,  yanjie@deepvita.ai 
+
+# Summary 
+
+Large language models work because text has a natural unit, the token, that is discrete, composable, 
+
+predictable from context and meaningful. Foundation models of the cell have no agreed equivalent: they 
+
+tokenize nucleotides, genes, expression bins or whole cells, and recent benchmarks show that many still 
+
+fail to beat linear baselines on perturbation prediction. We argue that Erwin Schrödinger's  What Is Life? 
+
+already contains the physical constraints that a cellular token must satisfy. His √n argument fixes the 
+
+minimum size of a reliable biological word; his aperiodic crystal implies a finite lexicon used in non-
+
+repeating combinations; his "order from order" and negentropy make a cell state a maintained probability 
+
+distribution rather than a point; and his 1931 bridge problem prescribes how to infer dynamics from 
+
+destructive snapshots. From these principles we propose a  cell state language (CSL)  in which co-
+
+regulated, cross-modal regulatory programs are the words, cells are sparse sentences, tissues are discourse 
+
+and perturbations are verbs, and we state eight falsifiable predictions that distinguish CSL from gene-level 
+
+tokenization. We tested three in public Perturb-seq data: two are supported and one is partly supported. In 
+
+unperturbed K562 cells a single gene is a nearly unreadable unit (median reliability 0.07), while readouts 
+
+of 64–128 program genes reach 0.77–0.87, and their noise falls with gene number at the √n rate but only 
+
+weakly with sequencing depth. Across 674 essential-gene knockouts, one program explains a median 57% 
+
+of a held-out knockout's transcriptional effect, against 30% for the best principal component learned from 
+
+the same data and about 180 single genes for half of the effect, and subunits of the same complex 
+
+consistently select the same program. Combined perturbations are more nearly additive in program space 
+
+than with random gene sets, though not significantly more than with single genes. 
+
+Keywords:  virtual cell; foundation model; tokenization; gene regulatory program; cell state; Schrödinger bridge; 
+
+Waddington landscape; negentropy; perturbation prediction 
+
+# Introduction: asking Schrödinger's question again 
+
+In 1943, lecturing in Dublin, Schrödinger asked how "the events in space and time which take place within 
+
+the spatial boundary of a living organism" could be accounted for by physics and chemistry 1. His answer, 
+
+a hereditary "code-script" carried by an "aperiodic crystal", anticipated the molecular biology of the 
+
+following decade and remains one of the most productive conjectures in the history of science 2. Eighty 
+
+years later, biology is attempting a second synthesis of the same kind. The ambition of an AI virtual cell is 
+
+to learn, from millions of measured cells, a model that can represent any cell state, predict its response to 
+
+any perturbation, and plan interventions that move it toward a desired state 3,4 .
+
+> .CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint Liu et al. | A cell state language
+> 2
+
+The first generation of single-cell foundation models borrowed the architecture of large language models 
+
+and, with it, an implicit answer to a question biology has not asked explicitly: what is the basic unit of 
+
+description? Geneformer orders genes by rank 5; scGPT and scFoundation pair gene identities with binned 
+
+or continuous values 6,7 ; AIDO.Cell and Lingshu-Cell model the full transcriptome as dense or discrete 
+
+tokens 8,9 ; Cell2Sentence and C2S-Scale write cells as sentences of gene names for an off-the-shelf language 
+
+model 10 ; universal and joint-embedding models compress the whole cell into a vector 11,12 . Sequence models 
+
+such as Evo 2 and ESM3 tokenize nucleotides and residues 13,14 , and perturbation-centred models tokenize 
+
+experiments as perturbation–readout–context triples 15 .
+
+The results are instructive. When evaluated without fine-tuning, several transcriptomic foundation models 
+
+do not outperform highly variable gene selection or simple integration baselines 16 . For predicting the 
+
+transcriptional effect of unseen genetic perturbations, deep models did not yet beat deliberately simple 
+
+linear baselines 17 ; the first Virtual Cell Challenge found that hybrid models combining learned and classical 
+
+statistical features outperformed purely neural ones, and that almost all submissions were worse than the 
+
+baseline on mean absolute error 18 . Part of this gap is metric miscalibration 19 , and part is representation: 
+
+embeddings from several foundation models decode perturbation identity less well than principal 
+
+components of raw expression, apparently because perturbation-invariant background programs dominate 
+
+expression and suppress sparse perturbation signals 20 . Bin-based tokens lose relative information and 
+
+degrade sharply under noise 21 . When foundation models are opened with sparse autoencoders, many 
+
+internal features turn out to be co-regulated gene modules tied to the cell cycle, defence response or 
+
+apoptosis, although others track technical properties such as gene length 22 .
+
+We read this evidence as a sign that the basic unit deserves as much attention as the architecture. Gene-
+
+level models already recover co-regulated modules internally, imperfectly and after the fact. Population-
+
+scale multiomic atlases point the same way: the Chinese Immune Multi-Omics Atlas organizes 84,625 
+
+regulatory regions and 13,645 target genes into 404 enhancer-driven eRegulons across 73 immune cell 
+
+types 23 . Here we propose to make this unit explicit, so that it can be measured, named, shared across 
+
+modalities and tested directly, as a complement to existing architectures rather than a replacement. We first 
+
+show that four ideas from Schrödinger, read with modern statistics, specify what a cellular token must be. 
+
+We then define a cell state language (CSL) built on regulatory programs, give it a probabilistic semantics 
+
+and an action-conditioned dynamics, and list predictions that would falsify it. 
+
+# What makes a token work 
+
+A useful token has four properties. It is  discrete , drawn from a finite vocabulary that can be counted and 
+
+sampled. It is  composable : a small vocabulary generates an unbounded set of sentences. It is  predictable :
+
+context constrains the next token. And it is  meaningful : each token maps to a concept a reader can inspect. 
+
+Table 1 evaluates current biological tokenizations against these criteria. Sequence tokens are discrete and 
+
+data-rich but far from cell state. Gene-level tokens sit at the wrong scale: about 20,000 units, each 
+
+individually noisy and only weakly meaningful, so that the semantics of a cell emerge only from large 
+
+interacting sets. Whole-cell embeddings sit at the opposite extreme: informative but not composable, so a 
+
+model cannot express that two states share a component. Boolean and attractor network models are 
+
+interpretable and dynamic 24,25  but have not scaled beyond small circuits. What is missing is an intermediate 
+
+unit. 
+
+> .CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint
+
+Liu et al. | A cell state language 
+
+3
+
+Table 1. Nine current "languages" for describing cells, scored against the four properties of a useful token. 
+
+Approach  Representative  Basic unit  Strength  Limitation as a token of 
+
+cell state 
+
+Sequence 
+
+tokens 
+
+Evo 2, ESM3 13,14  Nucleotide, residue  Discrete; vast data  Distant from cell state; no 
+
+context 
+
+Rank-ordered 
+
+genes 
+
+Geneformer 5 Gene ordered by 
+
+expression 
+
+Robust to batch  Discards magnitude; 2×10 4
+
+weak units 
+
+Gene + value 
+
+bin 
+
+scGPT, 
+
+scFoundation 6,7 
+
+Gene with binned 
+
+value 
+
+Keeps intensity  Sparse, noisy; fragile to 
+
+noise 21 
+
+Whole 
+
+transcriptome 
+
+AIDO.Cell, 
+
+Lingshu-Cell 8,9 
+
+All genes, discretized  Complete  Unit is still a single gene 
+
+Cell as text  Cell2Sentence / 
+
+C2S-Scale 10 
+
+Gene-name sentence  Reuses LLMs  Semantic loss; order is 
+
+artificial 
+
+Sequence + 
+
+expression 
+
+CIMA-CLM 23  DNA sequence, 
+
+conditioned on cell 
+
+expression 
+
+Predicts variant effects on 
+
+chromatin 
+
+A language of sequence, 
+
+not of cell states 
+
+Spatial + image  Nicheformer, 
+
+Noetik OCTO 26,27 
+
+Spatial expression, 
+
+H&E tiles 
+
+Tissue context  No regulatory layer 
+
+Perturbation 
+
+triple 
+
+LPM, State 15,28  Perturbation / 
+
+readout / context 
+
+Supports intervention  Weak zero-shot to new 
+
+actions 
+
+State machine  Boolean and 
+
+attractor 
+
+networks 24,25 
+
+Fate and transition 
+
+rules 
+
+Dynamic, interpretable  Does not scale 
+
+# Four lessons from Schrödinger 
+
+Figure 1. From Schrödinger's questions to a cell state language.  Left, four ideas from Schrödinger's 1931 work on the most 
+
+probable evolution of a diffusing population 29,30  and from  What Is Life? 1. Right, the design constraint each imposes on a basic unit 
+
+of cellular description. 
+
+Lesson 1. Order from disorder: the √n law sets the size of a biological word 
+
+Schrödinger began not with genes but with a question: why are atoms so small compared with us? His 
+
+answer was statistical. Physical laws that look exact, such as diffusion or paramagnetism, are averages over 
+
+enormous numbers of particles, and their relative error scales as 1/√n 1. An organism built from a few 
+
+.CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint Liu et al. | A cell state language 
+
+> 4
+
+molecules could not obey precise laws. He then noticed the paradox that heredity is precise although the 
+
+hereditary substance is small, and resolved it by proposing that genes are not statistical but structural, 
+
+"order from order". 
+
+The single-cell measurement of expression lives squarely in Schrödinger's statistical regime. Most genes 
+
+are present in a cell at a handful of mRNA copies, transcribed in bursts 31 , and captured with low efficiency, 
+
+so that a typical gene contributes a fraction of a unique molecular identifier (UMI) per cell. For a gene with 
+
+mean count  m and burst size  b, the negative binomial (telegraph-limit) variance is  m(1+ b). If a readout 
+
+aggregates  k genes driven by a common regulator, the intrinsic, gene-specific fluctuations add 
+
+independently while the shared component is the signal. The relative error of the readout is then 
+
+CV 2(k) ≈ (1 + b) / (k ·  m̄  ) (1) 
+
+This is Schrödinger's √n law restated for a transcriptional unit, and it follows directly from the intrinsic– 
+
+extrinsic decomposition of gene-expression noise 32 : the program is precisely the shared, extrinsic 
+
+component, and the gene-specific remainder is noise to be averaged out. Equation 1 gives a minimum word 
+
+size. Demanding a coefficient of variation ε gives  kmin  ≥ (1+ b)/( m·ε²). With burst size 4 and ε = 0.3, a 
+
+reliable readout requires roughly 11 genes at 5 UMI per gene, 56 genes at 1 UMI and about 280 genes at 
+
+0.2 UMI. A simulation confirms the scaling and shows that the zero-inflation usually called "dropout" 
+
+disappears at the program level (Figure 2). Equation 1 is an approximation with two conditions: the genes 
+
+of a program must report a shared underlying quantity, and their gene-specific noise must be well behaved. 
+
+Both have to be checked program by program, and the gain depends strongly on the noise of each gene.    
+
+> Figure 2. The √n law sets the minimum size of a cellular word. (a) Coefficient of variation of a readout that sums kco-regulated
+> genes with bursty negative-binomial counts (burst size 4). Points, simulation with 4,000 cells; dashed lines, Equation 1. (b) Fraction
+> of cells with zero signal. Single genes at realistic depth (0.2–1 UMI per cell) are mostly zeros; programs of tens to hundreds of
+> genes are not. Simulation code is available on request.
+
+Two consequences follow. First, the single gene is below the scale at which cellular regularities can be 
+
+stated reliably from one cell, so a model that uses genes as tokens must spend capacity rediscovering 
+
+aggregates. Second, the empirical size of recurrent programs matches the prediction. The 41 consensus 
+
+tumour meta-programs identified across 1,163 tumours by Gavish and colleagues are each defined by 50 
+
+genes 33 , and consensus NMF programs typically comprise tens to hundreds of high-loading genes 34 .
+
+Biology appears to have arrived at the word size that Equation 1 demands. We test this scaling directly in 
+
+Perturb-seq data below (Figure 5a,b). 
+
+> .CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint Liu et al. | A cell state language
+> 5
+
+Lesson 2. The aperiodic crystal: a finite lexicon in non-repeating combinations 
+
+Schrödinger contrasted the periodic crystal, a wallpaper that repeats one motif, with the aperiodic crystal, 
+
+a tapestry in which a small number of elements are arranged without repetition. A code with few symbols, 
+
+he noted, can still specify an enormous number of messages, as Morse code does with two 1. Information 
+
+theory later made the point precise 35 . Applied to cell states, it suggests the right lexicon is  finite and 
+
+combinatorial : a vocabulary of K programs, of which any cell uses a sparse, ordered subset. 
+
+The numbers support this. If K ≈ 2,000 programs are available, a cell activates about 30 at any time and 
+
+each is read at four activity levels, the number of distinguishable sentences exceeds 10 84 . A gene-level 
+
+vocabulary is far larger in principle, but most of its combinations are physically unreachable because genes 
+
+are not independently controlled. A program lexicon removes that redundancy while keeping more than 
+
+enough capacity. Programs also behave like words linguistically: they are reused across contexts 
+
+(proliferation, interferon response, hypoxia and epithelial–mesenchymal transition recur in many cell types 
+
+and tumours 33 ), and meaning arises from combination. "Proliferation + EGFR signalling + hypoxia" and 
+
+"proliferation + mesenchymal + immune evasion" share a word but describe different tumour states. 
+
+Methods for discovering programs are mature: matrix factorization 34 , supervised and knowledge-guided 
+
+factor models 36,37 , transcription-factor regulons 38  and enhancer-driven multiomic regulons 39 . Population-
+
+scale atlases now apply them across hundreds of individuals: in CIMA, 95% of target genes are regulated 
+
+by 1 to 20 transcription factors and 97% are linked to 1 to 15 enhancers, a lexicon of a few hundred robust 
+
+eRegulons for the circulating immune system 23 . What these methods lack is the role of a token. They 
+
+describe data after the fact; they are not the vocabulary in which a generative model reads, writes and 
+
+predicts. 
+
+Lesson 3. Order from order and negentropy: the cell state is a probability function 
+
+Schrödinger's second famous claim was that an organism avoids decay into equilibrium by "feeding on 
+
+negative entropy", continuously importing order from its environment 1. A cell type is therefore not a static 
+
+configuration but a far-from-equilibrium steady state maintained by dissipation 2,40 . Waddington's landscape 
+
+gave this a picture 41 ; attractor theory gave it mathematics, with cell types as stable attractors of regulatory 
+
+networks 24,25,42,43 ; and Wang and colleagues showed that the landscape can be quantified as a quasi-potential 
+
+U = −ln P derived from the steady-state probability, with a curl flux that captures the non-equilibrium part 
+
+of the dynamics 44 .
+
+We take this as the semantics of CSL. A cell state is not a vector but a  state function : a probability density 
+
+over program activities  a ∈ ℝ K , conditional on context ₊ c (organ, niche, genotype, age) 
+
+Ψc(a) = p(a | c) = Z c−1  · exp[−U c(a)] (2) 
+
+with quasi-potential Uc and normalizer Zc. Each measured cell is a single draw from Ψc, read through a 
+
+noisy, modality-specific observation model 
+
+xg(m)  ∼ NB(ℓ · so ftpp lus(Σ k Wgk (m)  ak), θ g) (3) 
+
+where W (m)  are cross-modal program loadings for modality  m (RNA, chromatin accessibility, protein, 
+
+image features), ℓ is library size and θg a dispersion. Equation 3 is where the √n law operates: the loadings 
+
+spread each program over many molecules, so that inference of  a from  x is well-conditioned even when 
+
+each xg is mostly zero. The probabilistic framing also gives order a number. The entropy of Ψc in program 
+
+> .CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint Liu et al. | A cell state language
+> 6
+
+space, Hc = −∫Ψc ln Ψc d a, and its deficit relative to a maximum-entropy reference 45  measure how tightly 
+
+a state is held. Stem and progenitor states have broader distributions 46–48 , and transcriptional noise rises 
+
+with age in human tissue 49 . CSL predicts that these trends are cleaner in program space than in gene space, 
+
+because gene-level entropy confounds regulated variability with sampling noise. 
+
+Lesson 4. Schrödinger's bridge: dynamics from destructive snapshots 
+
+Less known than  What Is Life?  is a problem Schrödinger posed in 1931 29,30 . Suppose a cloud of diffusing 
+
+particles is observed at one time with distribution μ₀ and later with a distribution μ₁ that is unlikely under 
+
+the known diffusion. What is the most probable path the cloud took? The answer, now called the 
+
+Schrödinger bridge, is the path measure closest in relative entropy to the reference process while matching 
+
+both marginals; it is the entropic form of optimal transport 50 .
+
+This is exactly the position of single-cell biology. Sequencing destroys the cell, so we observe population 
+
+snapshots, never individual trajectories, and dynamics inferred from snapshots alone are fundamentally 
+
+underdetermined 51 . Lineage barcodes 52 , RNA velocity 53 , fate mapping 54  and optimal transport 55  each add 
+
+constraints, and neural Schrödinger bridge solvers now scale the computation to single-cell data 56,57 . CSL 
+
+adopts the bridge as its law of motion, with two changes: the bridge is computed in program space, where 
+
+the reference dynamics are low-dimensional and interpretable, and the reference process is  conditioned 
+
+on an action .
+
+Two problems must be kept apart here. Aggregating co-regulated genes improves how well each cell's state 
+
+is measured. It does not, by itself, address the non-identifiability of dynamics from snapshots: even 
+
+perfectly measured cells, in unlimited numbers, are compatible with many dynamics 51 . What adds the 
+
+missing information is lineage, from genuine barcoding or clonal tracing rather than relationships inferred 
+
+from expression, together with time courses and perturbations. CSL's claim here is narrower: once such 
+
+information is available, a program-level representation may use it more efficiently. We state this as a 
+
+testable prediction (H8). 
+
+# The cell state language  
+
+> Figure 3. The cell state language. Four descriptive levels, characters (molecular units), words (regulatory programs), sentences
+> (cell states) and discourse (tissue organization), plus an open vocabulary of verbs (actions). The regulatory program is the basic
+> .CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint Liu et al. | A cell state language
+> 7
+> unit, playing the role of the token in a language model. The grammar has three moods: declarative (what is this cell?), imperative
+> (what happens if I act?) and interrogative (which actions reach a target?).
+
+CSL has four descriptive levels and one class of operators (Figure 3; Box 1). 
+
+• Characters: molecular units.  Genes, chromatin peaks, proteins and image features with their 
+
+measured values. Characters are modality-specific and noisy, and are never modelled one at a time. 
+
+• Words: regulatory programs (the token).  A program πk is a set of co-regulated molecular units 
+
+with cross-modal loadings wk: a transcription-factor-driven gene module together with the 
+
+enhancers that control it and, where measured, the proteins and morphological features that report 
+
+it. We expect K ≈ 1,000–4,000 programs to cover human tissues, of which a few hundred are 
+
+tissue- or disease-specific. 
+
+• Sentences: cell states.  A cell is a sparse set of active programs with quantized activity, s = {(πk, 
+
+qk)}, with ‖ a‖₀ K. Sentences are ordered by activity, giving a canonical serialization for sequence ≪
+
+models, and can be clustered into tens of thousands of recurrent "typical states". 
+
+• Discourse: tissue organization.  Cells in a section form a spatial graph, and tissue is modelled as a 
+
+Markov random field over sentences, p({si}) Πi ψ(si) Π(ij) φ(si, sj), capturing niches and cell– ∝
+
+cell communication. 
+
+• Verbs: actions.  Gene knockouts and overexpression, drugs at dose and time, somatic mutations, 
+
+cytokines, time steps and organ context. The verb vocabulary is open: a new drug is a new verb 
+
+described by its target and chemical features. 
+
+Grammar: three moods of one conditional distribution 
+
+Everything the language can express reduces to one object, the action-conditioned transition kernel P(s′ | 
+
+s, u, c, niche). Its three uses mirror the three moods of natural language.  Declarative  sentences infer a state 
+
+from measurements, p(s |  x): this is cell annotation.  Imperative  sentences predict the consequence of an 
+
+action: given a lung adenocarcinoma cell reading [proliferation 0.8, EGFR signalling 0.9, hypoxia 0.3], 
+
+what follows osimertinib for 14 days? An illustrative answer, [proliferation 0.2, EGFR signalling 0.1, 
+
+mesenchymal 0.6], would flag a drug-tolerant persister state.  Interrogative  sentences ask for a plan: which 
+
+minimal set of actions moves state A to state B? This is target and combination discovery, written as 
+
+u* = arg m̄  in u KL(P T(· | s 0, u) ‖ Ψ target ) + λ ‖u‖ 1 (4) 
+
+Dynamics: an action-conditioned landscape 
+
+For the reference process we use Langevin dynamics on the program landscape, 
+
+da = [−D∇U c(a) + f c(a) + B·u] dt + √(2D) dW (5) 
+
+where −D Uc is the gradient of the quasi-potential, fc is the divergence-free curl flux that keeps the system ∇
+
+out of equilibrium 44 , and B·u is the push of action u. The central structural assumption is the  sparse action 
+
+hypothesis : each column of B has few non-zero entries, ‖Bu‖₀ ≤ s with s K, because most perturbations ≪
+
+act through a small number of regulatory programs even when they change thousands of genes. Under this 
+
+assumption an action tilts the landscape along a few program axes and may destroy an attractor or open a 
+
+saddle (Figure 4a,b). At the population level, the observed marginals before and after an action are 
+
+connected by the Schrödinger bridge whose reference measure is the path law of Equation 5 (Figure 4c): 
+
+> .CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint Liu et al. | A cell state language
+> 8
+
+P* = arg m̄  in P : P₀ = μ₀, P₁ = μ₁  KL(P ‖ R u) (6) 
+
+Figure 4. Probabilistic dynamics in program space.  Langevin simulations (Equation 5) in a two-program space. (a) Without 
+
+action, a cell fluctuates within attractor A. (b) An action that loads on one program tilts the landscape and drives transition to 
+
+attractor B. (c) In practice only destructive snapshots of the population are observed (red, before; blue, after); the Schrödinger 
+
+bridge recovers the most probable paths (orange) consistent with both marginals and the reference dynamics. 
+
+Sparse actions are what make CSL useful for discovery. If actions are sparse in program space, combination 
+
+therapy is the composition of a few program-level verbs; additivity should hold better in program space 
+
+than in gene space; and the planning problem of Equation 4 becomes a sparse search over a lexicon of K 
+
+words rather than a dense search over 20,000 genes. 
+
+Learning the lexicon 
+
+We propose learning the lexicon in five steps, each with an explicit quality criterion: (1)  candidate 
+
+discovery  by sparse dictionary learning on paired RNA and chromatin data, using transcription-factor 
+
+motifs and pathway databases as soft priors 36,39 ; (2)  discretization  of program activities by vector 
+
+quantization 58 , monitoring codebook usage and entropy; (3)  cross-modal binding , requiring that the same 
+
+cell or section maps to the same programs from each modality; (4)  stability selection , admitting a program 
+
+to the lexicon only if it recurs across batches, centres and donors; and (5)  action alignment , preferring 
+
+dictionaries under which held-out perturbations are sparse. The model is trained jointly on masked-program 
+
+modelling, action-conditioned next-state prediction, cross-modal translation and spatial context prediction: 
+
+=ℒ ℒrecon (x | a) + β‖a‖ 1 + γ ℒmask  + δ ℒbridge (u) + η ℒniche  (7) 
+
+Box 1. Minimal CSL specification (v0.1) 
+
+Lexicon entry.  id (e.g. CSL:P0412); human-readable name (e.g. "EGFR–MAPK signalling"); driver transcription 
+
+factors; loadings on genes, peaks and proteins; provenance (datasets, recurrence score); tissue scope (pan-tissue, 
+
+organ-specific, disease-specific). 
+
+Cell sentence.  Context header organ | compartment | niche | donor-age followed by active programs in descending ⟨ ⟩
+
+activity, each with a quantized level: e.g. lung | epithelial-tumour | hypoxic-core P0412:3 P0007:3 P1120:2 ⟨ ⟩
+
+P0301:1. 
+
+Action.  Verb with arguments: KO(gene), OE(gene), DRUG(name, dose, time), MUT(gene, variant), CYTO(name, 
+
+conc.), TIME(Δt). 
+
+Transition record.  sentence → action → sentence′, with probability or bridge weight; the unit of training data for 
+
+imperative and interrogative tasks. 
+
+Governance.  Open specification and pan-tissue lexicon; versioned releases; disease-specific programs may be 
+
+private but must map to the open schema. 
+
+> .CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint
+
+Liu et al. | A cell state language 
+
+9
+
+# Eight falsifiable predictions 
+
+A framework is useful only if it can be wrong. Table 2 lists predictions that follow from CSL, the 
+
+observations that would refute each, and the current state of evidence. The comparison throughout is a 
+
+controlled ablation: the same architecture, training data and compute, with only the basic unit changed 
+
+from genes to programs. 
+
+Table 2. Predictions of the cell state language and how each could be falsified. 
+
+Prediction  Test  Falsified if 
+
+H1  √n law. Program readouts reach 
+
+cross-batch reproducibility at the 
+
+sizes given by Eq. 1.  Current 
+
+evidence: supported (Fig. 5a,b). 
+
+Reproducibility of program activity vs 
+
+k· m# across sequencing depths and 
+
+centres. 
+
+Reproducibility does not scale with 
+
+k· m#, or gene-level tokens are equally 
+
+reproducible. 
+
+H2  Sparse actions. Most perturbations 
+
+change few programs.  Current 
+
+evidence: supported for genetic 
+
+perturbations, including against a 
+
+dimension-matched linear baseline 
+
+(Fig. 5c–f, Fig. 6a); chemical 
+
+perturbations pending. 
+
+Genome-scale Perturb-seq and drug 
+
+atlases 59,60 : programs needed to explain 
+
+most of each effect, compared with 
+
+principal components of the same data. 
+
+Natural genetic variation: whether eQTL 
+
+effects concentrate on few eRegulons per 
+
+cell type 23 .
+
+Effects are as dense in program space 
+
+as in gene space, or no sparser than in 
+
+a matched linear basis. 
+
+H3  Compositionality. Combined 
+
+perturbations are closer to additive in 
+
+program log-activity.  Current 
+
+evidence: partly supported (Fig. 6b). 
+
+Combinatorial Perturb-seq 61 : residual of 
+
+additive model, program vs gene space. 
+
+Residuals are no smaller in program 
+
+space. 
+
+H4  Cross-modal invariance. Programs 
+
+learned from RNA + ATAC predict 
+
+protein and histology. 
+
+Held-out modality prediction, including 
+
+H&E → program activity. 
+
+Gene-level models of equal capacity 
+
+translate as well. 
+
+H5  Negentropy. Program-space entropy 
+
+rises with ageing and 
+
+dedifferentiation and falls with 
+
+effective therapy. 
+
+Ageing and tumour atlases, including 428 
+
+adults aged 20–77 in CIMA 23 ; pre/post-
+
+treatment samples; compare with gene-
+
+level entropy 46,47 .
+
+Program entropy is uncorrelated with 
+
+these axes or no better than gene 
+
+entropy. 
+
+H6  Transfer. A lexicon learned in one 
+
+organ or population transfers to 
+
+another mainly by recombination. 
+
+Lung → colorectal; European-ancestry 
+
+atlases → the Chinese CIMA cohort 23 :
+
+new programs needed and held-out error. 
+
+Most programs must be relearned. 
+
+H7  Linguistic statistics. Program usage 
+
+follows Zipf-like frequency; lexicon 
+
+growth follows Heaps' law and 
+
+saturates. 
+
+Rank–frequency of programs; new 
+
+programs vs cells and organs sampled 62–64 .
+
+Lexicon grows linearly without 
+
+saturation. 
+
+H8  Lineage. With the same model and 
+
+the same experimentally barcoded 
+
+lineage data, program tokens predict 
+
+clonal fate better than gene tokens. 
+
+Lineage-barcoded differentiation data 52 ;
+
+genes vs programs as tokens in one 
+
+architecture. 
+
+The advantage disappears, or appears 
+
+only when lineage is inferred from 
+
+expression. 
+
+Success on H1–H4 would show that programs are better tokens; success on H5 would show that the 
+
+probabilistic semantics carries biological meaning; H6–H7 would show that the lexicon is finite, the 
+
+condition under which a language can be shared; and H8 would show that programs make better use of the 
+
+lineage information that snapshots lack. We propose that a program-level model should be adopted as the 
+
+default only if it outperforms gene-level tokens on at least four of the benchmark tasks in Table 3 and 
+
+consistently exceeds a linear baseline on held-out perturbations 17,19 .
+
+.CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint Liu et al. | A cell state language 
+
+10 
+
+Table 3. Benchmark suite: same backbone, only the basic unit changed. 
+
+Task  Metric  Expected advantage of CSL 
+
+Perturbation response (held-out 
+
+perturbations) 
+
+Gain over linear and matched-PCA 
+
+baselines on calibrated metrics 19 
+
+Perturbations change few programs 
+
+Foundation-model ablation  Geneformer V2 (316M) 65 , all 
+
+downstream tasks; in silico 
+
+perturbations scored against size-
+
+matched random perturbations, with 
+
+experimental validation of selected 
+
+predictions 
+
+Program edits move cell states more specifically 
+
+than single-gene edits 
+
+Cross-organ transfer (lung → 
+
+colorectal) 
+
+Error on held-out organ  Programs shared; organ changes the combination 
+
+Cross-modal translation (H&E → 
+
+expression) 
+
+Gene- and program-level correlation  Programs are easier to infer from morphology 
+
+Batch robustness  Cross-centre state consistency  Module averaging suppresses noise 
+
+Interpretability  Correspondence to known pathways; 
+
+expert review 
+
+Every program has a name and mechanism 
+
+Target hit rate  Organoid validation rate of top-
+
+ranked actions 
+
+Sparse combinatorial search is more efficient 
+
+# First tests in public Perturb-seq data 
+
+Three of the predictions can be tested now with public data (Figures 5 and 6). We used harmonized 
+
+versions 66  of a combinatorial CRISPR-activation screen in K562 cells 61  and the essential-gene Perturb-seq 
+
+screen in the same cell line 59 ; all analyses use held-out cells or held-out perturbations, and every 
+
+comparison includes a null that destroys co-regulation while keeping expression levels (see Methods). 
+
+Figure 5. First tests of the √n law (H1) and the sparse action hypothesis (H2).  (a) Split-half reliability of readouts averaging k 
+
+genes drawn from NMF programs learned on half of 11,855 unperturbed K562 cells 61  and evaluated on the other half (teal), 
+
+compared with expression-matched random genes (grey) and single genes measured by count splitting (red dashed line). Lines, 
+
+medians over 20 programs; bands, interquartile range. (b) Noise-to-signal ratio, centred per program, against k at four sequencing 
+
+.CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint Liu et al. | A cell state language  
+
+> 11
+> depths obtained by binomial thinning. Noise falls with gene number close to the √n rate but only weakly with depth; a fit of (1/R
+> − 1) = (a/ mJ+ c)/k attributes a median 8% of gene-specific noise to sampling. (c) Variance of held-out knockout effects (337 of
+> 674 essential-gene knockouts with clear transcriptional phenotypes 59 ) explained by s units chosen by orthogonal matching pursuit:
+> programs learned from the other 337 knockouts (teal), PCA axes and NMF programs of unperturbed cells, the same programs with
+> gene labels shuffled, and single genes. (d) As in (c) after projecting out the shared growth/translation axis and relearning the
+> programs. (e) Units needed to explain half of each held-out knockout's effect. (f) Fraction of subunit knockouts of each complex
+> that select the same first program, against random expectation (grey points); all complexes except eIF3 exceed chance (permutation
+> p < 0.01).
+
+H1: the cell, not the sequencer, sets the size of a word 
+
+In unperturbed K562 cells sequenced to a median of 15,425 UMIs, a single variable gene is almost 
+
+unreadable: splitting each gene's counts into two independent halves 67  gives a median reliability of 0.07 
+
+(interquartile range 0.03–0.13), and only 0.3% of 3,000 variable genes exceed 0.8. Averaging genes from 
+
+programs learned on independent cells changes this sharply. Reliability rises from 0.08 with two genes to 
+
+0.40 with 16, 0.77 with 64 and 0.87 with 128 (Figure 5a). Expression-matched random genes also gain 
+
+reliability, because K562 cells share global axes of variation such as growth and the cell cycle, but program 
+
+genes are more reliable at every size (0.77 for 128 random genes). 
+
+The scaling is close to Schrödinger's law. Within programs, the noise-to-signal ratio falls with gene number 
+
+at a log–log slope of −0.93 at full depth and −0.95 to −0.97 at reduced depths (Figure 5b). Sequencing 
+
+depth matters much less: at a fixed number of genes, an eight-fold reduction in depth changes the ratio 
+
+with a slope of only −0.32, and a two-component fit attributes a median 8% (IQR 6–11%) of gene-specific 
+
+noise to sampling. This refines Equation 1. The relevant noise is mostly not measurement error that deeper 
+
+sequencing could remove but gene-specific variation inside the cell (transcriptional bursting and the 
+
+contributions of other programs), which only averaging across co-regulated genes removes: 
+
+CV 2(k) ≈ [σ 2sampling (m̄  ) + η 2] / k, with η 2 ≫ σ 2sampling  at current depth (1′) 
+
+For a token, this is the decisive point. No realistic increase in sequencing depth makes a single gene a 
+
+reliable unit of cell state, whereas a few dozen co-regulated genes already are. 
+
+H2: knockouts are sparse, specific and meaningful in program space 
+
+Of 2,057 essential-gene knockouts, 674 changed expression clearly beyond size-matched resamples of 
+
+control cells. We learned 60 programs from the effects of a random half and asked how well they describe 
+
+the other half. One program explained a median 56% of a held-out knockout's effect, two explained 67% 
+
+and five 74% (Figure 5c), and 83% of held-out knockouts reached half of their effect with five programs 
+
+or fewer. In gene space the same effects are dense: a median of 180 genes is needed to account for half of 
+
+the effect and 553 for 80% (Figure 5e). Shuffling gene labels within programs, which keeps their size and 
+
+weight distribution but destroys co-regulation, reduced the variance explained by five programs to 11%. 
+
+Two controls address the obvious objection that one generic stress response drives these numbers. First, a 
+
+shared axis does exist (up:  TPT1 , EEF1A1 , EEF1G ; down:  YBX1 , PA2G4 , SRM , a growth and translation 
+
+signature), but it accounts for a median of only 26% of a held-out effect. After projecting it out and 
+
+relearning the programs, one program still explained 48% of the remaining effect and five explained 64%, 
+
+against 1% for shuffled programs and 8% for five single genes (Figure 5d). Held-out knockouts used 44 
+
+different programs as their first choice (effective number 26), not one. Second, the programs carry 
+
+biological meaning. All 21 proteasome subunit knockouts selected the same program, as did all 18 
+
+Mediator, all 8 RNA polymerase II, all 8 CCT chaperonin, all 7 nuclear pore and all 7 exosome subunits; 
+
+> .CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint Liu et al. | A cell state language
+> 12
+
+12 of 13 tRNA synthetases and 8 of 9 mitochondrial ribosome subunits did so as well, against 14–26% 
+
+expected by chance (Figure 5f; p < 0.01 for 13 of 14 complexes). In the vocabulary of CSL, members of 
+
+one molecular machine are synonyms: different verbs with the same meaning. 
+
+One result tempers the conclusion. Programs learned only from unperturbed cells explained less of the 
+
+knockout effects than programs learned from other knockouts (43% versus 74% with five programs) and 
+
+no more than PCA axes of the same cells (49%). Steady-state variation reveals only part of the lexicon; 
+
+programs that are silent in unperturbed cells appear only when they are perturbed. This is why the fifth 
+
+step of lexicon learning aligns programs with actions, and why perturbation data are part of the training 
+
+corpus for CSL rather than only its benchmark. 
+
+Programs against a matched linear baseline 
+
+Single genes are a weak comparison. A stronger test is a linear basis of the same dimension learned from 
+
+the same data. Over five random splits of the 674 knockouts (1,685 held-out evaluations), one program 
+
+learned from the training knockouts explained a median 57% of a held-out knockout's effect, against 30% 
+
+for the best single principal component of the same training effects, 25% for the first principal component 
+
+and 6% for independent components (Figure 6a). Programs outperformed the best s principal components 
+
+for 96% of held-out knockouts at s = 1 and 97% at s = 5. The two converged by s = 20 (76% versus 75%). 
+
+The advantage of programs is therefore sparsity, the ability to describe a perturbation with very few named 
+
+axes, not greater total capacity.    
+
+> Figure 6. A matched linear baseline for H2 and a first test of H3. (a) Variance of held-out knockout effects 59 explained by s
+> dimensions learned from the same training knockouts: programs (sparse dictionary with orthogonal matching pursuit), the best s
+> principal components, the first s principal components, independent components and random orthonormal axes. Lines, medians
+> over five random splits (1,685 held-out evaluations); bands, interquartile range. (b) Noise-corrected non-additive share of 128
+> double CRISPRa perturbation effects 61 in five representations, estimated from independent halves of the cells of each condition.
+> Programs were learned from single perturbations only.
+
+H3: combined perturbations are largely additive; programs help modestly 
+
+For 128 double CRISPRa perturbations whose single perturbations were also measured 61 , we asked how 
+
+much of each combined effect is not explained by the sum of the two single effects. Squared residuals were 
+
+estimated from independent halves of the cells of every condition, which removes the inflation that 
+
+sampling noise would otherwise cause. In every representation, 88–91% of a combined effect was 
+
+explained by the sum of single effects, consistent with the original report that most gene pairs combine 
+
+additively and a minority interact. Programs learned from single perturbations were more additive than 
+
+> .CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint Liu et al. | A cell state language
+> 13
+
+expression-matched random gene sets (median non-additive share 9.0% versus 12.6%; P = 0.002, 
+
+Wilcoxon signed-rank), showing that co-regulation, not only noise averaging, contributes. Their advantage 
+
+over single genes (12.4%) and a dimension-matched principal-component basis (10.6%) did not reach 
+
+significance (P ≈ 0.08 for both). H3 is therefore partly supported. A decisive test needs combinations with 
+
+stronger interactions, such as drug combinations. 
+
+# How CSL differs from existing approaches 
+
+CSL connects lines of work that have developed separately. Relative to gene-level foundation models 5–9 , it 
+
+changes the unit, moving the aggregation that sparse autoencoders find post hoc 22  into the vocabulary itself. 
+
+Relative to text-based approaches 10 , it keeps an LLM-compatible serialization but replaces arbitrary gene-
+
+name order with a biologically defined lexicon. Relative to latent world models 11,12,28 , it keeps a latent space 
+
+but insists that its axes be named, sparse and shared across modalities. Relative to program-discovery 
+
+methods 33,34,36–39 , it turns a descriptive output into a generative vocabulary with an action grammar. Relative 
+
+to landscape and attractor theory 25,41,43,44 , it supplies a route to scale through learned programs rather than 
+
+hand-built circuits. And relative to optimal transport and bridge methods 55–57,68 , it places the bridge in an 
+
+interpretable space and conditions it on actions. Table 4 summarizes the comparison. 
+
+Table 4. Position of CSL relative to existing approaches.                                            
+
+> Approach Discrete
+> named
+> tokens
+> Noise-robust
+> unit
+> Cross-modal Probabilistic
+> state
+> Action-
+> conditioned
+> dynamics
+> Scales
+> Gene-token foundation models Partial No Partial Partial No Yes
+> Cell-as-text LLMs Yes No No No No Yes
+> Latent world models (State, CellOS) No Partial Partial Partial Yes Yes
+> Program discovery (cNMF, Spectra,
+> SCENIC+)
+> Yes Yes Partial No No Partial
+> Landscape / attractor theory Partial Partial No Yes Partial No
+> OT / Schrödinger bridge methods No No No Yes Partial Yes
+> Cell state language (this work) Yes Yes Yes Yes Yes Yes
+> Ratings are the authors' qualitative assessment of each class of method as published, not of any single implementation.
+
+# A roadmap 
+
+H1 and H2 have passed first tests, including a matched linear baseline, and H3 is partly supported (Figures 
+
+5 and 6); the remaining predictions need new data. We propose a 15-month programme in four phases. 
+
+Definition (months 0–3):  release CSL v0.1, with the level structure, encoding format and action 
+
+vocabulary, and an initial pan-tissue lexicon learned from public atlases 69 . Learning (months 3–9):  learn 
+
+cross-modal programs on paired single-cell RNA, chromatin, protein and spatial data from lung and 
+
+colorectal cancer, including fresh surgical tissue, with stability selection across donors and centres. 
+
+Comparison (months 9–15):  run the ablations of Tables 2 and 3 against four gene-level tokenizations on 
+
+public perturbation resources 59–61  and on patient-derived organoid perturbations, and validate top-ranked 
+
+interrogative predictions experimentally.  Integration:  adopt the lexicon as the vocabulary of an organ-
+
+level virtual cell model and release the general specification and pan-tissue lexicon openly so that other 
+
+groups can write and read cells in the same language. 
+
+> .CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint Liu et al. | A cell state language
+> 14
+
+Lung and colorectal cancer are deliberate first choices. Both have deep single-cell and spatial atlases, well-
+
+characterized drug-tolerant and resistant states, organoid systems that support perturbation at scale, and 
+
+clear clinical stakes, which is also why industrial virtual-cell programmes have started there 27 .
+
+# Implications for drug discovery and translational medicine 
+
+Transcriptional responses to drugs can reveal functional relationships between compounds 70 , while single-
+
+cell studies have identified cellular programs and states associated with therapeutic resistance and clinical 
+
+response 71,72  and documented therapy-induced changes in human lung cancer 73 . CSL could extend these 
+
+approaches by linking molecular mechanisms of drug action, cellular phenotypes and clinical outcomes in 
+
+a common representation. Patients with the same molecular diagnosis may harbour distinct regulatory 
+
+programs that contribute to heterogeneous treatment responses. If validated in independent patient cohorts, 
+
+program-level signatures could support patient stratification and predictive and pharmacodynamic 
+
+biomarker discovery. Linking these signatures to perturbation data could help prioritize interventions for 
+
+experimental validation, connecting mechanistic drug discovery with translational medicine. 
+
+# Limitations and open questions 
+
+• Programs are context-dependent.  The same transcription factor can drive different targets in 
+
+different cells. CSL handles this with organ- and compartment-specific senses of a word, but the 
+
+boundary between a new word and a new sense will need empirical rules. 
+
+• Discretization loses information.  Quantized activity is a deliberate compression; CSL keeps the 
+
+continuous activity for dynamics and uses tokens for serialization and planning. Whether 
+
+quantization helps or hurts prediction is an empirical question addressed by H1–H4. 
+
+• Non-equilibrium dynamics.  Equation 2 describes a steady state; cell cycle, circadian and 
+
+signalling oscillations are curl-flux phenomena that the quasi-potential alone does not capture 44 .
+
+The fc term in Equation 5 is essential, not decorative. 
+
+• Snapshot identifiability.  No representation removes the fundamental limits of inference from 
+
+destructive snapshots 51 . A program-level representation measures each cell better but does not, on 
+
+its own, narrow this gap; lineage from genuine barcoding, time courses and perturbations are what 
+
+add information. H8 tests whether programs make better use of such data. 
+
+• The first tests are narrow.  Figure 5 uses one cell line, CRISPR interference of essential genes and 
+
+CRISPR activation of a few hundred genes, and transcriptome-only readouts. The program 
+
+dictionary used for complex coherence was learned on half of the knockouts and applied to all of 
+
+them. H3 was only partly supported, and chemical perturbations have not yet been analysed. H1– 
+
+H3 must be repeated in primary tissue, with chemical perturbations 60  and across modalities before 
+
+they can be called general. 
+
+• The analogy has limits.  Schrödinger's arguments motivate design constraints; they do not prove 
+
+that programs are the correct unit. That claim stands or falls on the predictions in Table 2. 
+
+> .CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint Liu et al. | A cell state language
+> 15
+
+# Conclusion 
+
+Schrödinger asked how the precise order of life could arise from noisy, small-number molecular physics, 
+
+and answered with a code. Foundation models of the cell face the same question in computational form. 
+
+Our answer is that the token of life is the regulatory program, large enough to beat the √n law and few 
+
+enough to form a lexicon; that a cell state is a probability function over that lexicon, held in order by 
+
+continuous work; and that its grammar is the action-conditioned transition between such states, inferred 
+
+from snapshots by the bridge Schrödinger himself defined. Molecules are characters, programs are words, 
+
+cell states are sentences, tissues are discourse and interventions are verbs.  Such a language could also 
+
+connect molecular interventions, cellular responses and clinical outcomes. If the predictions here hold, a 
+
+virtual cell can be written, read and argued with in this language. 
+
+# Methods for Figures 5 and 6 
+
+Data.  Harmonized h5ad files from scPerturb 66  (Zenodo record 7041849): NormanWeissman2019_filtered 
+
+(111,445 cells; 11,855 non-targeting controls; raw UMI counts) 61  and 
+
+ReplogleWeissman2022_K562_essential (310,385 cells, 8,563 genes, 2,057 perturbations, 10,691 
+
+controls; raw UMI counts) 59 . File integrity was checked by MD5 checksum. Matrices were streamed from 
+
+disk in blocks; no cells were removed beyond the published filters. 
+
+H1.  Control cells were split at random into discovery and test halves. On the discovery half we selected 
+
+3,000 variable genes (binned dispersion z-score; mitochondrial and ribosomal protein genes excluded), 
+
+scaled log1p(counts per 10 4) by gene standard deviation and fitted non-negative matrix factorization 74  with 
+
+20 components. For each program the 128 highest-loading genes formed its core. In test cells, a readout of 
+
+k genes is the mean of per-gene z-scored log1p(CP10k). For each program and k {2, …, 128}, three ∈
+
+random k-subsets of the core were drawn; each subset was split into two halves four times, and the mean 
+
+correlation r between half-scores was converted to full-length reliability R = 2r/(1+r) 75 . Expression-
+
+matched random sets drew each gene from the same expression-level bin (20 quantile bins). Sequencing 
+
+depth was reduced by binomial thinning of counts (p = 0.5, 0.25, 0.125).  mk is the harmonic mean of per-
+
+gene mean UMI counts in the readout. Slopes were estimated after centring log(1/R − 1) per program (and, 
+
+for the depth slope, per program and k). The sampling share is a/ mk ÷ (a/ mk + c) from a non-negative least-
+
+squares fit of k(1/R − 1) = a/ mk + c per program at full depth. Single-gene reliability used count splitting 67 :
+
+binomial(0.5) partition of each count into two independent copies, correlation of log1p-normalized values, 
+
+Spearman–Brown corrected. 
+
+H2.  For each perturbation we computed the mean log1p(CP10k) over cells for the 2,000 most highly 
+
+expressed genes (excluding mitochondrial and ribosomal protein genes) and standardized the difference 
+
+from the control mean by the control standard deviation per gene. A knockout was retained if its squared 
+
+effect norm exceeded three times the 99th percentile of the same statistic for size-matched random samples 
+
+of control cells (674 of 2,057 with ≥ 25 cells). Retained knockouts were split at random into training and 
+
+test halves (337 each). Dictionaries (60 unit-norm atoms): PERT, mini-batch sparse dictionary learning on 
+
+training effects (α = 0.5); NAT, NMF of 8,000 control cells; PCA, principal axes of the same cells; SHUF, 
+
+NAT atoms with gene labels permuted. For each test effect, orthogonal matching pursuit 76  selected s atoms 
+
+and we report 1 − ‖residual‖²/‖effect‖². The gene baseline is the fraction of squared effect carried by the s 
+
+> .CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint Liu et al. | A cell state language
+> 16
+
+largest genes. For the shared-axis control, the first principal component of training effects was projected 
+
+out of all effects and PERT was relearned. Complex membership was assigned by gene-symbol pattern 
+
+(e.g. PSMA/B/C/D for the proteasome, MED for Mediator); coherence is the share of members whose 
+
+first-chosen atom equals the complex mode, compared with 2,000 random draws of the same size from all 
+
+674 knockouts. 
+
+Matched linear baseline.  For each of five random splits of the 674 retained knockouts into halves, we 
+
+fitted on the training half a 60-atom sparse dictionary (as above), a 60-component PCA, a 60-component 
+
+ICA and a random orthonormal basis. For each held-out effect we report variance explained by s atoms 
+
+chosen by orthogonal matching pursuit for the dictionary, ICA and random bases, and by both the best s 
+
+and the first s principal components for PCA; paired comparisons use the same held-out knockouts. 
+
+H3.  For every double perturbation A+B with at least 60 cells in A+B, A and B (128 pairs), the cells of 
+
+A+B, A, B and controls were split at random into two halves. In each half we computed effects relative to 
+
+the control half in five representations: per-gene mean log1p(CP10k) standardized by the control standard 
+
+deviation (2,000 genes); per-cell log-activity, log1p(CP10k of a gene set), averaged over cells, for 60 
+
+program gene sets (top 50 genes of the positive and negative parts of 30 dictionary atoms learned from the 
+
+105 single-perturbation effects only), for 20 NMF programs of unperturbed cells and for expression-
+
+matched random gene sets of the same sizes; and the gene-space effect projected on the top 60 principal 
+
+components of single-perturbation effects. With r = e(AB) − e(A) − e(B), the non-additive share is r₁, ⟨
+
+r₂ / e(AB)₁, e(AB)₂ , where subscripts denote the independent halves; because noise in the two halves is ⟩ ⟨ ⟩
+
+independent, numerator and denominator are unbiased for the noise-free squared norms. Representations 
+
+were compared with paired Wilcoxon signed-rank tests. 
+
+Code availability.  Analysis scripts (streaming h5ad reader, H1, H2, specificity, matched-baseline and H3 
+
+analyses, and figure generation) will be deposited with the submission. Random seeds are fixed; the full 
+
+analysis runs in about one hour on a 2-core, 7 GB machine. 
+
+# Acknowledgments 
+
+We thank Allon Klein for comments on separating measurement reliability from dynamic identifiability 
+
+and for suggesting the matched linear baseline, and Christina Theodoris for guidance on benchmarking 
+
+against Geneformer. 
+
+# Author contributions 
+
+F.L. conceived the framework and wrote the manuscript. 
+
+# Declaration of interests 
+
+F.L. is a co-founder of DeepVita.AI, which develops organ-level virtual cell models. 
+
+# References          
+
+> 1. Schrödinger, E. What Is Life? The Physical Aspect of the Living Cell (Cambridge University Press, 1944).
+> 2. Kauffman, S. Answering Schrödinger's "What is life?". Entropy 22, 815 (2020).
+> 3. Bunne, C. et al. How to build the virtual cell with artificial intelligence: priorities and opportunities. Cell 187, 7045–7063 (2024).
+> .CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint Liu et al. | A cell state language
+> 17
+
+4.  Roohani, Y. H. et al. Virtual Cell Challenge: toward a Turing test for the virtual cell.  Cell  188 (2025). 
+
+5.  Theodoris, C. V. et al. Transfer learning enables predictions in network biology.  Nature  618, 616–624 (2023). 
+
+6.  Cui, H. et al. scGPT: toward building a foundation model for single-cell multi-omics using generative AI.  Nat. Methods  21, 1470– 
+
+1480 (2024). 
+
+7.  Hao, M. et al. Large-scale foundation model on single-cell transcriptomics.  Nat. Methods  21, 1481–1491 (2024). 
+
+8.  Ho, N. et al. Scaling dense representations for single cell with transcriptome-scale context.  bioRxiv  2024.11.28.625303 (2024). 
+
+9.  Zhang, H. et al. Lingshu-Cell: a generative cellular world model for transcriptome modeling toward virtual cells.  arXiv 
+
+2603.25240 (2026). 
+
+10.  Rizvi, S. A. et al. Scaling large language models for next-generation single-cell analysis.  bioRxiv  2025.04.14.648850 (2025). 
+
+11.  Rosen, Y. et al. Universal cell embeddings: a foundation model for cell biology.  bioRxiv  2023.11.28.568918 (2023). 
+
+12.  Zhou, Q. et al. CellOS: learning a world model of cellular state through joint embedding prediction.  bioRxiv  2026.06.18.733163 
+
+(2026). 
+
+13.  Brixi, G. et al. Genome modeling and design across all domains of life with Evo 2.  bioRxiv  2025.02.18.638918 (2025). 
+
+14.  Hayes, T. et al. Simulating 500 million years of evolution with a language model.  Science  387, 850–858 (2025). 
+
+15.  Miladinovic, D. et al. In silico biological discovery with large perturbation models.  Nat. Comput. Sci.  (2025). 
+
+16.  Kedzierska, K. Z., Crawford, L., Amini, A. P. & Lu, A. X. Assessing the limits of zero-shot foundation models in single-cell 
+
+biology.  Genome Biol.  26, 101 (2025). 
+
+17.  Ahlmann-Eltze, C., Huber, W. & Anders, S. Deep-learning-based gene perturbation effect prediction does not yet outperform 
+
+simple linear baselines.  Nat. Methods  (2025). doi:10.1038/s41592-025-02772-6. 
+
+18.  Arc Institute. Virtual Cell Challenge 2025 wrap-up: winners and reflections. arcinstitute.org/news/virtual-cell-challenge-2025-
+
+wrap-up (2025). 
+
+19.  Shift Bioscience. Deep learning-based genetic perturbation models  do  outperform uninformative baselines on well-calibrated 
+
+metrics.  bioRxiv  2025.10.20.683304 (2025). 
+
+20.  Jiang, W. et al. What makes a representation good for single-cell perturbation prediction?  arXiv  2605.19343 (2026). 
+
+21.  Atti, S. & Subramaniam, S. Fundamental limitations of foundation models in single-cell transcriptomics.  bioRxiv 
+
+2025.06.26.661767 (2025). 
+
+22.  Pedrocchi, F., Barkmann, F., Joudaki, A. & Boeva, V. Sparse autoencoders reveal interpretable features in single-cell foundation 
+
+models.  bioRxiv  2025.10.22.681631 (2025). 
+
+23.  Yin, J. et al. Chinese Immune Multi-Omics Atlas.  Science  391, eadt3130 (2026). 
+
+24.  Kauffman, S. A. Metabolic stability and epigenesis in randomly constructed genetic nets.  J. Theor. Biol.  22, 437–467 (1969). 
+
+25.  Huang, S., Eichler, G., Bar-Yam, Y. & Ingber, D. E. Cell fates as high-dimensional attractor states of a complex gene regulatory 
+
+network.  Phys. Rev. Lett.  94, 128701 (2005). 
+
+26.  Schaar, A. C. et al. Nicheformer: a foundation model for single-cell and spatial omics.  Nat. Methods  (2025). 
+
+27.  GSK & Noetik. GSK licenses Noetik's AI foundation models in anchor partnership to transform cancer therapeutic R&D. 
+
+Business Wire , 8 January 2026. 
+
+28.  Adduri, A. K. et al. Predicting cellular responses to perturbation across diverse contexts with State.  bioRxiv  2025.06.26.661135 
+
+(2025). 
+
+29.  Schrödinger, E. Über die Umkehrung der Naturgesetze.  Sitzungsber. Preuss. Akad. Wiss. Phys.-Math. Kl.  144–153 (1931). 
+
+30.  Schrödinger, E. Sur la théorie relativiste de l'électron et l'interprétation de la mécanique quantique.  Ann. Inst. Henri Poincaré  2, 
+
+269–310 (1932). 
+
+31.  Raj, A. & van Oudenaarden, A. Nature, nurture, or chance: stochastic gene expression and its consequences.  Cell  135, 216–226 
+
+(2008). 
+
+32.  Elowitz, M. B., Levine, A. J., Siggia, E. D. & Swain, P. S. Stochastic gene expression in a single cell.  Science  297, 1183–1186 
+
+(2002). 
+
+33.  Gavish, A. et al. Hallmarks of transcriptional intratumour heterogeneity across a thousand tumours.  Nature  618, 598–606 (2023). 
+
+34.  Kotliar, D. et al. Identifying gene expression programs of cell-type identity and cellular activity with single-cell RNA-Seq.  eLife  8, 
+
+e43803 (2019). 
+
+35.  Shannon, C. E. A mathematical theory of communication.  Bell Syst. Tech. J.  27, 379–423 (1948). 
+
+36.  Kunes, R. Z. et al. Supervised discovery of interpretable gene programs from single-cell data.  Nat. Biotechnol.  42, 1084–1095 
+
+(2024). 
+
+37.  Lotfollahi, M. et al. Biologically informed deep learning to query gene programs in single-cell atlases.  Nat. Cell Biol.  25, 337–350 
+
+(2023). 
+
+38.  Aibar, S. et al. SCENIC: single-cell regulatory network inference and clustering.  Nat. Methods  14, 1083–1086 (2017). 
+
+39.  Bravo González-Blas, C. et al. SCENIC+: single-cell multiomic inference of enhancers and gene regulatory networks.  Nat. 
+
+Methods  20, 1355–1367 (2023). 
+
+40.  Nicolis, G. & Prigogine, I.  Self-Organization in Nonequilibrium Systems  (Wiley, 1977). 
+
+41.  Waddington, C. H.  The Strategy of the Genes  (Allen & Unwin, 1957). 
+
+42.  Hopfield, J. J. Neural networks and physical systems with emergent collective computational abilities.  Proc. Natl Acad. Sci. USA 
+
+79, 2554–2558 (1982). 
+
+> .CC-BY-NC-ND 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 2, 2026. ;https://doi.org/10.64898/2026.12.02.770721 doi: bioRxiv preprint Liu et al. | A cell state language
+> 18
+
+43.  Lang, A. H., Li, H., Collins, J. J. & Mehta, P. Epigenetic landscapes explain partially reprogrammed cells and identify key 
+
+reprogramming genes.  PLoS Comput. Biol.  10, e1003734 (2014). 
+
+44.  Wang, J., Zhang, K., Xu, L. & Wang, E. Quantifying the Waddington landscape and biological paths for development and 
+
+differentiation.  Proc. Natl Acad. Sci. USA  108, 8257–8262 (2011). 
+
+45.  Jaynes, E. T. Information theory and statistical mechanics.  Phys. Rev.  106, 620–630 (1957). 
+
+46.  Teschendorff, A. E. & Enver, T. Single-cell entropy for accurate estimation of differentiation potency from a cell's transcriptome. 
+
+Nat. Commun.  8, 15599 (2017). 
+
+47.  Gulati, G. S. et al. Single-cell transcriptional diversity is a hallmark of developmental potential.  Science  367, 405–411 (2020). 
+
+48.  Mojtahedi, M. et al. Cell fate decision as high-dimensional critical state transition.  PLoS Biol.  14, e2000640 (2016). 
+
+49.  Enge, M. et al. Single-cell analysis of human pancreas reveals transcriptional signatures of aging and somatic mutation patterns. 
+
+Cell  171, 321–330 (2017). 
+
+50.  Léonard, C. A survey of the Schrödinger problem and some of its connections with optimal transport.  Discrete Contin. Dyn. Syst. 
+
+A 34, 1533–1574 (2014). 
+
+51.  Weinreb, C., Wolock, S., Tusi, B. K., Socolovsky, M. & Klein, A. M. Fundamental limits on dynamic inference from single-cell 
+
+snapshots.  Proc. Natl Acad. Sci. USA  115, E2467–E2476 (2018). 
+
+52.  Weinreb, C., Rodriguez-Fraticelli, A., Camargo, F. D. & Klein, A. M. Lineage tracing on transcriptional landscapes links state to 
+
+fate during differentiation.  Science  367, eaaw3381 (2020). 
+
+53.  La Manno, G. et al. RNA velocity of single cells.  Nature  560, 494–498 (2018). 
+
+54.  Lange, M. et al. CellRank for directed single-cell fate mapping.  Nat. Methods  19, 159–170 (2022). 
+
+55.  Schiebinger, G. et al. Optimal-transport analysis of single-cell gene expression identifies developmental trajectories in 
+
+reprogramming.  Cell  176, 928–943 (2019). 
+
+56.  Tong, A. et al. Simulation-free Schrödinger bridges via score and flow matching.  Proc. AISTATS  238, 1279–1287 (2024). 
+
+57.  Koshizuka, T. & Sato, I. Neural Lagrangian Schrödinger bridge: diffusion modeling for population dynamics.  Proc. ICLR  (2023). 
+
+58.  van den Oord, A., Vinyals, O. & Kavukcuoglu, K. Neural discrete representation learning.  Adv. Neural Inf. Process. Syst.  30 
+
+(2017). 
+
+59.  Replogle, J. M. et al. Mapping information-rich genotype–phenotype landscapes with genome-scale Perturb-seq.  Cell  185, 2559– 
+
+2575 (2022). 
+
+60.  Zhang, J. et al. Tahoe-100M: a giga-scale single-cell perturbation atlas for context-dependent gene function and cellular modeling. 
+
+bioRxiv  2025.02.20.639398 (2025). 
+
+61.  Norman, T. M. et al. Exploring genetic interaction manifolds constructed from rich single-cell phenotypes.  Science  365, 786–793 
+
+(2019). 
+
+62.  Zipf, G. K.  Human Behavior and the Principle of Least Effort  (Addison-Wesley, 1949). 
+
+63.  Heaps, H. S.  Information Retrieval: Computational and Theoretical Aspects  (Academic Press, 1978). 
+
+64.  Furusawa, C. & Kaneko, K. Zipf's law in gene expression.  Phys. Rev. Lett.  90, 088102 (2003). 
+
+65.  Chen, H. et al. Scaling and quantization of large-scale foundation model enables resource-efficient predictions in network biology. 
+
+Nat. Comput. Sci.  6, 450–463 (2026). doi:10.1038/s43588-026-00972-4 
+
+66.  Peidli, S. et al. scPerturb: harmonized single-cell perturbation data.  Nat. Methods  21, 531–540 (2024). 
+
+67.  Neufeld, A., Gao, L. L., Popp, J., Battle, A. & Witten, D. Inference after latent variable estimation for single-cell RNA sequencing 
+
+data.  Biostatistics  25, 270–287 (2024). 
+
+68.  Bunne, C. et al. Learning single-cell perturbation responses using neural optimal transport.  Nat. Methods  20, 1759–1768 (2023). 
+
+69.  CZI Cell Science Program et al. CZ CELLxGENE Discover: a single-cell data platform for scalable exploration, analysis and 
+
+modeling of aggregated data.  Nucleic Acids Res.  53, D886–D900 (2025). 
+
+70.  Subramanian, A. et al. A next generation connectivity map: L1000 platform and the first 1,000,000 profiles.  Cell  171, 1437– 
+
+1452.e17 (2017). 
+
+71.  Jerby-Arnon, L. et al. A cancer cell program promotes T cell exclusion and resistance to checkpoint blockade.  Cell  175, 984– 
+
+997.e24 (2018). 
+
+72.  Sade-Feldman, M. et al. Defining T cell states associated with response to checkpoint immunotherapy in melanoma.  Cell  175, 998 
+
+–1013.e20 (2018). 
+
+73.  Maynard, A. et al. Therapy-induced evolution of human lung cancer revealed by single-cell RNA sequencing.  Cell  182, 1232– 
+
+1251.e22 (2020). 
+
+74.  Lee, D. D. & Seung, H. S. Learning the parts of objects by non-negative matrix factorization.  Nature  401, 788–791 (1999). 
+
+75.  Spearman, C. Correlation calculated from faulty data.  Br. J. Psychol.  3, 271–295 (1910). 
+
+76.  Pati, Y. C., Rezaiifar, R. & Krishnaprasad, P. S. Orthogonal matching pursuit: recursive function approximation with applications 
+
+to wavelet decomposition.  Proc. 27th Asilomar Conf. Signals Syst. Comput.  40–44 (1993).
