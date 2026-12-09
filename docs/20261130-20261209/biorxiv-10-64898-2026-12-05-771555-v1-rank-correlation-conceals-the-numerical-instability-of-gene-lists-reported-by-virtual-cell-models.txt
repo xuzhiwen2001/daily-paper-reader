@@ -1,0 +1,595 @@
+Title: Rank correlation conceals the numerical instability of gene lists reported by virtual-cell models
+
+URL Source: https://www.biorxiv.org/content/10.64898/2026.12.05.771555v1.full.pdf
+
+Number of Pages: 9
+
+Markdown Content:
+Brief Report 
+
+Rank correlation conceals the numerical instability of gene lists reported by 
+
+virtual-cell models 
+
+Oscar Kuang-Sheng Lee 
+
+Department of Orthopaedic Surgery and Department of Biotechnology Medicine, MacKay Memorial Hospital, No. 
+
+92, Sec. 2, Zhongshan N. Rd., Zhongshan District, Taipei 104217, Taiwan 
+
+Correspondence:  oscarlee9203@gmail.com 
+
+ORCID 0000-0001-5232-5374 
+
+Abstract 
+
+Benchmarks of virtual-cell models report correlations between predicted profiles, but users act 
+
+on the genes a model names. Across a generative perturbation model, a second token-emitting 
+
+model and a fitted linear predictor, changing numerical precision or batch size reorders the 
+
+reported gene list while rank correlation stays high. Discrete token emission does not explain 
+
+this: the second emitter is stable and the continuous predictor is not, its half-precision output 
+
+collapsing to a few hundred values. Readout margin is directionally consistent but not a complete 
+
+account. Half-precision inference fails outright for Gemma 4 models. 
+
+Keywords:  Virtual cell models; foundation models; perturbation prediction; numerical precision; reproducibility; 
+
+benchmarking 
+
+Background 
+
+Whether foundation models of cellular perturbation response outperform deliberately simple 
+
+baselines is actively contested. A benchmark of five such models with two task-specific deep 
+
+learning methods found that none consistently beat mean, linear or additive predictors [1]; a 
+
+larger survey of pretrained embeddings reported that some models do improve on those baselines 
+
+[2]; and a framework for evaluating virtual-cell models has since argued that complex methods 
+
+2
+
+34
+
+5
+
+67
+
+8
+
+9
+
+10 
+
+11 12 13 14 15 16 17 
+
+18 19 
+
+20 
+
+21 22 23 24 25 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.05.771555 doi: bioRxiv preprint
+
+often still fail to surpass simple linear floors [3]. That argument concerns accuracy. It presumes, 
+
+without examining, that the quantity under comparison is stable. 
+
+The quantity is usually a correlation between predicted and measured profiles. What a biologist 
+
+acts on is not a profile but a list of named genes. We asked whether the two track one another 
+
+under choices practitioners treat as implementation detail rather than experimental conditions: 
+
+the floating-point precision of inference and the batch size at which predictions are generated. 
+
+The analogous question for single-cell differential expression, whether the unit of replication is 
+
+respected, proved consequential enough to invalidate a body of published findings [4], which is 
+
+reason to ask this one before building on these models. 
+
+Results and discussion 
+
+Precision and batch size reorder the reported gene list 
+
+We measured three systems under one protocol: CellGemma (google/cellgemma-e4b) [5], an 
+
+open-weights model in the Gemma 4 family that encodes a cell as a ranked sentence of gene 
+
+tokens and emits named genes; C2S-Pythia-1b [6, 7], which also represents a cell as a sentence 
+
+of gene symbols but is not built on a Gemma backbone; and a linear predictor of log-fold change 
+
+from control expression, which emits no tokens. All measurements used one NVIDIA RTX 
+
+A6000 with fixed weights, greedy decoding and identical inputs; only precision and batch size 
+
+varied. 
+
+For CellGemma, across five input cells from two cell types, Spearman correlation between BF16 
+
+and FP32 predictions is 0.959 (sd 0.010), which would ordinarily be read as interchangeability. 
+
+The Jaccard index between the gene sets the model actually names is 0.429 (sd 0.154), and for 
+
+upregulated genes alone 0.320. In no cell were the generated token sequences identical, and the 
+
+maximum absolute difference in predicted log-fold change varies threefold across cells, from 
+
+0.44 to 0.85, so a single-cell measurement would have understated the effect. Batching behaves 
+
+the same way: predicting a cell alone against predicting it within a batch of 32 gives a correlation 
+
+> 26 27
+> 28 29 30 31 32 33 34
+> 35
+> 36
+> 37 38 39 40 41 42 43
+> 44 45 46 47 48 49 50
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.05.771555 doi: bioRxiv preprint
+
+of 0.992 with set agreement of 0.507, and batch 16 and batch 32 agree with each other no better, 
+
+at 0.524, than either agrees with unbatched inference. This is not a monotone approach to a 
+
+batched limit, and gene lists generated at different batch sizes are not like-for-like. 
+
+Model  Readout  Change  Spearman  Jaccard  top-50  ρ − 
+
+Jaccard 
+
+CellGemma  argmax, 282k 
+
+vocabulary 
+
+BF16 → FP32  0.962  0.389  0.584  0.573 
+
+CellGemma  argmax, 282k 
+
+vocabulary 
+
+batch 1 → 32  0.992  0.499  0.668  0.493 
+
+C2S-Pythia-1b  argmax, token 
+
+vocabulary 
+
+BF16 → FP32  0.841  0.727  0.888  0.114 
+
+C2S-Pythia-1b  argmax, token 
+
+vocabulary 
+
+batch 1 → 16  1.000  1.000  1.000  0.000 
+
+C2S-Pythia-1b  argmax, token 
+
+vocabulary 
+
+batch 1 → 32  0.913  0.918  0.928  −0.005 
+
+Linear predictor  top-k, dense vector  BF16 → FP32  1.000  0.513  0.456  0.487 
+
+Linear predictor  top-k, dense vector  BF16 → FP16  1.000  0.479  0.480  0.521 
+
+Table 1.  Agreement of each model with itself under a change of precision or batch size, matched protocol, five input 
+
+cells from two cell types. Jaccard is over the combined reported set; top-50 is over the first fifty ranked upregulated 
+
+genes. The final column is the gap between what a rank statistic reports and what the gene list does. 
+
+Discrete token emission does not explain the effect 
+
+A natural reading is that the instability follows from reading a discrete emission off a continuous 
+
+computation: small numerical differences flip argmax decisions at near-ties in the token 
+
+vocabulary, changing which gene tokens are emitted while the underlying profile barely moves. 
+
+That reading predicts two things, and both are wrong. The second token emitter is markedly 
+
+stable, agreeing with itself at a Jaccard index of 0.727 across precisions and 1.000 across a 
+
+change from unbatched inference to batch 16. The continuous predictor is not stable: its 
+
+predictions agree across precisions to four decimal places, with a maximum difference of 0.0004 
+
+and a rank correlation of 1.000, yet its top-k list reorders, agreeing at 0.513. Emitting tokens is 
+
+therefore neither necessary nor sufficient for the effect. 
+
+Readout margin is directionally consistent but not a complete account 
+
+A better candidate is the margin at the point of selection, measured against the numerical 
+
+perturbation the model is subjected to: wherever a selection is applied to values whose separation 
+
+51 52 53 
+
+54 55 56 
+
+57 
+
+58 59 60 61 62 63 64 65 66 
+
+67 
+
+68 69 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.05.771555 doi: bioRxiv preprint
+
+is comparable to that perturbation, the reported list should be unstable. We measured these 
+
+margins directly under teacher forcing on a fixed context (Table 2).                 
+
+> Model Quantity measured Margin median
+> (IQR)
+> frac <
+> 0.01
+> Perturbation
+> median
+> frac margin <
+> perturbation
+> CellGemma gene-token margin 0.359 (0.125–0.750) 12.5% 0.433 60.7%
+> C2S-Pythia-1b full-vocabulary margin 0.625 (0.125–2.375) 12.6% 0.465 46.6%
+> Linear predictor adjacent gap at top-k
+> boundary
+> 0 (100% ties) 100% 1.5 × 10 ⁵ ⁻100%
+
+Table 2.  Selection margins measured under teacher forcing on a fixed context. The perturbation is the change 
+
+induced by moving from BF16 to FP32 at the same point in the computation. 
+
+For the linear predictor the mechanism is unambiguous and directly observed. In half precision 
+
+its output takes only 311 distinct values, against 4,578 in single precision, and every adjacent gap 
+
+in its top-100 is exactly zero. Its top-k list is therefore decided entirely by arbitrary tie-breaking, 
+
+with no token vocabulary involved. Between the two token emitters the margin account also 
+
+holds: C2S-Pythia has the wider margins, the smaller fraction of decisions below the numerical 
+
+perturbation, and the greater stability, which is evidence that the difference between the two 
+
+emitters is at least partly a margin effect rather than only a difference in task difficulty. 
+
+The account is nonetheless incomplete, and we state this rather than selecting the statistic that 
+
+fits. Ranked by instability the models run CellGemma, then the linear predictor, then C2S-
+
+Pythia; ranked by median margin they run linear predictor, CellGemma, C2S-Pythia, which 
+
+inverts the first two. Ranked by the fraction of decisions falling below the numerical perturbation 
+
+the ordering is linear predictor, CellGemma, C2S-Pythia, which again places the linear predictor 
+
+first. The two token emitters are ordered correctly by every margin statistic; the linear predictor 
+
+is not placed correctly by any of them. 
+
+The likely reason is that the three instabilities are not the same event repeated. CellGemma's 
+
+arises as margin flips accumulate across roughly nine hundred reported genes and a thousand 
+
+generation steps and are then propagated through a decoder, whereas the linear predictor's is a 
+
+single tie-break at one top-k boundary, and the denominators of the two Jaccard indices differ by 
+
+nearly an order of magnitude. Converting the margin account from a direction into a prediction 
+
+70 71 
+
+72 73 
+
+74 75 76 77 78 79 80 
+
+81 82 83 84 85 86 87 
+
+88 89 90 91 92 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.05.771555 doi: bioRxiv preprint
+
+would require a cumulative model of per-gene flip probability, which we have not built. We 
+
+therefore report readout margin as a contributing factor with direct evidence in the clearest case, 
+
+not as the governing mechanism. 
+
+Half precision is unavailable for Gemma 4 models specifically 
+
+Inference in FP16 does not degrade for CellGemma; it fails outright, with every one of 6,209,280 
+
+output logits non-finite. Forward hooks on all 860 module calls of a single pass localise the 
+
+failure. Tensors upstream remain finite, including the attention projections at a maximum 
+
+absolute value of 6,264 and the gate and up projections of the first decoder layer at 888 and 
+
+1,194. The first non-finite value appears at the down-projection of decoder layer 0, whose inputs 
+
+are already non-finite, so the offending operation is the elementwise gated product of the 
+
+multilayer perceptron, whose layer-0 magnitude of approximately 1.06 × 10⁶ exceeds the FP16 
+
+maximum of 65,504 roughly sixteenfold. In BF16 on the same input this product reaches 3.03 × 
+
+10⁷, and 12 of 42 layers exceed the FP16 ceiling. 
+
+Controls place the cause precisely. Stock Gemma 4 weights in FP16 on the same stack likewise 
+
+return entirely non-finite logits, so the behaviour belongs to the model family. A randomly 
+
+initialised model of identical configuration runs in FP16 without incident, its activations peaking 
+
+at 6.57, so the architecture is not unconditionally unsafe and the overflow follows from the 
+
+activation scale the weights acquired in training. Automatic mixed precision does not rescue it, 
+
+and the failure is unchanged across two transformers releases. Both comparator models run in 
+
+FP16 without difficulty, so the constraint is specific to Gemma 4 rather than general. These 
+
+models are in effect BF16-only, and FP16 should be excluded from precision comparisons rather 
+
+than reported as a poorly performing arm. 
+
+Implications 
+
+Evaluations of such models should report agreement between named gene sets, by Jaccard index 
+
+or top-k overlap, alongside any continuous statistic. A rank correlation of 0.96 coexists here with 
+
+> 93 94 95
+> 96
+> 97 98 99 100 101 102 103 104 105
+> 106 107 108 109 110 111 112 113 114
+> 115
+> 116 117
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.05.771555 doi: bioRxiv preprint
+
+gene-set agreement of 0.43, and only the latter describes what a user experiences. Precision and 
+
+batch size belong in the reported operating point, as a random seed does, and results obtained at 
+
+different settings should not be pooled. Robustness claims drawn from a single input cell are 
+
+unreliable, since these quantities vary severalfold across cells of one type. Selection margins are 
+
+cheap to measure in a single pass and are worth reporting, with the caveat that they predict the 
+
+direction of the effect rather than its magnitude. 
+
+None of this is evidence that any of these models is inaccurate. Accuracy against measured 
+
+perturbation responses is a separate question, and the contested one [1–3]; the present 
+
+measurements do not address it. What they establish is narrower and prior to it. The output of 
+
+such a model is not stable under changes that current practice treats as invisible, the statistic most 
+
+often reported would not have revealed it, and the property that decides which models are 
+
+affected is not the one a reader would first guess. 
+
+Conclusions 
+
+Changing numerical precision or batch size reorders the gene lists reported by virtual-cell models 
+
+while leaving rank correlation almost unchanged. Discrete token emission is neither necessary 
+
+nor sufficient for the effect: a model that emits tokens can be stable, and a continuous predictor 
+
+can be unstable when quantisation ties its top-k boundary. Selection margin is directionally 
+
+consistent with which models are affected and is directly observed in the clearest case, but it 
+
+does not yet predict the ordering across architectures. Precision and batch size are coordinates of 
+
+the operating point, and named-gene agreement should be reported alongside continuous 
+
+statistics whenever such models are compared. 
+
+Methods 
+
+Measurements used a single NVIDIA RTX A6000 (49,140 MiB, driver 550.163.01) with CUDA 
+
+12.4, cuDNN 90100, PyTorch 2.6.0+cu124 and transformers 5.20.2. Models were 
+
+google/cellgemma-e4b at revision 6212145e0131d3744171739ea5232afc6aaa7c76 and 
+
+118 119 120 121 122 123 
+
+124 125 126 127 128 129 
+
+130 
+
+131 132 133 134 135 136 137 138 
+
+139 
+
+140 141 142 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.05.771555 doi: bioRxiv preprint
+
+vandijklab/C2S-Scale-Pythia-1b-pt at revision 830e4689d4238bbb5e2ec9a89b76e6a6d48061db, 
+
+each verified by SHA-256 against the published weights, together with a linear predictor of log-
+
+fold change from control expression fitted on the same data. Decoding was greedy, so no 
+
+sampling seed applies; repeated generation at fixed precision and batch size was bitwise 
+
+identical. Prompts followed each model's published format. 
+
+Five input cells were used throughout: three bulk preparations of iPSC-derived motor neurons 
+
+from three donor lines, taken as scramble controls from GSE349169 and scaled to the decoder 
+
+reference total of 12,142 before log1p transformation, and two single K562 control cells bundled 
+
+with CellGemma, covering 18,238 genes. For the token-emitting models the reported set is the 
+
+symbols the model emitted and the decoder could use; for the linear predictor it is the top-k 
+
+genes of the predicted vector, stated explicitly because that is the fair comparison. Jaccard 
+
+indices were computed over those sets and top-k overlap over the first k ranked genes of each 
+
+direction. 
+
+Margins were measured under teacher forcing on a fixed context, so that the two precisions are 
+
+compared at the same point in the computation rather than along sequences that have already 
+
+diverged; an earlier free-running measurement inflated the apparent perturbation and was 
+
+discarded. For the token emitters the margin is the gap between the top logit and the runner-up at 
+
+each decision; for the linear predictor it is the gap between adjacent values at the top-k boundary. 
+
+Layerwise instrumentation recorded, for all 860 module calls of one forward pass, whether the 
+
+output contained non-finite values, its maximum absolute value, and whether its inputs were 
+
+already non-finite. The half-precision controls comprised stock google/gemma-4-26B-A4B-it 
+
+sharded across two devices, a randomly initialised model of identical configuration, automatic 
+
+mixed precision applied over BF16 weights, and repetition under transformers 5.19.0 in an 
+
+isolated environment. 
+
+Two limitations of the comparison are stated rather than corrected. The three systems differ in 
+
+output granularity, producing respectively a signed residual, an absolute cell sentence and a 
+
+> 143 144 145 146 147
+> 148 149 150 151 152 153 154 155
+> 156 157 158 159 160
+> 161 162 163 164 165 166
+> 167 168
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.05.771555 doi: bioRxiv preprint
+
+dense vector, and their reported lists differ in length by nearly an order of magnitude, which the 
+
+Jaccard denominator does not normalise. C2S-Pythia-1b is a base model prompted with its 
+
+published template and is not fine-tuned for perturbation prediction, so it is not performing the 
+
+same task as CellGemma; the margin statistics address part but not all of that objection. 
+
+Declarations 
+
+Ethics approval and consent to participate.  Not applicable. This study analysed only publicly 
+
+available data and publicly released model weights, and involved no human participants, human 
+
+material or animals. 
+
+Consent for publication.  Not applicable. 
+
+Availability of data and materials.  Model weights are public at 
+
+https://huggingface.co/google/cellgemma-e4b (revision 
+
+6212145e0131d3744171739ea5232afc6aaa7c76) and https://huggingface.co/vandijklab/C2S-
+
+Scale-Pythia-1b-pt (revision 830e4689d4238bbb5e2ec9a89b76e6a6d48061db). The motor 
+
+neuron control profiles used as inputs are available from the Gene Expression Omnibus under 
+
+accession GSE349169. A minimal reproducer for the half-precision failure, the layerwise 
+
+instrumentation, and the precision, batch and margin harness will be deposited in a public 
+
+repository on publication. 
+
+Competing interests.  The author declares no competing interests. 
+
+Funding.  This work was supported by the National Science and Technology Council (NSTC), 
+
+Taiwan (grant nos. NSTC 115-2321-B-195-002 and NSTC 114-2314-B-195-012-MY3). 
+
+Authors' contributions.  OKSL conceived the study, designed and supervised the experiments, 
+
+analysed the results and wrote the manuscript. The author read and approved the final 
+
+manuscript. 
+
+169 170 171 172 
+
+173 
+
+174 175 176 
+
+177 
+
+178 179 180 181 182 183 184 185 
+
+186 
+
+187 188 
+
+189 190 191 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.05.771555 doi: bioRxiv preprint
+
+References 
+
+1. Ahlmann-Eltze C, Huber W, Anders S. Deep-learning-based gene perturbation effect prediction does 
+
+not yet outperform simple linear baselines. Nat Methods. 2025. https://doi.org/10.1038/s41592-025-
+
+02772-6 
+
+2. Cole E, Huizing G-J, Addagudi S, Ho N, Hasanaj E, Kuijs M, et al. Foundation models improve 
+
+perturbation response prediction. Preprint. 2026. https://doi.org/10.64898/2026.02.18.706454 
+
+3. Vollenweider M, Bühlmann P. Signal, bounds, and baselines: principles for evaluating virtual cell 
+
+perturbation models. Preprint. 2026. https://doi.org/10.64898/2026.04.20.719650 
+
+4. Squair JW, Gautier M, Kathe C, Anderson MA, James ND, Hutson TH, et al. Confronting false 
+
+discoveries in single-cell differential expression. Nat Commun. 2021;12:5692. 
+
+https://doi.org/10.1038/s41467-021-25960-2 
+
+5. Google DeepMind. CellGemma (google/cellgemma-e4b), revision 
+
+6212145e0131d3744171739ea5232afc6aaa7c76. Hugging Face. 2026. 
+
+https://huggingface.co/google/cellgemma-e4b 
+
+6. Levine D, Rizvi SA, Lévy S, et al. Cell2Sentence: teaching large language models the language of 
+
+biology. Preprint. 2023. https://doi.org/10.1101/2023.09.11.557287 
+
+7. van Dijk Lab. C2S-Scale-Pythia-1b-pt, revision 830e4689d4238bbb5e2ec9a89b76e6a6d48061db. 
+
+Hugging Face. https://huggingface.co/vandijklab/C2S-Scale-Pythia-1b-pt 
+
+192 
+
+193 194 195 
+
+196 197 
+
+198 199 
+
+200 201 202 
+
+203 204 205 
+
+206 207 
+
+208 209

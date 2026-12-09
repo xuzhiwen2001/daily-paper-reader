@@ -1,0 +1,2377 @@
+spDecon: a simple, unified model for spatial omics deconvolution
+Su Xu1[0009-0003-3000-271X], Shuaiqi Li2[0000-0003-2338-3748], Shaoyu Li3,4[0000-0003-1687-619X], and Dongyuan
+Song1[0000-0003-1114-1215]⋆
+1 Department of Genetics and Genome Sciences, University of Connecticut Health Center, Farmington, CT 06030
+2 Department of Immunology, University of Connecticut Health School of Medicine, Farmington, CT, 06030
+3 Department of Mathematics and Statistics, University of North Carolina at Charlotte, Charlotte, NC 28223
+4 School of Data Science, University of North Carolina at Charlotte, Charlotte, NC 28223
+Abstract. Spatial molecular measurements often combine signals from multiple cell populations, and differences in ref-
+1
+erence availability, tissue composition and assay properties make these mixtures difficult to resolve. Here, we introduce
+2
+spDecon, a unified framework for reference-free, reference-based, histology-informed, multi-sample and paired multi-omics
+3
+deconvolution. spDecon accounts for the total signal at each spot using a non-negative mixture model with a generalized
+4
+Kullback-Leibler objective. Molecular profiles can be estimated from the data, fixed using references or linked across sam-
+5
+ples and modalities, with spatial regularization guiding reference-free inference. Across seven RNA pseudo-spot datasets,
+6
+spDecon performed best overall among seven reference-free methods in recovering cell-type composition and expression
+7
+profiles. Reference-based benchmarks also showed competitive accuracy using supplied cell-type profiles. Adding histology
+8
+improved recovery of annotated tissue compartments, with effects on boundary delineation varying across sections. In-
+9
+dependent protein deconvolution recovered spatial structures consistent with paired RNA measurements and pathology
+10
+annotations, while chromatin-accessibility benchmarks showed recovery of known cell-type mixtures. Joint analysis of
+11
+102,544 spots from 12 colorectal liver metastasis sections across five patients recovered shared hepatic, immune and stro-
+12
+mal programs and allowed their expression profiles to be compared across conditions. Joint RNA–protein and RNA–ATAC
+13
+analyses also resolved tissue structures that were less apparent in protein-only or ATAC-only analyses. Together, these re-
+14
+sults support spDecon as a flexible framework for linking spatial mixture estimation to tissue organization and molecular
+15
+variation across samples and modalities.
+16
+Keywords: Spatial omics · Spatial deconvolution · Histology integration · Multi-sample analysis · Multimodal integra-
+17
+tion.
+18
+1
+Introduction
+19
+Spatial molecular profiling technologies enable the in situ measurement of the transcriptome, epigenome, and proteome,
+20
+linking cellular states to the organization of intact tissues [1–3]. However, the limited resolution of many sequencing-based
+21
+platforms obscures signals from individual cells: each measured location aggregates signals from multiple cells, producing an
+22
+observation that does not resolve their individual cell type identities. While newer spatial transcriptomics platforms such as
+23
+Visium HD offer higher resolution [4], conventional spot-resolution Visium data remain widely used, and substantial public
+24
+datasets have accumulated over the past few years. For other spatial omics modalities, particularly spatial ATAC-seq, spot-
+25
+resolution data remain predominant. These resolution limitations motivate computational deconvolution of spatial molecular
+26
+mixtures. Deconvolution seeks to resolve mixed measurements into component-specific molecular profiles and their relative
+27
+contributions at each location. Depending on the data and available reference information, these components may correspond
+28
+to cell types, tissue compartments or molecular programs. Their spatial distributions and associated molecular features
+29
+provide a basis for characterizing tissue organization and identifying component-associated markers. Different deconvolution
+30
+approaches address this task using different assumptions and sources of auxiliary information.
+31
+Reference-based methods use annotated single-cell profiles to estimate the contributions of known cell types. Among the
+32
+methods developed in recent years, RCTD and cell2location account for technical differences between single-cell references
+33
+and spatial measurements [5, 6], whereas spatialDWLS combines cell-type enrichment analysis with dampened weighted least
+34
+squares [7]. CARD incorporates spatial correlations in cell-type composition through a conditional autoregressive model [8].
+35
+These methods benefit from prior knowledge of cell-type identities, but their performance can be affected by the reliability
+36
+of the reference data [9]. Deconvolution methods are therefore needed when suitable single-cell references are unavailable.
+37
+Reference-free methods instead estimate component profiles and their contributions directly from mixed spatial measure-
+38
+ments. STdeconvolve and gwSPADE use topic models to infer expression profiles and cell-type proportions [10, 11], while Spa-
+39
+tialCD, SPICEMIX and BayesTME incorporate spatial information to guide estimation [12–14]. RETROFIT uses Bayesian
+40
+Poisson factorization to recover latent components from molecular counts alone [15]. For factorization-based methods fitted
+41
+by non-convex optimization, the estimated profiles and contributions can depend on initialization. Recovering interpretable
+42
+components consistently across initializations therefore remains an important goal for reference-free deconvolution.
+43
+⋆Corresponding author: Dongyuan Song, dosong@uchc.edu
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+2
+S. Xu, Shuaiqi Li, Shaoyu Li and D. Song
+Paired histological images complement the gene count matrix and spatial coordinates in estimating cell-type mixtures.
+44
+Although neighboring locations often have similar cell-type compositions, spatial proximity alone cannot distinguish gradual
+45
+variation within a tissue compartment from abrupt changes across its boundaries. Histological images, such as those obtained
+46
+by hematoxylin and eosin (H&E) staining, provide morphological information that can help distinguish these patterns.
+47
+Existing methods incorporate this information through different modeling strategies. CellPie jointly factorizes gene expression
+48
+and image features to identify shared spot-level factors [16], whereas FAST uses spatial proximity and histological similarity
+49
+to guide graph-based regularization within a non-negative matrix factorization framework [17]. Incorporating histological
+50
+information into both mixture estimation and spatial regularization may improve the recovery of tissue compartments while
+51
+preserving compositional differences between adjacent regions.
+52
+As spatial technologies expand to profile different molecular modalities, the need for deconvolution extends beyond
+53
+transcriptomics [2, 3]. Although several spatial transcriptomic technologies now achieve cellular or subcellular resolution,
+54
+comparable resolution is not uniformly available across molecular modalities. In spatial chromatin-accessibility profiling, even
+55
+near-cellular capture locations can contain multiple cells, leaving their individual contributions unresolved [3]. Deconvolution
+56
+therefore remains important for resolving cell-type mixtures and interpreting spatial patterns of gene regulation. However,
+57
+most existing deconvolution methods have been developed and evaluated primarily on RNA data. Recent benchmarking has
+58
+shown that some of these methods can also recover cell-type mixtures from spatial chromatin-accessibility data, although
+59
+performance varies across methods and feature-selection strategies [18]. Simultaneous measurement of multiple modalities
+60
+introduces a further challenge: how to integrate information across modalities to jointly estimate cell-type compositions.
+61
+In addition to integrating multiple modalities, studies involving multiple tissue sections or patients also require comparisons
+62
+of corresponding tissue components across samples. Components estimated independently in each sample can be difficult to
+63
+match. For example, mNSF jointly models multiple spatial samples using shared gene loadings and sample-specific spatial
+64
+factors, allowing corresponding programs to occupy different spatial distributions [19]. However, this formulation does not
+65
+explicitly model sample-associated differences in the molecular profiles of corresponding components. Joint analysis should
+66
+therefore provide a common representation of tissue components while allowing their molecular profiles, contributions, and
+67
+spatial distributions to vary across samples. This flexibility is particularly relevant to heterogeneous tissues, where shared
+68
+cellular programs coexist with patient-specific molecular features.
+69
+Expanding spatial omics applications pose diverse deconvolution tasks that often require users to switch among mod-
+70
+els. Many methods, particularly those based on deep learning, are complex and difficult to interpret. These related tasks
+71
+motivate a simple, unified formulation. Here, we introduce spDecon, a unified factorization framework for spatial molecular
+72
+deconvolution with or without cell-type reference profiles. Its reference-free core combines structured multi-initialization,
+73
+consensus refinement, and spatial regularization to estimate component-specific molecular profiles and spatial contributions.
+74
+When reference profiles are available, spDecon holds them fixed and estimates their contributions under the same molecular
+75
+reconstruction objective. Registered histology can inform mixture estimation and guide spatial coupling. Across samples,
+76
+spDecon links molecular profiles through shared components and sample-specific deviations while retaining separate spatial
+77
+weights. For paired modalities, it jointly estimates shared spatial weights and modality-specific molecular profiles. We eval-
+78
+uate spDecon through RNA mixture recovery under both reference settings, histology-informed tissue analysis, protein and
+79
+chromatin-accessibility deconvolution, multi-patient tumor analysis, and joint analysis of paired RNA–protein and RNA–
+80
+ATAC measurements.
+81
+2
+Results
+82
+2.1
+Overview of spDecon
+83
+spDecon provides a unified framework for spatial molecular deconvolution, supporting reference-free and reference-based
+84
+inference, optional histology integration, and joint analysis across samples or molecular modalities (Fig. 1). Its core is a non-
+85
+negative mixture model that represents molecular measurements through component-specific profiles C and spatial component
+86
+weights P, while accounting for the total measured signal at each spot. The weights describe the relative contributions of
+87
+components, which may correspond to cell types, tissue compartments or molecular programs depending on the data and
+88
+available reference information. A generalized Kullback–Leibler (KL) divergence quantifies the discrepancy between observed
+89
+and reconstructed measurements, providing a common reconstruction objective across analysis modes. Within the same model,
+90
+spDecon estimates molecular profiles when references are unavailable and holds reference profiles fixed when provided. For
+91
+multi-sample analysis, it links molecular profiles across samples while allowing sample-specific differences.
+92
+In reference-free mode, spDecon discovers components by jointly estimating their molecular profiles and spatial weights
+93
+directly from the measurements (Fig. 1A). Three complementary initializations capture variation across all features, highly
+94
+variable features after accounting for spot totals, and similarities among spot-level molecular profiles. Each initialization is
+95
+fitted independently to the original measurements using the full feature panel. The resulting components are aligned and
+96
+averaged to form a consensus initialization for final refinement of C and P, with spatial regularization encouraging coherent
+97
+component distributions among neighboring spots. This workflow reduces dependence on any single starting representation.
+98
+The inferred profiles support identification of component-associated markers, while the spatial distributions can be compared
+99
+with anatomical or pathological annotations to interpret the recovered tissue components.
+100
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+spDecon
+3
+When annotated single-cell references are available, spDecon constructs normalized cell-type signatures Cref using selected
+101
+marker genes or all features shared with the spatial data (Fig. 1B). These signatures are held fixed while spatial weights are
+102
+estimated using the molecular reconstruction objective, preserving the supplied cell-type identities. Reference-derived signal
+103
+yields per cell can additionally be used to calibrate these weights to estimated cell-number fractions.
+104
+Registered H&E images provide morphological information that complements molecular measurements (Fig. 1C). spDecon
+105
+uses pretrained HIPT and UNI encoders to extract image features, which are then clustered and aggregated within each
+106
+spot’s capture area to construct spot-level morphology summaries [20, 21]. An additional reconstruction term models these
+107
+summaries using component-specific morphology profiles H and the spatial weights P shared with the molecular model. Joint
+108
+estimation of C, H, and P allows histology to inform component recovery, while morphology-dependent spatial regularization
+109
+reduces coupling across potential tissue boundaries.
+110
+In joint reference-free deconvolution, spDecon links corresponding components across samples through shared molecular
+111
+profiles and design-specific deviations (Fig. 1D). It uses these deviations to represent variation between groups and additional
+112
+variation nested within groups, such as patient-associated differences ∆(p) and condition-associated differences δ(p,c) within
+113
+each patient. spDecon applies centering constraints to define shared and group-specific contributions and regularization
+114
+to control the magnitude of deviations. By combining these profile deviations with section-specific spatial weights, it allows
+115
+corresponding components to differ in molecular profiles, relative contributions, and spatial organization. Through this shared
+116
+representation, spDecon supports comparisons of component-associated molecular features across samples.
+117
+For paired molecular modalities measured at the same locations, spDecon estimates shared spatial weights and modality-
+118
+specific molecular profiles. During reference-free fitting, spDecon can use matched features to couple molecular profiles across
+119
+assays while retaining each modality’s full fitting panel for reconstruction. When compatible references are available, it
+120
+can instead hold modality-specific reference profiles fixed, provided that their component identities are harmonized across
+121
+modalities. In both settings, spDecon combines information from multiple molecular layers to estimate a common spatial
+122
+decomposition. Model formulations are described in Methods, Sections 5.1.1–5.1.6; design-specific constraints, feature scaling,
+123
+and optimization are detailed in the Supplementary Methods.
+124
+2.2
+spDecon accurately recovers cell-type composition in pseudo-spots with and without reference profiles
+125
+We first evaluated reference-free deconvolution using seven pseudo-spot datasets: mouse medial preoptic area (MPOA) [22],
+126
+kidney [23], mammary gland [24], cerebellum [25], Tabula Muris Senis (TMS) lung [26], human fetal intestine [27], and lymph
+127
+node [28]. We constructed pseudo-spots by aggregating single-cell measurements and evaluated recovery against the known
+128
+cell-type fractions and source expression profiles. These datasets included both measured tissue geometries and synthetic
+129
+mixture grids (Supplementary Methods S5.1; Supplementary Table S4).
+130
+We compared spDecon with six reference-free methods: STdeconvolve, gwSPADE, SpatialCD, SPICEMIX, BayesTME and
+131
+RETROFIT [10–15]. spDecon achieved the best overall mean rank (1.714), followed by BayesTME (3.357) and RETROFIT
+132
+(3.690), and led 26 of 42 data-set–metric comparisons (Fig. 2A; Supplementary Table S13A). With data sets weighted
+133
+equally, it achieved the highest proportion PCC (0.7656) and CCC (0.6919), the lowest RMSE (0.1349), TVD (0.3093) and
+134
+JSD (0.1543), and the highest expression-profile PCC (0.8332 versus 0.7363 for BayesTME). These results support accurate
+135
+recovery of both cell-type compositions and expression profiles across the evaluated tissues (Supplementary Table S10).
+136
+The cerebellum data set illustrated recovery of mixtures comprising 11 cell types across 1,000 pseudo-spots (Fig. 2B). In
+137
+the displayed numerical seed, spDecon achieved an RMSE of 0.0794, compared with 0.1072–0.1607 for the six comparators
+138
+(Supplementary Fig. S1; Supplementary Table S14). Its matched-type PCCs ranged from 0.8880 to 0.9859, with a mean of
+139
+0.9498, compared with method means of 0.6406–0.8313 for the comparators (Fig. 2B; Supplementary Fig. S2).
+140
+We next evaluated whether spDecon could also accurately estimate cell-type compositions when reference profiles were
+141
+supplied. We compared reference-based spDecon with cell2location, RCTD, CARD, and spatialDWLS [5–8] using Xenium
+142
+lymph node, MERFISH liver [23], and STARmap [29, 30]. The comparison included 697 common spots: 255 lymph-node,
+143
+253 liver and 189 STARmap spots. Lymph node and liver used references from separate assays, whereas STARmap used the
+144
+same annotated cells for reference profiles and target mixtures, providing a same-source reference control.
+145
+Reference-based spDecon achieved the lowest mean RMSE (0.0798) and MAE (0.0446) across these datasets (Fig. 2C;
+146
+Supplementary Table S13B). It also had the lowest RMSE in lymph node (0.0674) and liver (0.1001). In the same-source
+147
+STARmap analysis, spDecon achieved a PCC of 0.8851 and a CCC of 0.8744, with an RMSE of 0.0719 compared with
+148
+0.0661 for cell2location (Supplementary Table S11). Method rankings varied by metric: cell2location had the highest mean
+149
+PCC (0.7814 versus 0.7475 for spDecon), whereas RCTD had the highest mean CCC (0.6894 versus 0.6446 for spDecon).
+150
+Previous benchmarks have also shown that reference-based deconvolution performance can vary with gene selection, reference
+151
+data, and tissue composition [31, 32]. Within the evaluated settings, these results support the use of spDecon for accurate
+152
+composition estimation from supplied reference profiles.
+153
+External atlases provide reference profiles when sample-matched single-cell data are unavailable, but molecular differences
+154
+from the target sample may affect deconvolution accuracy. We therefore compared reference-free spDecon with five reference-
+155
+based methods on 189 STARmap pseudo-spots. The reference-based methods used an independently generated, tissue-relevant
+156
+Allen mouse cortical scRNA-seq reference whose profiles were not derived from the cells used to construct the mixtures. Across
+157
+12 shared cell types, mean per-spot RMSE among reference-based methods ranged from 0.1324 for spDecon to 0.1679 for
+158
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+4
+S. Xu, Shuaiqi Li, Shaoyu Li and D. Song
+CARD. Reference-free spDecon performed best on all four metrics, with mean per-spot RMSE of 0.1137, MAE of 0.0641, PCC
+159
+of 0.7185, and CCC of 0.6257 (Fig. 2D; Supplementary Table S12). Spatial maps illustrate the recovered cell-type mixtures
+160
+(Fig. 2E). Together, these RNA benchmarks support accurate reference-free and reference-based estimation within spDecon’s
+161
+unified framework and highlight the value of reference-free fitting when a well-matched single-cell reference is unavailable.
+162
+2.3
+spDecon integrates histology to improve tissue component recovery and boundary delineation
+163
+Spatial regularization encourages coherent component distributions among neighboring spots, but adjacent spots may belong
+164
+to distinct tissue compartments. Smoothing based solely on spatial proximity can therefore blur differences across tissue
+165
+boundaries [33]. Registered hematoxylin and eosin (H&E) images complement molecular measurements by revealing morpho-
+166
+logical differences between tissue compartments. Pretrained pathology foundation models, such as HIPT and UNI, can extract
+167
+image features that support tissue compartment segmentation [20, 21] (Supplementary Methods S2.1). spDecon uses these
+168
+image features to help estimate tissue components and applies less smoothing between neighboring spots when morphological
+169
+differences suggest a tissue boundary (Methods, Section 5.1.4).
+170
+We evaluated this H&E integrative strategy using two cell-derived pseudo-spot datasets, Normal1 and Normal2, from
+171
+human normal gastric tissue profiled by Xenium [34], and three measured ST sections: mouse main olfactory bulb (MOB)
+172
+and HER2-positive breast-cancer sections G2 and H1 [1, 35, 36]. For Normal1, the fractions of constituent cells assigned
+173
+to each pathology region provided a basis for comparing inferred component weights with regional composition. MOB and
+174
+HER2ST provided anatomical-layer or pathological region labels for evaluating spatial organization and tissue boundaries.
+175
+Normal2 was assessed qualitatively using the published annotated tissue image (Supplementary Table S8). We compared
+176
+spDecon with and without histological information and benchmarked both configurations against CellPie and FAST, two
+177
+histology-informed deconvolution methods [16, 17]. We followed each method’s preprocessing workflow and evaluated com-
+178
+ponents inferred from spot-level inputs against regional fractions and anatomical or pathological annotations. Additional
+179
+comparisons with STdeconvolve, gwSPADE, SpatialCD, SPICEMIX, BayesTME, and RETROFIT [10–15] are reported in
+180
+the Supplementary Information.
+181
+In Normal1, incorporating histological information improved spDecon’s recovery of components corresponding to glandular
+182
+and muscular compartments (Fig. 3A,B). Across 5,861 common pseudo-spots, mean regional-fraction PCC increased from
+183
+0.541 to 0.603 and CCC from 0.480 to 0.561 (Fig. 3D). Agreement with the annotated tissue partition also improved:
+184
+adjusted Rand index (ARI) increased from 0.346 to 0.477 and boundary F1 from 0.298 to 0.363. Spatial maps showed clearer
+185
+compartment organization, including better delineation near a tissue transition in the enlarged view (Fig. 3A).
+186
+We used the inferred molecular profiles to identify component-associated genes and interpret these regional patterns.
+187
+Representative genes included TFF2, SLC26A3, and GKN2 for components corresponding spatially to Brunner’s glands,
+188
+duodenal surface glands, and surface epithelial glands, respectively. Their observed expression maps followed the distributions
+189
+of the associated components (Fig. 3C), consistent with their reported expression in the corresponding glandular or epithelial
+190
+populations [37–39]. Normal2 provided complementary qualitative evidence: histology integration yielded more spatially
+191
+continuous component maps around glandular and muscle–submucosal interfaces. Component-associated gene expression
+192
+provided molecular context for the recovered structures (Supplementary Figs. S4 and S5).
+193
+Histology-informed spDecon showed competitive performance relative to CellPie and FAST (Fig. 3D,E). In Normal1, its
+194
+mean regional-fraction PCC of 0.603 exceeded those of CellPie and FAST, which achieved 0.526 and 0.379, respectively.
+195
+In MOB, CellPie had higher ARI (0.645 versus 0.629) and boundary F1 (0.833 versus 0.820) than spDecon. Complete
+196
+four-method scores are reported in Supplementary Table S15. Compared with the six additional reference-free methods,
+197
+histology-informed spDecon had the highest ARI in all four quantitatively evaluated sections. It also performed best on the
+198
+reported composition metrics in Normal1 and all six regional metrics in MOB and H1 (Supplementary Fig. S3; Supplementary
+199
+Tables S16 and S17).
+200
+In HER2ST G2, adding histological information increased mean region PCC from 0.410 to 0.525 and ARI from 0.230
+201
+to 0.329, whereas whole-section boundary F1 decreased from 0.429 to 0.427. Within the selected enlarged region, local
+202
+boundary F1 increased from 0.439 to 0.759 (Fig. 3F). Observed expression of selected genes, including MGP, HLA-DRA,
+203
+and GLYATL2, provided molecular context for the corresponding components (Fig. 3G). In MOB, ARI increased from 0.521
+204
+to 0.629 and boundary F1 from 0.710 to 0.820; in H1, ARI increased from 0.373 to 0.457 and boundary F1 from 0.290 to
+205
+0.305. Whole-section maps, enlarged views, and component-associated expression patterns are presented in Supplementary
+206
+Figs. S6–S9.
+207
+2.4
+spDecon supports deconvolution across spatial molecular modalities
+208
+Spatial molecular modalities differ in their measured features and assay characteristics [3, 40]. These differences motivate a
+209
+deconvolution framework that can accommodate diverse non-negative molecular measurements without requiring a separate
+210
+likelihood model for each modality. spDecon uses a generalized-KL reconstruction objective to analyze such measurements
+211
+within a common factorization framework [41]. We evaluated this flexibility by separately analyzing spatial protein and ATAC
+212
+data. Protein-derived spatial patterns were compared with those independently inferred from RNA measurements in the same
+213
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+spDecon
+5
+tissue section, whereas ATAC-derived cell-type proportions were evaluated against ground truth in published benchmark data
+214
+sets [18].
+215
+We first asked whether protein deconvolution could recover spatial structures consistent with those independently inferred
+216
+from RNA in the same tissue section. We analyzed paired Xenium RNA and protein measurements from a human FFPE
+217
+renal cell carcinoma (RCC) section, aggregated into 1,595 paired 200 µm bins containing 405 RNA features and 27 protein
+218
+features (Fig. 4A; Supplementary Table S19). spDecon and six reference-free comparators independently decomposed each
+219
+modality into nine components. The RNA components served as a within-section comparator for the protein components,
+220
+allowing us to assess whether both assays recovered corresponding tissue compartments. H&E and pre-existing pathology
+221
+annotations provided anatomical context and did not guide fitting or component matching.
+222
+The paired analysis showed that recovery of spatial structure from RNA did not consistently extend to protein mea-
+223
+surements. Under the tested workflows, SpiceMix recovered distinct RNA components but concentrated its protein solution
+224
+in two components, leaving seven component maps at zero. Other methods retained nine nonzero protein components but
+225
+varied in their correspondence with RNA (Supplementary Fig. S10). spDecon achieved the highest mean component-weight
+226
+PCC, hotspot Dice and component-wise partition ARI among the seven methods, with PCC and Dice evaluated at locations
+227
+held out from component matching (Fig. 4B; Supplementary Table S20). BayesTME achieved a slightly higher Spearman
+228
+correlation. The cross-modal ARI matrix and matched spatial maps further showed which spDecon components recovered
+229
+corresponding tissue structures across assays (Fig. 4C,D).
+230
+The matched components also agreed with molecular markers and annotated pathology regions (Supplementary Fig. S11;
+231
+Supplementary Table S21). The strongest correspondence occurred between RNA R7 and protein P3, which tracked MS4A1
+232
+and CD20, respectively, and were both enriched in the annotated immune-infiltration region. The separate CD3E-associated
+233
+R9/P4 pair localized to the same region, consistent with distinct lymphoid components occupying an immune-rich com-
+234
+partment. R1/P8 followed epithelial-associated KRT8/KRT18 and PanCK signals, with component hotspots located pre-
+235
+dominantly in annotated tumor regions. Their enrichment over the regional background was modest, as tumor already
+236
+occupied most of the retained tissue area. The component–marker associations aided interpretation, while agreement with
+237
+independently inferred RNA patterns and external pathology annotations provided complementary support for the protein
+238
+components.
+239
+We next evaluated spDecon on spatial ATAC benchmark data sets. Ouologuem et al. systematically assessed whether
+240
+deconvolution methods developed for spatial transcriptomics could also recover cell-type mixtures from chromatin-accessibility
+241
+data. Their study demonstrated the applicability of some RNA-based methods while highlighting differences in performance
+242
+across methods and feature-selection strategies [18]. Following their deconvATAC framework, we evaluated a melanoma gold
+243
+standard derived from Slide-tags nuclei [42] and eight silver-standard designs generated from human cerebral-cortex and heart
+244
+multiome data [43, 44]. The gold standard aggregated nuclei using their experimentally measured spatial locations, whereas
+245
+the silver standards used dissociated single-cell data with simulated spatial arrangements. The silver-standard designs varied
+246
+cell density, mixture complexity and spatial zonation. Both benchmark types used 20,000 peaks selected through the published
+247
+highly variable peak procedure. Reference-free fitting used mixed ATAC counts without reference profiles, whereas reference-
+248
+based spDecon used fixed accessibility profiles derived from the same source cells (Supplementary Table S19; Methods,
+249
+Section 5.3.3).
+250
+On the melanoma gold standard, reference-free spDecon achieved the highest mean cell-type PCC and CCC and the second-
+251
+lowest whole-mixture RMSE among the reference-free methods across 353 common pseudo-spots (Fig. 4E,F; Supplementary
+252
+Table S22). It recovered the distinct distributions of the two tumor populations and plasma cells, while CD4 and CD8 T-cell
+253
+fractions remained major sources of error (Fig. 4G; Supplementary Table S23). Difficulty resolving some immune populations
+254
+from ATAC measurements was also reported in the original benchmark [18]. BayesTME achieved a lower RMSE and SpiceMix
+255
+a lower Jensen–Shannon distance.
+256
+Providing reference profiles substantially improved spDecon’s melanoma estimates, including CD4 and CD8 T-cell frac-
+257
+tions, and more closely reproduced the known mixtures (Fig. 4E–G). Reference-based fitting improved both spatial correspon-
+258
+dence and fraction accuracy relative to reference-free fitting (Supplementary Tables S22 and S23). In a separate comparison
+259
+with released benchmark scores using the published all-spot scoring convention, reference-based spDecon achieved RMSE
+260
+and Jensen–Shannon distance comparable to the leading reported results (Supplementary Table S24).
+261
+The silver standards extended this evaluation across additional tissue structures and mixture conditions. In Heart 4,
+262
+spDecon recovered distinct spatial distributions of adipocytes, lymphatic endothelial cells, mesothelial cells and ventricular
+263
+cardiomyocytes (Fig. 4H). Averaged equally across all eight designs, reference-free spDecon achieved the highest PCC and
+264
+CCC and the lowest TVD and Jensen–Shannon distance among the reference-free methods, while BayesTME achieved
+265
+the lowest RMSE. Reference-based spDecon further improved all five aggregate metrics relative to its reference-free mode
+266
+(Supplementary Table S22). Complete spatial maps are provided in Supplementary Figs. S12–S20.
+267
+These analyses support the practical applicability of spDecon across spatial molecular modalities. Protein deconvolution
+268
+recovered tissue structures supported by paired RNA measurements and pathology annotations, while ATAC benchmarks
+269
+demonstrated composition recovery under both reference settings, with improved accuracy when reference profiles were
+270
+supplied.
+271
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+6
+S. Xu, Shuaiqi Li, Shaoyu Li and D. Song
+2.5
+spDecon jointly resolves shared tissue programs and sample-specific expression variation
+272
+Joint analysis of spatial transcriptomic samples provides a common representation for comparing tissue programs across sec-
+273
+tions. mNSF uses shared gene loadings and sample-specific spatial factors to represent corresponding programs with different
+274
+spatial distributions [19]. However, corresponding tissue compartments may also differ in their molecular profiles because of
+275
+interindividual variation and condition-dependent changes in cell state. To accommodate this variation, we extended spDecon
+276
+to jointly estimate component profiles and spot-level mixture weights across samples, representing the profiles as a shared
+277
+baseline plus design-specific deviations. This formulation models patient-associated and nested condition-associated profile
+278
+differences while retaining section-specific mixture weights and spatial organization. By retaining a common component rep-
+279
+resentation, spDecon supports comparisons of expression profiles within corresponding tissue programs across heterogeneous
+280
+samples.
+281
+We applied this framework to spatial transcriptomic data from a study of colorectal cancer macro- and micrometastases,
+282
+jointly analyzing 102,544 spots from 12 liver sections across five patients [45]. Guided by the study’s patient identities and
+283
+sampling histories, we specified a hierarchical profile model, C(p,c) = Cshared + ∆(p) + δ(p,c), where ∆(p) represents patient-
+284
+associated expression differences and δ(p,c) represents differences between observed conditions within a patient. Sections from
+285
+the same patient and condition share an effective expression profile while retaining separate spatial weights. P5 and P8
+286
+contributed initial and post-treatment recurrent liver samples, whereas the other patients contributed one observed condition
+287
+each (Supplementary Methods S9.1). This design accommodates the experimental structure without prescribing which genes
+288
+or pathways should differ.
+289
+We first fitted all 17,365 genes with nonzero counts in the common measured panel to characterize the shared tissue
+290
+programs. The ten shared profiles recovered distinct sets of highly expressed, component-enriched genes that supported
+291
+component annotation (Fig. 5A). C1 contained ALB, APOA2 and ALDOB, supporting a hepatic metabolic program; C2
+292
+was enriched in immunoglobulin genes, including IGKC, IGHG1 and IGHA1; C5 contained SPP1, CD74, CTSB and LYZ,
+293
+supporting a myeloid/inflammatory program; and C10 contained COL1A1, COL1A2 and COL3A1, supporting a stromal
+294
+extracellular-matrix program.
+295
+The annotated components delineated tissue structures in the illustrated sections from P3, P4, P6 and P8, with spatial
+296
+distributions corresponding to the published pathology annotations (Fig. 5B). We examined this correspondence further for
+297
+hepatic C1 and stromal C10. Regions with high C1 weights showed high combined expression of ALB, APOA2 and ALDOB
+298
+and localized to annotated hepatic lobules. Similarly, regions with high C10 weights coincided with collagen expression and
+299
+annotated stroma (Fig. 5C). Across all 12 sections, patient-balanced mean correlations between component weights and
+300
+marker expression were 0.812 for C1 and 0.774 for C10. These concordant molecular and spatial patterns supported the
+301
+component annotations. Pathological labels were used only for evaluation and visualization and did not guide deconvolution.
+302
+Functional enrichment of the shared profiles further characterized these tissue programs. GSEA across all 17,365 fitted
+303
+genes using the 50 MSigDB Hallmark gene sets identified hepatic metabolic programs in C1, proliferation-associated programs
+304
+in tumor-associated C4, and inflammatory programs in myeloid C5 [46, 47]. Collagen-rich C10 showed enrichment of the
+305
+epithelial–mesenchymal transition gene set, consistent with its stromal extracellular-matrix program. Enrichment patterns
+306
+across all ten components are presented in Supplementary Fig. S21; the highlighted associations were consistent across both
+307
+gene-ranking schemes, with BH-adjusted q < 0.05.
+308
+We next used the condition-specific deviations δ(p,c) to interpret molecular differences within corresponding tissue pro-
+309
+grams between conditions. In P5, three initial sections and two recurrent sections collected after FOLFIRI plus bevacizumab
+310
+enabled comparison of initial and post-treatment recurrent colorectal liver metastases (CLiM). GSEA of the recurrent-minus-
+311
+initial profile contrast, δ(P5,recurrent) −δ(P5,initial), identified three representative patterns of component-associated pathway
+312
+variation (Fig. 5D). Hepatic C1 showed positive enrichment of WNT/β-catenin signaling and mitotic spindle programs, po-
+313
+tentially reflecting a repair-associated response, consistent with the role of WNT signaling in hepatic repair demonstrated
+314
+in a mouse injury model [48]. The immunoglobulin-rich component C2 showed negative enrichment of MYC targets, ox-
+315
+idative phosphorylation and mTORC1 signaling, suggesting shifts in metabolic and biosynthetic transcriptional programs.
+316
+Myeloid/inflammatory C5 showed negative enrichment of TGF-β signaling, consistent with reports of lower densities of TGF-
+317
+β-expressing macrophages in chemotherapy-treated colorectal liver metastases [49]. These contrasts illustrate how condition-
+318
+associated profile deviations summarize molecular differences within shared tissue programs. Such differences may reflect the
+319
+combined influences of treatment, recurrence, elapsed time and sampled tissue state.
+320
+Finally, we compared spatial component recovery by spDecon, which models patient- and condition-associated profile
+321
+deviations, and mNSF, which shares gene loadings across samples [19]. Both methods analyzed the same 102,544 spots
+322
+using an identical panel of 480 genes and ten components (Supplementary Methods S9.5). Under the tested configurations,
+323
+spDecon achieved higher patient-balanced mean ARI (0.5661 versus 0.4869) and NMI (0.5167 versus 0.4904), indicating
+324
+closer overall agreement with the pathology annotations. In sections with larger ARI gains, spDecon more clearly delineated
+325
+annotated tissue compartments (Fig. 5E; Supplementary Table S25). Performance varied across patients, however, with
+326
+mNSF achieving higher mean ARI and NMI in P5. Both methods only partially resolved necrotic regions in the recurrent P5
+327
+sections, potentially reflecting limited molecular signal in these areas. Together, these analyses support the use of spDecon to
+328
+characterize tissue organization across heterogeneous samples and examine molecular variation within corresponding tissue
+329
+programs.
+330
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+spDecon
+7
+2.6
+spDecon resolves tissue structures through joint multimodal deconvolution
+331
+Spatial multimodal profiling provides complementary views of tissue organization across molecular layers [3, 50]. However,
+332
+modalities differ in their ability to distinguish particular tissue compartments [51]. Limited feature coverage in targeted
+333
+protein panels and sparse chromatin-accessibility measurements can hinder deconvolution, leaving some structures less clearly
+334
+resolved than in RNA-based analyses. We therefore asked whether joint deconvolution with paired RNA measurements could
+335
+improve the delineation of these structures. spDecon models paired assays using shared spot-level component weights and
+336
+modality-specific molecular profiles, allowing both assays to inform a common spatial decomposition. It jointly estimates
+337
+the profiles and weights in reference-free analyses, or estimates the shared weights while holding the profiles fixed when
+338
+compatible references are supplied.
+339
+We first analyzed paired RNA and protein measurements from a human tonsil section profiled with Visium CytAssist,
+340
+comprising 4,908 tissue spots and 35 retained protein features. We compared reference-free joint deconvolution with separate
+341
+RNA-only and protein-only fits, using 11 components in each analysis (Fig. 6A). Several structures visible in the RNA-only
+342
+fit were weak or diffuse in the corresponding protein-only maps. Joint fitting retained these RNA-supported patterns and
+343
+made localized tissue compartments more prominent in the shared decomposition.
+344
+We next examined the measured RNA and protein signals to interpret the jointly inferred components. Several components
+345
+showed concordant enrichment across the two modalities (Fig. 6B). Spatial maps illustrated this correspondence for three
+346
+representative components: TMEM173/STING for C1, CD3E for C7, and PAX5 for C10 (Fig. 6C). For example, CD3E RNA
+347
+and protein were enriched 3.38- and 2.90-fold in C7 high-weight regions, whereas the corresponding enrichments for PAX5
+348
+in C10 regions were 3.07- and 2.23-fold. These concordant signals supported the molecular interpretation of the recovered
+349
+structures, including T-cell- and B-cell-associated components [52].
+350
+We further evaluated C10 using the pathologist-defined germinal-center (GC) annotations released with DGAT for the
+351
+same tonsil section [53]. These annotations were used only for evaluation. Joint C10 localized to the annotated GCs and
+352
+showed stronger regional contrast than the matched protein-only component (Fig. 6D). The mean component weight within
+353
+GCs increased from 0.155 in the protein-only fit to 0.321 in the joint fit, while the GC-to-other-region mean-weight ratio
+354
+increased from 6.70 to 8.84. RNA-only, protein-only and joint fits had GC AUROCs of 0.9690, 0.9720 and 0.9762, respectively;
+355
+the complete comparison is provided in Supplementary Table S26. The five protein targets examined in the DGAT study—
+356
+CD19, CXCR5, MS4A1/CD20, PAX5 and PDCD1/PD-1—also showed elevated measured abundance within the annotated
+357
+GCs, with GC-to-other-region ratios of 1.61–2.31. Their spatial distributions supported the protein-level interpretation of
+358
+the GC-associated component. Joint fitting therefore made the GC-associated signal more prominent while maintaining
+359
+correspondence with the measured protein patterns.
+360
+We next evaluated joint RNA–ATAC deconvolution in a postnatal day 22 (P22) mouse brain section containing 9,215
+361
+matched locations [3]. In this analysis, we used reference-based deconvolution with separate scRNA-seq and snATAC-seq
+362
+reference profiles harmonized into ten broad cell classes [54, 55]. RNA-only and ATAC-only fits used their corresponding
+363
+reference profiles, whereas joint fitting incorporated both references to estimate shared spatial weights. Component indices
+364
+followed the same reference ordering in all three fits. Even with reference information, several regional patterns remained
+365
+weakly resolved in the ATAC-only fit. Among the six components displayed in Fig. 6E, joint fitting more clearly delineated
+366
+cortical and striatal patterns and retained the arcuate structure.
+367
+To examine spatial correspondence across modalities, we compared selected joint component maps with measured RNA
+368
+expression and author-provided ATAC gene activity scores (GAS) for region-associated genes excluded from fitting (Fig. 6F).
+369
+C6 followed the Mbp-associated arcuate pattern, C1 followed the peripheral Mef2c pattern, and C3 delineated the Pde10a-
+370
+associated striatal domain. C5 also showed spatial correspondence with the Dlx1 GAS pattern. Together, the reference-free
+371
+RNA–protein and reference-based RNA–ATAC analyses illustrate how paired RNA measurements can support a shared
+372
+spatial decomposition and improve the delineation of tissue structures that are less apparent in the other modality alone.
+373
+3
+Discussion
+374
+spDecon provides a unified framework for spatial molecular deconvolution across reference-free, reference-based, histology-
+375
+informed, multi-sample and paired multi-omics settings. The same mixture model supports deconvolution with or without
+376
+reference profiles and can incorporate histology or jointly analyze multiple samples or paired modalities. Across the evaluated
+377
+datasets, spDecon supported the recovery of known molecular mixtures, the delineation of tissue compartments and the
+378
+comparison of component-associated molecular features across samples and modalities. These applications illustrate how a
+379
+common mixture model can connect molecular deconvolution with the interpretation of spatial tissue organization across
+380
+experimental designs.
+381
+The RNA benchmarks highlight the importance of initialization for reference-free recovery. Structured starting represen-
+382
+tations, independent branch fits and consensus refinement improved accuracy and reduced variation across numerical seeds
+383
+relative to random initialization. The advantage persisted against controls using multiple random starts, supporting the com-
+384
+plete initialization and consensus workflow. Coordinate-based spatial regularization further reduced composition error across
+385
+the evaluated datasets, although its effects varied across metrics. Together, these analyses show that starting representations
+386
+and spatial constraints make distinct contributions to practical inference. Supplied reference profiles provide another source
+387
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+8
+S. Xu, Shuaiqi Li, Shaoyu Li and D. Song
+of information, preserving known component identities while reducing estimation to their spatial contributions; performance
+388
+nevertheless remains dependent on reference suitability and feature selection.
+389
+Integrating histology linked molecular decomposition to tissue morphology. Incorporating image-derived representations
+390
+improved regional agreement across the evaluated sections and boundary delineation in three of the four quantitatively
+391
+evaluated sections. Component-associated genes provided molecular context for the recovered compartments. The multi-
+392
+sample extension addressed a complementary goal: comparing corresponding tissue programs while allowing their molecular
+393
+profiles to vary. In colorectal liver metastases, shared profiles captured hepatic, immune and stromal programs across sections,
+394
+while nested deviations allowed examination of condition-associated molecular differences within these programs. Initial–
+395
+recurrent contrasts further highlighted component-specific pathway differences within these tissue programs.
+396
+The cross-modal analyses extended the framework beyond RNA. Independently inferred protein components showed
+397
+correspondence with paired RNA patterns and pathology annotations, whereas ATAC benchmarks directly assessed recovery
+398
+against known cell-type mixtures. Joint fitting used paired RNA information to delineate structures that were less apparent
+399
+in protein-only or ATAC-only analyses. In tonsil, external germinal-center annotations provided anatomical support for a
+400
+joint component, complementing its molecular interpretation. These applications demonstrate different uses of multimodal
+401
+measurements: independent decomposition assesses correspondence across assays, while shared-weight fitting combines their
+402
+information into a common spatial representation.
+403
+Several limitations may affect the resolution and interpretation of these decompositions. Many benchmarks used a com-
+404
+ponent number K supplied by known annotations to compare methods at a common resolution. These comparisons did not
+405
+test whether that resolution could be inferred from the mixtures alone. Protein-only reconstruction cross-validation selected
+406
+K for RCC (Supplementary Methods S7), but predictive reconstruction does not establish biological granularity. Consen-
+407
+sus improves numerical stability at a fixed K without resolving uncertainty in its choice. Latent components can represent
+408
+cell populations, states or tissue programs, and marker agreement alone does not uniquely identify them. Markers selected
+409
+from fitted profiles and spatial correspondence assessed after fitting support interpretation, but neither provides independent
+410
+validation of component identities. The estimated weights represent molecular signal contributions and require appropriate
+411
+calibration before they can be interpreted as cell-number fractions.
+412
+Recovery from non-RNA measurements also remains uneven. Limited protein panels and sparse accessibility measurements
+413
+can make related populations difficult to distinguish, as illustrated by the reference-free CD4 and CD8 T-cell estimates in
+414
+the melanoma ATAC benchmark (Fig. 4E–G). The generalized-KL objective accommodates non-negative measurements but
+415
+does not explicitly model assay-specific background or feature uncertainty. Agreement with RNA-derived patterns provides
+416
+complementary support for protein components; independent composition or anatomical measurements are needed to establish
+417
+accuracy. Performance without RNA also requires separate evaluation, as gains from RNA-assisted joint fitting do not establish
+418
+equivalent performance in its absence.
+419
+Integrating histology, multiple samples or paired modalities also requires assumptions about how spatial and molecular
+420
+patterns are related across these data sources. Morphological similarity does not necessarily imply identical molecular compo-
+421
+sition, and sample-associated profile deviations may reflect both technical and biological variation. Shared spatial weights can
+422
+help recover common structures but may incompletely capture patterns specific to one modality. Future work should evaluate
+423
+component stability across neighboring values of K, sensitivity to coupling strengths and reproducibility across independent
+424
+samples, while developing assay-specific measurement models. These developments would strengthen the use of a common
+425
+deconvolution framework to connect spatial molecular mixtures with tissue architecture and variation within corresponding
+426
+biological programs.
+427
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+spDecon
+9
+4
+Figures
+428
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+10
+S. Xu, Shuaiqi Li, Shaoyu Li and D. Song
+Fig. 1: Overview of the
+spDecon
+framework. A,
+Reference-free spatial
+deconvolution. Three structured
+initializations—all-feature, highly variable feature and molecular profile-based—provide starting molecular profiles C and
+spatial component weights P. Each is fitted independently to the full molecular feature panel using constrained generalized-
+KL optimization. Component alignment and averaging produce a consensus initialization (C0, P0) for final joint refinement
+with spatial regularization. B, Reference-based spatial deconvolution. Annotated single-cell data provide normalized
+cell-type signatures Cref using selected marker genes or all shared features. spDecon fixes C = Cref and estimates P using the
+molecular reconstruction term. C, Histology-informed reference-free deconvolution. HIPT and UNI features extracted
+from registered H&E images are clustered and aggregated within spots to construct morphology summaries QHE. Molecular
+and morphology profiles, C and H, are jointly estimated with shared spatial weights P. Morphological similarity also guides
+spatial coupling between neighboring spots. The central schematic objective combines molecular reconstruction, morphology
+reconstruction and spatial regularization. Here, D denotes generalized-KL divergence, ts is the measured signal total at spot
+s, and λI and λS control the morphology and spatial terms. D, Multi-sample and multi-omics spatial deconvolution.
+Corresponding components are linked through shared molecular profiles and signed deviations associated with the experi-
+mental design. The illustration includes group-level deviations ∆(a) and nested deviations δ(a,b), where b ∈Ba indexes levels
+within group a. Each data block r uses the deviations corresponding to its assigned levels a(r) and b(r). Centering constraints
+define the shared–deviation decomposition, while effective molecular profiles and spatial weights remain non-negative. The
+joint objective combines molecular reconstruction, profile-deviation penalties and spatial regularization. Separate sections
+retain their own spatial weights, whereas paired modalities can share weights at matched locations. Comparable profiles
+˜︁C(r) equal C(r) for the common-panel illustration; cross-modal coupling uses matched, scaled features. Bars illustrate signed
+profile changes, and the matrix cartoons omit spot-total scaling.
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+spDecon
+11
+Fig. 2: Reference-free and reference-based deconvolution of RNA pseudo-spots. A, Reference-free performance
+across seven data sets, measured by proportion PCC and CCC, RMSE, TVD, base-2 JSD and molecular-profile PCC.
+Symbols show data-set means over three numerical seeds; white diamonds indicate the equally weighted mean across data
+sets. B, Cell-type–component PCC matrices for cerebellum (11 cell types; 1,000 pseudo-spots). Rows represent true cell types
+and columns represent estimated components matched for evaluation. colors show correlations across spots; outlined diagonal
+entries indicate matched pairs. All methods use numerical seed 1. C, Reference-based performance in Xenium lymph node,
+MERFISH liver and STARmap. Symbols show data-set-specific RMSE, MAE and proportion PCC; vertical lines are visual
+guides. PCC is calculated across spots for each cell type and averaged across types. The STARmap reference is derived
+from the cells used to construct the target mixtures. D, Per-spot performance on 189 STARmap pseudo-spots using an
+independent Allen mouse cortical scRNA-seq reference for all reference-based methods, alongside reference-free spDecon.
+Scores are calculated across the 12 shared cell types within each spot; reference-free scores are averaged over three numerical
+seeds. Points represent spots and white diamonds indicate means. E, Ground-truth and estimated STARmap compositions
+for the comparison in D. Each pie represents one pseudo-spot; colors denote matched cell types and gray indicates unscored
+composition. Reference-free spDecon uses numerical seed 0. In C–E, reference-based spDecon uses COSG top50 markers
+without spatial regularization. In A,D, boxes show the interquartile range (IQR), center lines the median, and whiskers
+the most extreme observations within 1.5 × IQR of the box limits. PCC, Pearson correlation coefficient; CCC, concordance
+correlation coefficient; RMSE, root mean squared error; MAE, mean absolute error; TVD, total variation distance; JSD,
+Jensen–Shannon divergence.
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+12
+S. Xu, Shuaiqi Li, Shaoyu Li and D. Song
+Fig. 3: Histology-informed recovery of regional composition and tissue boundaries. A, Registered H&E, regional
+cell fractions and spDecon estimates with and without H&E in Normal1 pseudo-spots. B, Region-wise Pearson correlations
+(PCCs) between estimated and annotated regional fractions. C, Representative component weights (top) and observed
+expression of associated genes (bottom) in Normal1. D, Regional-fraction PCC and concordance correlation coefficient (CCC)
+for four methods on 5,861 common Normal1 pseudo-spots. Points represent 13 matched regions. Boxes show the interquartile
+range (IQR), center lines the median, whiskers the most extreme values within 1.5 IQR, and white diamonds the mean.
+CellPie factor weights were normalized for comparison. E, Whole-section adjusted Rand index (ARI) and boundary F1 for
+MOB, G2, H1 and Normal1, evaluated on 260, 402, 530 and 5,861 common spots, respectively. Predicted labels are defined
+by the maximum-weight component. Boundary F1 compares predicted and annotated cross-region edges on the same spatial
+graph. F, Registered H&E, annotated regions and paired spDecon estimates in HER2ST G2. G, Representative component
+weights (top) and observed expression of associated genes (bottom) in G2.
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+spDecon
+13
+Fig. 4: Mixture recovery across RNA, protein and chromatin accessibility. A H&E image and pathology annotations
+for the RCC section. B RNA–protein correspondence measured by hotspot Dice, component-weight PCC and component-wise
+partition ARI. Points represent components; PCC and Dice average four held-out matching folds, whereas ARI uses full-data
+matching. C spDecon component-versus-rest ARI matrix. Circle color indicates signed ARI, area its magnitude and outlines
+the matched pairs. D Spatial weights of nine matched spDecon pairs, with RNA above protein, normalized to each pair’s joint
+maximum. Labels report full-data PCC and hotspot Dice. E Ground-truth and estimated melanoma ATAC compositions for
+both spDecon modes, retaining all ten cell types. F Gold-standard PCC, CCC and RMSE across 353 common pseudo-spots.
+Points represent cell types; diamonds indicate mean PCC/CCC or whole-mixture RMSE. G Melanoma fractions for CD8 and
+CD4 T cells, two tumor populations and plasma cells, comparing ground truth, both spDecon modes and six reference-free
+comparators. H Selected adipocyte, lymphatic endothelial, mesothelial and ventricular cardiomyocyte fractions in Heart 4.
+Maps in G and H use full-data assignments, shared color scales within rows and full-mixture denominators. Reference-based
+spDecon uses same-source profiles.
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+14
+S. Xu, Shuaiqi Li, Shaoyu Li and D. Song
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+spDecon
+15
+Fig. 5: Joint deconvolution resolves shared tissue programs, patient and condition variation, and pathology
+correspondence. A Four representative genes per shared component in the all-gene fit. Equal-size circles show log2 profile
+enrichment relative to the mean of the other components; repeated genes are retained. B Pathologist annotations and
+dominant-component maps for four selected sections from P3, P4, P6 and P8. Displayed ARI/NMI compare ten components
+with eight shared pathology classes. C Pathology, hepatic C1 or stromal C10 weights, and combined measured marker RNA
+in one section per patient. Marker panels are ALB/APOA2/ALDOB and COL1A1/COL1A2/COL3A1. PCC uses all spots
+in the displayed section. Sections were selected by annotated hepatic or stromal area, independently of PCC. D P5 recurrent-
+minus-initial condition contrasts for C1, C2 and C5. Circles show the primary GSEA NES; bars show percentage changes in
+the summed expression-profile mass of each pathway. Positive and negative pathway sets are ranked separately; displayed sets
+meet both-ranking enrichment and component-support criteria. The contrast is derived from δ and does not establish causal
+treatment effects. E Matched 480-gene comparison with mNSF. Points show within-patient mean ARI/NMI across all 12
+sections. Spatial maps compare the methods in four selected sections. Global component color pairing uses fitted gene-profile
+cosine similarity without pathology; colors do not establish biological equivalence. Both methods use ten components. A–D
+use the 17,365-gene fit; E uses the separate 480-gene fits. Maps retain all spots; scoring excludes Other and unannotated
+spots. Pathology was not used in fitting.
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+16
+S. Xu, Shuaiqi Li, Shaoyu Li and D. Song
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+spDecon
+17
+Fig. 6: Joint multimodal deconvolution delineates tissue structures supported by molecular and histological
+evidence. A, Component weights from reference-free joint, RNA-only and protein-only deconvolution of human tonsil (4,908
+spots; K = 11). Assay-only components are aligned to joint components by one-to-one matching of molecular profiles. B,
+Observed RNA and protein enrichment for three selected marker targets measured in both modalities per joint component.
+Fold enrichment is the ratio of the mean measured signal in spots within the top 20% of component weights to that in the
+remaining spots. color and circle area indicate signed and absolute log2 fold enrichment, respectively. Daggers denote targets
+with less than 1.5-fold enrichment in at least one assay. C, Measured RNA and protein distributions for three representative
+component–target pairs: C1, TMEM173/STING; C7, CD3E; and C10, PAX5. D, Pathologist-annotated germinal centers
+(GCs) overlaid on H&E, spatial weights for joint C10 and its matched protein-only component, and component-weight
+distributions within GCs and other regions. Boxes indicate medians and interquartile ranges; whiskers span the full observed
+range. Lower maps show measured protein abundance for CD19, CXCR5, MS4A1/CD20, PAX5 and PDCD1/PD-1, with
+GC boundaries overlaid. Pathology annotations were used only for evaluation. E, Component weights from reference-based
+joint, RNA-only and ATAC-only deconvolution of P22 mouse brain (9,215 locations; K = 10). Six of the ten components
+are shown. All three fits use fixed molecular reference profiles and the same harmonized class ordering, so component IDs
+correspond across fits. Reference construction is detailed in Supplementary Methods S10.2. F, Selected P22 joint component
+weights alongside measured RNA expression and author-provided ATAC gene activity scores (GAS) for Mbp, Mef2c, Pde10a
+and Dlx1, illustrating spatial correspondence across modalities. All four genes were excluded from the spatial fitting matrices
+and reference feature panels.
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+18
+S. Xu, Shuaiqi Li, Shaoyu Li and D. Song
+5
+Methods
+429
+5.1
+Model formulation
+430
+spDecon represents spatial molecular measurements using a common non-negative mixture model for reference-free, reference-
+431
+based, histology-informed, multi-sample and paired multi-omics analyses. Each analysis mode specifies which molecular
+432
+profiles are estimated, fixed or coupled, and whether spatial weights are shared. The model formulations are described below;
+433
+derivations and numerical updates are provided in Supplementary Methods S1–S3.
+434
+5.1.1
+Molecular mixture model Let G ∈RF ×S
++
+contain non-negative measurements of F molecular features at S spatial
+435
+locations, hereafter referred to as spots. For a specified number of components K, the molecular profiles C ∈RF ×K
++
+and
+436
+spatial weights P ∈RK×S
++
+satisfy
+437
+Cgk, Pks ≥0,
+∑︂
+g
+Cgk = 1,
+∑︂
+k
+Pks = 1.
+(1)
+438
+For spots with positive observed totals ts = ∑︁
+g Ggs, the reconstructed measurements are
+439
+µ = CP diag(t),
+µgs = ts
+∑︂
+k
+CgkPks.
+(2)
+440
+Here, Cgk represents the relative abundance of feature g within component k, and Pks represents that component’s contri-
+441
+bution to the modeled molecular signal over the fitted feature panel at spot s. The constraints preserve each observed spot
+442
+total. Conversion to cell-number fractions additionally requires component-specific signal yields.
+443
+The molecular reconstruction loss is the generalized Kullback–Leibler (KL) divergence normalized by the total measured
+444
+signal [41]:
+445
+L(P, C) = N −1D(G∥CP diag(t)) ,
+N =
+∑︂
+s
+ts,
+D(U∥V ) =
+∑︂
+ij
+[︃
+Uij log Uij
+Vij
+−Uij + Vij
+]︃
+.
+(3)
+446
+For Uij = 0, the corresponding divergence term is Vij; a positive observation reconstructed as zero gives infinite divergence.
+447
+Normalization by N sets the scale of molecular reconstruction relative to the regularization terms (Supplementary Meth-
+448
+ods S1.1). For processed protein intensities and gene activity scores, generalized KL serves as a non-negative reconstruction
+449
+criterion rather than a raw-count likelihood.
+450
+5.1.2
+Reference-free estimation and spatial regularization Reference-free fitting jointly estimates C and P by
+451
+minimizing
+452
+Lfree(P, C) = L(P, C) + λSLTV(P),
+LTV(P) =
+∑︂
+(s,u)∈E
+asu
+[︃√︂
+∥P·s −P·u∥2
+2 + ϵ2 −ϵ
+]︃
+,
+(4)
+453
+subject to Eq. (1). The graph E contains each undirected neighbor edge once, asu ≥0 denotes its coefficient, and ϵ > 0 is a
+454
+smoothing constant. This smoothed vector total-variation penalty encourages similar component weights at neighboring spots
+455
+while permitting spatial transitions; λS ≥0 controls its strength. Spatial graphs remain within individual sections, so joint
+456
+analyses do not require cross-section registration. Graph construction and coefficient settings are specified in Supplementary
+457
+Methods S5.4, S2.2 and S3.2.
+458
+5.1.3
+Reference-based estimation Cell-type profiles derived from annotated reference cells are restricted to the fitted
+459
+feature panel and column-normalized to obtain Cref. Holding these profiles fixed preserves their cell-type identities and leaves
+460
+only the spatial weights to estimate:
+461
+ˆ︁P =
+arg min
+P ≥0, ∑︁
+k Pks=1 ∀s
+{︁
+N −1D(G∥CrefP diag(t)) + λSLTV(P)
+}︁
+.
+(5)
+462
+Setting λS = 0 gives molecular-only reference-based estimation; analysis-specific spatial settings are given in the corresponding
+463
+protocols. The reference-based RNA benchmarks used up to 50 COSG-ranked markers per reference cell type [56]. For cell-
+464
+fraction evaluation, signal weights were divided by reference-derived signal yields per cell on the fitted panel and renormalized
+465
+within spots. Reference construction and calibration are detailed in Supplementary Methods S5.6 and S8.4.
+466
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+spDecon
+19
+5.1.4
+Histology-informed estimation Frozen pretrained HIPT and UNI encoders extract features from registered H&E
+467
+images [20, 21]. Features are clustered separately for each encoder and summarized as cluster frequencies within each spot’s
+468
+capture area. Concatenating these summaries with equal encoder weights gives a fixed morphology matrix QHE ∈RM×S
++
+.
+469
+Component-specific morphology profiles H ∈RM×K
++
+share the molecular model’s spatial weights:
+470
+G ≈CP diag(t),
+QHE ≈HP.
+(6)
+471
+The histology-informed reference-free objective is
+472
+LHE(P, C, H) = L(P, C) + λI
+N
+∑︂
+s
+tsD
+(︁
+QHE
+·s⃦⃦
+HP·s
+)︁
++ λSLHE
+TV(P).
+(7)
+473
+Here, λI ≥0 controls morphology reconstruction, and weighting by ts/N gives each spot the same signal-based weighting
+474
+as in molecular reconstruction. The spatial penalty has the form in Eq. (4), with edge coefficients incorporating coordinate
+475
+proximity, morphological similarity and spot-signal weights. The molecular profiles C, morphology profiles H and weights P
+476
+are estimated jointly. The matrices C and P satisfy Eq. (1); H is non-negative, and each of its columns preserves the fixed
+477
+encoder-block totals of QHE. For each section, morphology and spatial coefficients are calibrated near the RNA consensus
+478
+using the same HIPT–UNI summaries and signal-weighting rules as in fitting. The paired arms share a spatial coefficient
+479
+calibrated on the coordinate graph. Image processing, calibration and optimization are detailed in Supplementary Methods S2.
+480
+5.1.5
+Multi-sample estimation with profile deviations Samples measured on a common feature panel share baseline
+481
+molecular profiles and retain deviations specified by the experimental design. For a nested design, let a index groups and
+482
+b ∈Ba index observed levels within group a. The effective profile for data block r is
+483
+C(r) = Cshared + ∆(a(r)) + δ(a(r),b(r)),
+∑︂
+a
+∆(a) = 0,
+∑︂
+b∈Ba
+δ(a,b) = 0
+for every a.
+(8)
+484
+For example, a(r) can denote the patient and b(r) the condition within that patient. Effective profiles C(r) and section-specific
+485
+weights P (r) are non-negative with unit column sums, whereas deviations are signed. A group with only one observed nested
+486
+level has zero within-group deviation. A single-factor design omits the nested term.
+487
+Let Θ collect the shared profile and deviations, and let P = {P (r)}. The joint objective is
+488
+Ljoint(Θ, P) =
+∑︂
+r
+wrD
+(︂
+G(r)⃦⃦⃦C(r)P (r) diag(t(r))
+)︂
++ λ∆
+∑︂
+a
+∥∆(a)∥2
+F + λδ
+∑︂
+a
+1
+|Ba|
+∑︂
+b∈Ba
+∥δ(a,b)∥2
+F
++ λSLTV({P (r)}).
+(9)
+489
+Here, t(r)
+s
+= ∑︁
+g G(r)
+gs . For the common-panel analyses, wr = 1/N, where N = ∑︁
+r,s t(r)
+s . The non-negative coefficients λ∆
+490
+and λδ control profile deviations and incorporate fixed penalty normalizers. Sections assigned to the same design levels share
+491
+effective profiles but retain separate spatial weights and graphs. Centering, identifiability and the patient/nested-condition
+492
+implementation are described in Supplementary Methods S3.
+493
+5.1.6
+Paired multi-omics estimation Paired modalities share spatial weights at matched locations while retaining
+494
+modality-specific molecular profiles. Here, r indexes modalities, and G(r) denotes measurements after fixed scaling to balance
+495
+assay totals. Stacking the measurements and profile blocks gives
+496
+G+ =
+⎡
+⎢⎣
+G(1)
+...
+G(R)
+⎤
+⎥⎦,
+C+ =
+⎡
+⎢⎣
+C(1)
+...
+C(R)
+⎤
+⎥⎦,
+µ+ = C+P diag(t+),
+(10)
+497
+where t+,s = ∑︁
+r,g G(r)
+gs and N+ = ∑︁
+s t+,s. The matrices C+ and P are non-negative with unit column sums. Profile columns
+498
+are normalized over the combined feature panel, so individual modality blocks need not have unit column sums. The shared
+499
+weights represent component contributions to the combined, assay-balanced signal.
+500
+For reference-free fitting, L matched features define comparable, feature-scaled profiles ˜︁C(r) ∈RL×K
++
+, with
+501
+Cshared = R−1 ∑︂
+r
+˜︁C(r),
+∆(r) = ˜︁C(r) −Cshared,
+∑︂
+r
+∆(r) = 0.
+(11)
+502
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+20
+S. Xu, Shuaiqi Li, Shaoyu Li and D. Song
+The objective is
+503
+Lomics = N −1
++ D(G+∥C+P diag(t+)) + λ∆
+∑︂
+r
+∥∆(r)∥2
+F + λSLTV(P).
+(12)
+504
+The coefficient λ∆≥0 controls coupling on matched, scaled features, while reconstruction retains every feature in each
+505
+fitting panel. The spatial penalty is applied once to the shared P. With compatible references, modality-specific signatures
+506
+are harmonized to a common component order and stacked into a fixed, column-normalized C+,ref. Estimation then follows
+507
+Eq. (5) with the stacked inputs and totals. Profile penalties are constant, so only P is estimated. The tonsil RNA–protein
+508
+analysis used reference-free fitting, whereas the P22 RNA–ATAC analysis used fixed references. Feature scaling, penalty
+509
+normalization and both fitting procedures are specified in Supplementary Methods S3.4.
+510
+5.2
+Initialization and optimization
+511
+5.2.1
+Structured initialization and branch fitting Reference-free fitting uses three complementary starting represen-
+512
+tations. The all-feature branch applies KL-based non-negative matrix factorization (KL-NMF) to measurements balanced
+513
+by spot totals. The variable-feature branch applies KL-NMF to features selected by clipped Pearson-residual variance. The
+514
+molecular-neighborhood branch clusters log-normalized spot profiles using principal-component analysis and Louvain clus-
+515
+tering, then refines the memberships into soft weights using Frobenius-loss NMF [41, 57, 58]. Its graph represents molecular
+516
+similarity and is distinct from the coordinate graph used for spatial regularization.
+517
+Profiles from each branch are restored to the full feature panel and converted, together with their spatial weights, to
+518
+column-normalized factors. Each branch is then fitted independently to the original measurements under the molecular KL
+519
+objective. Transformations, scale conversion and numerical constraints are described in Supplementary Methods S1.2–S1.3.
+520
+5.2.2
+Component alignment, consensus and optimization Hungarian assignment aligns the fitted components to the
+521
+all-feature branch by maximizing cosine similarity between molecular profiles [59]. Corresponding profile columns and weight
+522
+rows are reordered together, averaged equally across the three branches and renormalized to form a consensus initialization.
+523
+This use of repeated factorizations to stabilize molecular programs [60] does not require evaluation labels.
+524
+Reference-free refinement starts from the consensus unless an analysis-specific warm start is specified. Free factors are
+525
+optimized under the complete objective for the selected analysis mode. Fixed-reference analyses optimize only P, using
+526
+the starting values specified in their protocols. The molecular solver alternates projected-gradient weight updates with
+527
+non-negative profile-allocation updates. Histology and coupled-profile fits use majorization–minimization with safeguarded
+528
+acceleration. Convergence requires small stationarity residuals and relative objective changes; termination at the iteration
+529
+limit is recorded separately. Pseudocode, tolerances, fixed-reference starting values and the colorectal cancer warm start are
+530
+provided in Supplementary Methods S1, S2.4, S9.2 and the corresponding analysis protocols.
+531
+5.3
+Data sets and experimental design
+532
+5.3.1
+RNA composition benchmarks and reference conditions RNA pseudo-spots were constructed by summing
+533
+molecular counts from annotated cells. Evaluation targets comprised the realized fractions of constituent cell types and
+534
+their source-cell mean expression profiles. Spatial aggregation retained measured cell locations where available; simulated
+535
+designs sampled cells into prescribed mixtures on synthetic grids. Seven data sets were used for reference-free evaluation. The
+536
+reference-based panel comprised Xenium lymph node, MERFISH liver and STARmap. Lymph node and liver used references
+537
+from separate assays, whereas STARmap was evaluated with both a same-source reference and an independent Allen reference
+538
+[32, 61]. Data sources, mixture construction, filtering and reference preparation are detailed in Supplementary Methods S5
+539
+and Data availability.
+540
+5.3.2
+Histology benchmarks and regional targets Normal1 and Normal2 gastric pseudo-spots were constructed by
+541
+summing Xenium counts from cells within non-overlapping capture disks [34]. Normal1 provided constituent-cell fractions
+542
+assigned to pathology regions, whereas Normal2 provided qualitative image annotations. MOB and HER2ST G2/H1 supplied
+543
+measured expression, registered H&E images and regional labels [1, 35, 36]. The number of annotated regions defined the
+544
+comparison resolution, while spot-level regional labels were withheld from fitting. Capture geometry, annotation assignment
+545
+and common evaluation support are specified in Supplementary Methods S6.
+546
+5.3.3
+Independent RNA–protein correspondence and ATAC benchmarks Independent RNA–protein correspon-
+547
+dence was evaluated using paired Xenium measurements from one RCC section, aggregated into common spatial bins. Each
+548
+assay was fitted separately, and their inferred component distributions were compared without treating either assay as
+549
+ground-truth cell fractions.
+550
+Spatial ATAC benchmarks followed deconvATAC [18]. The Slide-tags melanoma benchmark retained measured tissue
+551
+geometry, while eight brain and heart designs used simulated mixtures [42–44]. ATAC counts and true cell-type fractions
+552
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+spDecon
+21
+were derived from the same constituent nuclei. Reference annotations informed peak selection, but reference profiles and paired
+553
+RNA were withheld from reference-free fitting. The fixed-reference ATAC profiles included source cells that contributed to
+554
+the target mixtures. Preparation procedures are detailed in Supplementary Methods S7 and S8.
+555
+5.3.4
+Multi-sample and paired-modality applications The colorectal cancer analysis included 12 liver sections from
+556
+five patients with published pathology annotations [45]. The all-gene analysis used patient and nested-condition profile
+557
+deviations; comparison with mNSF used a common panel of 480 genes (Supplementary Methods S9).
+558
+Paired tonsil RNA counts and isotype-normalized protein measurements were fitted without references. P22 RNA counts
+559
+and deposited ATAC gene activity scores were fitted using reference profiles harmonized into ten cell classes [3, 54, 55]. No
+560
+additional smoothing or imputation was applied to the deposited P22 gene activity scores. Feature panels, assay balancing
+561
+and assay-only control fits are specified in Supplementary Methods S10.
+562
+5.4
+Benchmarking and evaluation
+563
+5.4.1
+Comparator configurations and component numbers
+Reference-free comparators were STdeconvolve,
+564
+gwSPADE, SpatialCD, SPICEMIX, BayesTME and RETROFIT [10–15]. Reference-based RNA comparators were RCTD,
+565
+cell2location, CARD and spatialDWLS [5–8]. Histology comparisons additionally included CellPie and FAST [16, 17], and
+566
+multi-sample analysis included mNSF [19]. Methods received the same starting molecular measurements within each com-
+567
+parison, followed by their native preprocessing. Reference-free methods received the same specified component number, while
+568
+reference-based components were defined by the supplied references. Retained features and optimization budgets followed
+569
+each method’s workflow. Software versions, fitting settings and computational resources are detailed in Supplementary
+570
+Methods S4.5, S4.6 and the analysis protocols. Published reference-based ATAC scores were reported separately from local
+571
+comparisons.
+572
+Reference-free composition benchmarks specified K from the target cell types, and histology comparisons used the anno-
+573
+tated regional resolution. Protein-only reconstruction cross-validation selected K = 9 for the independent RCC comparison.
+574
+The colorectal cancer analysis used K = 10, tonsil used K = 11 based on the granularity of the RNA clustering, and P22
+575
+retained ten reference-defined cell classes. Selection procedures are detailed in the corresponding supplementary protocols.
+576
+5.4.2
+Component matching and validation design After reference-free fitting, one-to-one Hungarian assignment
+577
+matched inferred components to evaluation targets by maximizing PCC. RNA composition and histology evaluations used
+578
+the complete evaluation support for matching and retained the assignment across metrics. These scores describe recovery
+579
+on the evaluated data. Expression-profile comparisons reused the composition assignment and evaluated genes fitted by all
+580
+compared methods. Reference-based estimates retained their supplied cell-type identities.
+581
+RCC correspondence and reference-free ATAC evaluations used four spatially interleaved groups. For each group, the
+582
+component assignment was learned on the other three groups and evaluated on the held-out group. All spots entered model
+583
+fitting; only component matching was held out. RCC correlations and hotspot Dice were averaged across component–fold pairs,
+584
+whereas ATAC scores used the assembled out-of-fold matrix. RCC partition agreement used full-data matching. Separately,
+585
+protein-only selection of K held out both spots and features for reconstruction testing (Supplementary Methods S7 and S8.5).
+586
+5.4.3
+Evaluation metrics and molecular interpretation Composition recovery was evaluated using Pearson correla-
+587
+tion (PCC), concordance correlation (CCC), root-mean-square error (RMSE), mean absolute error (MAE), total variation
+588
+distance (TVD) and Jensen–Shannon measures. Expression-profile recovery used PCC over common fitted genes. Regional
+589
+evaluation compared component weights with regional fractions or indicator labels, and tissue partitions with annotations
+590
+using adjusted Rand index (ARI) and normalized mutual information (NMI). Boundary agreement was assessed using F1
+591
+and area under the receiver operating characteristic curve (AUROC). Histology partitions were defined by each spot’s largest
+592
+native component weight; normalized CellPie factors served as composition proxies. Independent RNA–protein correspon-
+593
+dence was assessed using component-weight correlations, hotspot Dice and partition agreement. Metric definitions, averaging
+594
+axes and undefined-value conventions are provided in Supplementary Methods S4. RNA and histology analyses used Jensen–
+595
+Shannon divergence, whereas ATAC analyses used its square-root distance.
+596
+Colorectal cancer marker associations and Hallmark enrichment characterized the fitted molecular profiles, separately
+597
+from their agreement with pathology annotations. Tonsil marker enrichment was calculated in regions with high component
+598
+weights. Germinal-center evaluation used independent pathologist-defined DGAT annotations [53], matched by barcode and
+599
+the original image registration; spots with missing labels were excluded from annotation-based scoring. P22 markers excluded
+600
+from fitting were used to provide descriptive anatomical context. Selected marker maps, regional enlargements and pathway
+601
+analyses were used to interpret the fitted components. Selection rules, annotation provenance and calculations are detailed
+602
+in Supplementary Methods S9.3, S9.4, S10.4 and S10.5, and the corresponding analysis protocols.
+603
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+22
+S. Xu, Shuaiqi Li, Shaoyu Li and D. Song
+5.4.4
+Numerical repeats and score aggregation Reference-free RNA scores were averaged over three numerical seeds
+604
+on fixed mixtures before averaging equally across data sets. Overall mean ranks assigned equal weight to data-set–metric
+605
+comparisons. The separate reference-free STARmap analysis also averaged three seeds. Other comparisons used one fit per
+606
+method and analysis condition. Measured-ST sections and ATAC silver designs received equal weight within their respective
+607
+summaries. Colorectal cancer scores were first averaged over sections within each patient and then equally over patients.
+608
+Numerical seeds, simulated spots and selected sections were not treated as independent biological replicates.
+609
+5.5
+Use of generative AI tools
+610
+We used OpenAI’s ChatGPT and Codex (GPT-6 Astra) for language polishing and programming assistance during the
+611
+preparation of this work. For manuscript preparation, these tools were used selectively to improve readability, clarity, and
+612
+flow while preserving the authors’ intended scientific meaning. Programming assistance was limited to code debugging,
+613
+refactoring, and implementation suggestions. The study conception, methodological design, scientific analyses, interpretation
+614
+of results, and conclusions were developed by the authors. All AI-assisted text was reviewed and revised by the authors, and
+615
+all AI-assisted code was reviewed, tested, and modified as appropriate. The authors take full responsibility for the accuracy,
+616
+integrity, and final content of the manuscript and associated code.
+617
+6
+Data availability
+618
+Public source measurements, reference data and evaluation annotations are grouped below by analysis task. Data preparation
+619
+and the construction of study-specific inputs are described in Supplementary Methods S5–S10.
+620
+For the reference-free RNA benchmark, mouse medial preoptic area (MPOA) MERFISH measurements and coordinates
+621
+are available from the original Dryad deposit [22] (https://doi.org/10.5061/dryad.8t8s248); we used the pseudo-
+622
+spot corpus distributed with STdeconvolve and SpatialCD [10, 12]. Annotated mouse kidney MERFISH data are available
+623
+from the SingleCellData (annotated) Figshare deposit [23] (https://figshare.com/articles/dataset/SingleCell
+624
+Data_annotated_/19310672). Mouse mammary scRNA-seq data are available under GEO accession GSE150580 [24]
+625
+(https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE150580). Cerebellum source cells accompanying the Slide-
+626
+seq study are available through Single Cell Portal accession SCP354 [25] (https://singlecell.broadinstitute.org/sing
+627
+le_cell/study/SCP354/slide-seq-study). Mouse lung counts and annotations are available from the Tabula Muris Senis
+628
+Figshare collection [26] (https://figshare.com/projects/Tabula_Muris_Senis/64982). Human fetal-intestine data are
+629
+available under GEO accession GSE158702 [27] (https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE158702).
+630
+The cell-count and label files used for the cerebellum and 12-post-conception-week intestinal subsets were obtained from
+631
+the RETROFIT benchmark repository [15] (https://github.com/qunhualilab/retrofit-scripts). Human lymph-
+632
+node single-cell counts, sample LNReactive BC9-10, are available from the 10x Genomics 320k scFFPE From 8 Human
+633
+Tissues 320k, 16-Plex Flex release (https://www.10xgenomics.com/datasets/320k_scFFPE_16-plex_GEM-X_FLEX). The
+634
+cell-group labels used for pseudo-spot construction are a locally annotated derivative of these measurements.
+635
+For the reference-based RNA benchmark, Xenium lymph-node measurements are available from the 10x Genomics Preview
+636
+Data: FFPE Human Lymph Node with 5K Pan Tissue and Pathways Panel release (https://www.10xgenomics.com/da
+637
+tasets/preview-data-xenium-prime-gene-expression); the Flex reference counts come from the release described
+638
+above. MERFISH liver measurements are available from the annotated Figshare deposit [23] (https://figshare.com/a
+639
+rticles/dataset/SingleCellData_annotated_/19310672), with liver single-cell references from Tabula Muris Senis
+640
+[26] (https://figshare.com/projects/Tabula_Muris_Senis/64982). STARmap measurements originated from Wang
+641
+et al. [29]; the target pseudo-spots and same-source reference are available as Dataset 10 of the Li et al. benchmark [30]
+642
+(https://github.com/QuKunLab/SpatialBenchmarking). The independent Allen V1/ALM Smart-seq reference originated
+643
+from Tasic et al. [61] (https://brain-map.org/our-research/cell-types-taxonomies/cell-types-databas
+644
+e-rna-seq-data/mouse-v1-and-alm-smart-seq) and was retrieved through the Spotless data archive [32] (https:
+645
+//doi.org/10.5281/zenodo.8211492).
+646
+For the histology analyses, normal gastric Xenium measurements and H&E images are available from the iSCALE study
+647
+[34]: Normal1, BS06-9313-1 (https://doi.org/10.5281/zenodo.15164978), and Normal2, AMS-47004 (https://doi.or
+648
+g/10.5281/zenodo.15164947). The authors’ processed pathology resources are available at https://upenn.box.com/s/cb
+649
+urekr425ibu276wyxki09q35z2o3x0. The retrieved Normal1 annotations contain region polygons; the Normal2 annotated
+650
+image was used qualitatively. Mouse olfactory bulb (MOB) Replicate 11 expression, H&E and registration files are available
+651
+from the original Spatial Research release [1] (https://www.spatialresearch.org/resources-published-datasets/do
+652
+i-10-1126science-aaf2403/), with five-layer evaluation annotations from MERINGUE [35] (https://doi.org/10.110
+653
+1/gr.271288.120). Processed HER2ST data for sections G2 and H1, including counts, H&E, coordinates and pathological
+654
+region annotations, are available from the authors’ Zenodo deposit [36] (https://doi.org/10.5281/zenodo.4751624).
+655
+The paired human renal cell carcinoma (RCC) RNA–protein measurements used for independent decomposition are
+656
+available from the 10x Genomics Xenium Protein FFPE Human Renal Carcinoma release, analyzed with Xenium Onboard
+657
+Analysis 4.0.0 (https://www.10xgenomics.com/datasets/xenium-protein-ffpe-human-renal-carcinoma).
+658
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+spDecon
+23
+The human melanoma Slide-tags multiome data underlying the ATAC gold standard are available under Single Cell Portal
+659
+accession SCP2176 [42] (https://singlecell.broadinstitute.org/single_cell/study/SCP2176/slide-tags-multi
+660
+omic-snrna-seq-snatac-seq-on-human-melanoma). The cerebral-cortex multiome data underlying Brain 1–Brain 4 are
+661
+available from Zhu et al. [43]: ATAC under GEO GSE204682 (https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc
+662
+=GSE204682) and RNA under GSE204683 (https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE204683). The
+663
+heart multiome data underlying Heart 1–Heart 4 are available through Heart Cell Atlas v2 [44] (https://www.heartcella
+664
+tlas.org/), with RNA and ATAC deposits E-MTAB-12916 (https://www.ebi.ac.uk/biostudies/arrayexpress/stud
+665
+ies/E-MTAB-12916) and E-MTAB-12919 (https://www.ebi.ac.uk/biostudies/arrayexpress/studies/E-MTAB-12919),
+666
+respectively. Processed references, benchmark resources and published comparison scores are available from the deconvATAC
+667
+Zenodo deposit [18] (https://doi.org/10.5281/zenodo.15089738); the eight silver-standard designs were reconstructed
+668
+locally using its published simulation procedure. The paired brain and heart resources supplied ATAC fragment counts and
+669
+cell annotations for these benchmarks; RNA measurements were not fitted.
+670
+The colorectal cancer macro- and micrometastasis measurements are available under GEO accession GSE294385 [45]
+671
+(https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE294385). We used 12 liver sections from five patients, with
+672
+spot-level pathology annotations from the authors’ CRC micromets ST repository (https://github.com/yliuup/CRC_micr
+673
+omets_ST), including its Meta data directory, and molecular-program gene lists from the study’s supplementary tables. The 50
+674
+MSigDB Hallmark gene sets used for enrichment analysis [47] were obtained from the frozen Enrichr MSigDB Hallmark 2020
+675
+library (https://maayanlab.cloud/Enrichr/#libraries).
+676
+The paired tonsil RNA–protein measurements, H&E image and spatial registration files are available from the 10x Ge-
+677
+nomics Visium CytAssist Gene and Protein Expression Library of Human Tonsil with Add-on Antibodies, H&E, 6.5 mm
+678
+(FFPE) release (https://www.10xgenomics.com/datasets/visium-cytassist-gene-and-protein-expression-libra
+679
+ry-of-human-tonsil-with-add-on-antibodies-h-e-6-5-mm-ffpe-2-standard). We used the official Space Ranger 2.1.0
+680
+outputs, including the isotype-normalized protein measurements. The independent pathologist-defined GC annotations came
+681
+from the DGAT data release [53], linked from https://github.com/osmanbeyoglulab/DGAT: Tonsil AddOns ADT.h5ad,
+682
+field obs/pathology, for the same tonsil section.
+683
+Paired P22 mouse-brain RNA and ATAC data from Zhang et al. [3] are available under GEO accession GSE205055
+684
+(https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE205055). The joint analysis used RNA counts and the
+685
+authors’ deposited gene activity scores from the P22mousebrain spatial RNA ATAC.rds object distributed through their
+686
+UCSC Cell Browser release (https://cells.ucsc.edu/brain-spatial-omics/p22-atac/). The external RNA reference
+687
+was the Zeisel mouse nervous-system atlas [54], retrieved through the Bioconductor scRNAseq/ExperimentHub resource
+688
+scRNAseq/zeisel-nervous/2.6.0 (https://bioconductor.org/packages/scRNAseq). The external ATAC reference
+689
+comprised Snap gene-count matrices and published annotations from the Li mouse cerebrum atlas [55], available through
+690
+CATlas (https://catlas.org/mousebrain/; Snap files at https://catlas.org/catlasv1/catlas_downloads/mousebr
+691
+ain/snap/).
+692
+7
+Code availability
+693
+The spDecon Python package is available at https://github.com/dsong-lab/spDecon.
+694
+8
+Competing interests
+695
+The authors declare no competing interests.
+696
+9
+Acknowledgments
+697
+The authors appreciate the comments and feedback from members of the DS Lab at UConn Health (https://dsong-lab.g
+698
+ithub.io/).
+699
+Author contributions: S.X. and D.S. conceived the study. S.X. and D.S. wrote the manuscript. Shaoyu Li and D.S. revised
+700
+the manuscript. S.X. developed the spDecon software. S.X. performed the data analyses. Shuaiqi Li contributed to discussions
+701
+on real-data applications.
+702
+10
+Funding
+703
+This work was supported by UConn Health faculty start-up funds (to D.S.).
+704
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+24
+S. Xu, Shuaiqi Li, Shaoyu Li and D. Song
+References
+705
+[1]
+Patrik L St˚ahl et al. “Visualization and analysis of gene expression in tissue sections by spatial transcriptomics”. In:
+706
+Science 353.6294 (2016), pp. 78–82.
+707
+[2]
+Yang Liu et al. “High-spatial-resolution multi-omics sequencing via deterministic barcoding in tissue”. In: Cell 183.6
+708
+(2020), pp. 1665–1681.
+709
+[3]
+Di Zhang et al. “Spatial epigenome–transcriptome co-profiling of mammalian tissues”. In: Nature 616.7955 (2023),
+710
+pp. 113–122.
+711
+[4]
+Michelli Faria de Oliveira et al. “High-definition spatial transcriptomic profiling of immune cell populations in colorectal
+712
+cancer”. In: Nature genetics 57.6 (2025), pp. 1512–1523.
+713
+[5]
+Dylan M Cable et al. “Robust decomposition of cell type mixtures in spatial transcriptomics”. In: Nature biotechnology
+714
+40.4 (2022), pp. 517–526.
+715
+[6]
+Vitalii Kleshchevnikov et al. “Cell2location maps fine-grained cell types in spatial transcriptomics”. In: Nature biotech-
+716
+nology 40.5 (2022), pp. 661–671.
+717
+[7]
+Rui Dong and Guo-Cheng Yuan. “SpatialDWLS: accurate deconvolution of spatial transcriptomic data”. In: Genome
+718
+biology 22.1 (2021), p. 145.
+719
+[8]
+Ying Ma and Xiang Zhou. “Spatially informed cell-type deconvolution for spatial transcriptomics”. In: Nature biotech-
+720
+nology 40.9 (2022), pp. 1349–1359.
+721
+[9]
+H Li et al. A comprehensive benchmarking with practical guidelines for cellular deconvolution of spatial transcriptomics.
+722
+Nat. Commun. 14, 1548. 2023.
+723
+[10]
+Brendan F Miller et al. “Reference-free cell type deconvolution of multi-cellular pixel-resolution spatially resolved
+724
+transcriptomics data”. In: Nature communications 13.1 (2022), p. 2339.
+725
+[11]
+Aoqi Xie, Nina G Steele, and Yuehua Cui. “gwSPADE: gene frequency-weighted reference-free deconvolution in spatial
+726
+transcriptomics”. In: Nucleic acids research 53.18 (2025), gkaf966.
+727
+[12]
+Phuong Vo and Yuehua Cui. “Spatially informed reference-free cell-type deconvolution for spatial transcriptomics with
+728
+SpatialCD”. In: Genome Research 36.7 (2026), pp. 1455–1465.
+729
+[13]
+Benjamin Chidester et al. “SPICEMIX enables integrative single-cell spatial modeling of cell identity”. In: Nature
+730
+genetics 55.1 (2023), pp. 78–88.
+731
+[14]
+Haoran Zhang et al. “BayesTME: an end-to-end method for multiscale spatial transcriptional profiling of the tissue
+732
+microenvironment”. In: Cell systems 14.7 (2023), pp. 605–619.
+733
+[15]
+Roopali Singh et al. “RETROFIT: reference-free deconvolution of cell-type mixtures in spatial transcriptomics”. In:
+734
+Nature Communications (2026).
+735
+[16]
+Sokratia Georgaka et al. “CellPie: a scalable spatial transcriptomics factor discovery method via joint non-negative
+736
+matrix factorization”. In: Nucleic acids research 53.6 (2025), gkaf251.
+737
+[17]
+Meng Zhang et al. “Flexible analysis of spatial transcriptomics data (FAST): a deconvolution approach”. In: BMC
+738
+bioinformatics 26.1 (2025), p. 35.
+739
+[18]
+Sarah Ouologuem et al. “Spatial transcriptomics deconvolution methods generalize well to spatial chromatin accessibility
+740
+data”. In: Bioinformatics 41.Supplement 1 (2025), pp. i314–i322.
+741
+[19]
+Yi Wang et al. “mNSF: multi-sample non-negative spatial factorization”. In: Genome biology 26.1 (2025), p. 149.
+742
+[20]
+Richard J Chen et al. “Scaling vision transformers to gigapixel images via hierarchical self-supervised learning”. In:
+743
+2022 IEEE/CVF conference on computer vision and pattern recognition (CVPR). IEEE. 2022, pp. 16123–16134.
+744
+[21]
+Richard J Chen et al. “Towards a general-purpose foundation model for computational pathology”. In: Nature medicine
+745
+30.3 (2024), pp. 850–862.
+746
+[22]
+Jeffrey R Moffitt et al. “Molecular, spatial, and functional single-cell profiling of the hypothalamic preoptic region”. In:
+747
+Science 362.6416 (2018), eaau5324.
+748
+[23]
+Jonathan Liu et al. “Concordance of MERFISH spatial transcriptomics with bulk and single-cell RNA sequencing”. In:
+749
+Life science alliance 6.1 (2023), e202201701.
+750
+[24]
+Carman Man-Chung Li et al. “Aging-associated alterations in mammary epithelia and stroma revealed by single-cell
+751
+RNA sequencing”. In: Cell reports 33.13 (2020).
+752
+[25]
+Samuel G Rodriques et al. “Slide-seq: A scalable technology for measuring genome-wide expression at high spatial
+753
+resolution”. In: Science 363.6434 (2019), pp. 1463–1467.
+754
+[26]
+“A single-cell transcriptomic atlas characterizes ageing tissues in the mouse”. In: Nature 583.7817 (2020), pp. 590–595.
+755
+[27]
+David Fawkner-Corbett et al. “Spatiotemporal analysis of human intestinal development at single-cell resolution”. In:
+756
+Cell 184.3 (2021), pp. 810–826.
+757
+[28]
+10x Genomics. 320k scFFPE From 8 Human Tissues 320k, 16-Plex. https://www.10xgenomics.com/datasets/320k_
+758
+scFFPE_16-plex_GEM-X_FLEX. Flex dataset; analyzed using Cell Ranger v9.0.0. Published December 3, 2024. Dec.
+759
+2024.
+760
+[29]
+Xiao Wang et al. “Three-dimensional intact-tissue sequencing of single-cell transcriptional states”. In: Science 361.6400
+761
+(2018), eaat5691.
+762
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+spDecon
+25
+[30]
+Bin Li et al. “Benchmarking spatial and single-cell transcriptomics integration methods for transcript distribution
+763
+prediction and cell type deconvolution”. In: Nature methods 19.6 (2022), pp. 662–670.
+764
+[31]
+Jiawen Chen et al. “A comprehensive comparison on cell-type composition inference for spatial transcriptomics data”.
+765
+In: Briefings in bioinformatics 23.4 (2022), bbac245.
+766
+[32]
+Chananchida Sang-Aram et al. “Spotless, a reproducible pipeline for benchmarking cell type deconvolution in spatial
+767
+transcriptomics”. In: elife 12 (2024), RP88431.
+768
+[33]
+Jiayu Su et al. “Smoother: a unified and modular framework for incorporating structural dependency in spatial omics
+769
+data”. In: Genome Biology 24.1 (2023), p. 291.
+770
+[34]
+Amelia Schroeder et al. “Scaling up spatial transcriptomics for large-sized tissues: uncovering cellular-level tissue ar-
+771
+chitecture beyond conventional platforms with iSCALE”. In: Nature methods 22.9 (2025), pp. 1911–1922.
+772
+[35]
+Brendan F Miller et al. “Characterizing spatial gene expression heterogeneity in spatially resolved single-cell transcrip-
+773
+tomic data with nonuniform cellular densities”. In: Genome research 31.10 (2021), pp. 1843–1855.
+774
+[36]
+Alma Andersson et al. “Spatial deconvolution of HER2-positive breast cancer delineates tumor-associated cell type
+775
+interactions”. In: Nature communications 12.1 (2021), p. 6012.
+776
+[37]
+RJ Longman et al. “Coordinated localisation of mucins and trefoil peptides in the ulcer associated cell lineage and the
+777
+gastrointestinal mucosa”. In: Gut 47.6 (2000), pp. 792–800.
+778
+[38]
+Jessica B Sarthi et al. “DRA involvement in linaclotide-stimulated bicarbonate secretion during loss of CFTR function”.
+779
+In: JCI insight 9.14 (2024), e172364.
+780
+[39]
+Irina Kouznetsova et al. “Biosynthesis of gastrokine-2 in the human gastric mucosa: restricted spatial expression along
+781
+the antral gland axis and differential interaction with TFF1, TFF2 and mucins”. In: Cellular Physiology and Biochem-
+782
+istry 20.6 (2007), pp. 899–908.
+783
+[40]
+Sanja Vickovic et al. “SM-Omics is an automated platform for high-throughput spatial multi-omics”. In: Nature com-
+784
+munications 13.1 (2022), p. 795.
+785
+[41]
+Daniel Lee and H Sebastian Seung. “Algorithms for non-negative matrix factorization”. In: Advances in neural infor-
+786
+mation processing systems 13 (2000).
+787
+[42]
+Andrew JC Russell et al. “Slide-tags enables single-nucleus barcoding for multimodal spatial genomics”. In: Nature
+788
+625.7993 (2024), pp. 101–109.
+789
+[43]
+Kaiyi Zhu et al. “Multi-omic profiling of the developing human cerebral cortex at the single-cell level”. In: Science
+790
+advances 9.41 (2023), eadg3754.
+791
+[44]
+Kazumasa Kanemaru et al. “Spatially resolved multiomics of human cardiac niches”. In: Nature 619.7971 (2023),
+792
+pp. 801–810.
+793
+[45]
+Yang Liu et al. “Spatial multi-omics landscape of colorectal cancer macro-and micrometastases”. In: Cancer cell (2026).
+794
+[46]
+Aravind Subramanian et al. “Gene set enrichment analysis: a knowledge-based approach for interpreting genome-wide
+795
+expression profiles”. In: Proceedings of the national academy of sciences 102.43 (2005), pp. 15545–15550.
+796
+[47]
+Arthur Liberzon et al. “The molecular signatures database hallmark gene set collection”. In: Cell systems 1.6 (2015),
+797
+pp. 417–425.
+798
+[48]
+Ludan Zhao et al. “Tissue repair in the mouse liver following acute carbon tetrachloride depends on injury-induced
+799
+Wnt/β-catenin signaling”. In: Hepatology 69.6 (2019), pp. 2623–2635.
+800
+[49]
+Isha Khanduri et al. “New insights into macrophage polarization and its prognostic role in patients with colorectal
+801
+cancer liver metastasis”. In: BJC reports 2.1 (2024), p. 37.
+802
+[50]
+Yang Liu et al. “High-plex protein and whole transcriptome co-mapping at cellular resolution with spatial CITE-seq”.
+803
+In: Nature Biotechnology 41.10 (2023), pp. 1405–1409.
+804
+[51]
+Yahui Long et al. “Deciphering spatial domains from spatial multi-omics with SpatialGlue”. In: Nature methods 21.9
+805
+(2024), pp. 1658–1667.
+806
+[52]
+Ramon Massoni-Badosa et al. “An atlas of cells in the human tonsil”. In: Immunity 57.2 (2024), pp. 379–399.
+807
+[53]
+Haoyu Wang et al. “DGAT: a dual-graph attention network for inferring spatial protein landscapes from transcrip-
+808
+tomics”. In: Nature Communications (2026).
+809
+[54]
+Amit Zeisel et al. “Molecular architecture of the mouse nervous system”. In: Cell 174.4 (2018), pp. 999–1014.
+810
+[55]
+Yang Eric Li et al. “An atlas of gene regulatory elements in adult mouse cerebrum”. In: Nature 598.7879 (2021),
+811
+pp. 129–136.
+812
+[56]
+Min Dai, Xiaobing Pei, and Xiu-Jie Wang. “Accurate and fast cell marker gene identification with COSG”. In: Briefings
+813
+in bioinformatics 23.2 (2022), bbab579.
+814
+[57]
+Christos Boutsidis and Efstratios Gallopoulos. “SVD based initialization: A head start for nonnegative matrix factor-
+815
+ization”. In: Pattern recognition 41.4 (2008), pp. 1350–1362.
+816
+[58]
+Vincent D Blondel et al. “Fast unfolding of communities in large networks”. In: Journal of statistical mechanics: theory
+817
+and experiment 2008.10 (2008), P10008.
+818
+[59]
+Harold W Kuhn. “The Hungarian method for the assignment problem”. In: Naval research logistics quarterly 2.1-2
+819
+(1955), pp. 83–97.
+820
+[60]
+Dylan Kotliar et al. “Identifying gene expression programs of cell-type identity and cellular activity with single-cell
+821
+RNA-Seq”. In: Elife 8 (2019), e43803.
+822
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 
+
+
+26
+S. Xu, Shuaiqi Li, Shaoyu Li and D. Song
+[61]
+Bosiljka Tasic et al. “Shared and distinct transcriptomic cell types across neocortical areas”. In: Nature 563.7729 (2018),
+823
+pp. 72–78.
+824
+[62]
+Daiwei Zhang et al. “Inferring super-resolution tissue architecture by integrating spatial transcriptomics with histology”.
+825
+In: Nature biotechnology 42.9 (2024), pp. 1372–1377.
+826
+[63]
+Ravi Varadhan and Christophe Roland. “Simple and globally convergent methods for accelerating the convergence of
+827
+any EM algorithm”. In: Scandinavian Journal of Statistics 35.2 (2008), pp. 335–353.
+828
+[64]
+Ruben Dries et al. “Giotto: a toolbox for integrative analysis and visualization of spatial expression data”. In: Genome
+829
+biology 22.1 (2021), p. 78.
+830
+[65]
+Michael Quante et al. “TFF2 mRNA transcript expression marks a gland progenitor cell of the gastric oxyntic mucosa”.
+831
+In: Gastroenterology 139.6 (2010), pp. 2018–2027.
+832
+[66]
+Rasa Elmentaite et al. “Cells of the human intestinal tract mapped across space and time”. In: Nature 597.7875 (2021),
+833
+pp. 250–255.
+834
+.
+CC-BY 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 5, 2026. 
+; 
+https://doi.org/10.64898/2026.12.03.771269
+doi: 
+bioRxiv preprint 

@@ -1,0 +1,728 @@
+Title: Multimodal Learning for Survival Prediction in Lung Adenocarcinoma
+
+URL Source: https://www.biorxiv.org/content/10.64898/2026.12.03.771179v1.full.pdf
+
+Number of Pages: 21
+
+Markdown Content:
+# MULTIMODAL LEARNING FOR SURVIVAL PREDICTION IN LUNG 
+
+# ADENOCARCINOMA 
+
+Tarak Nandi †
+
+Data Science and Learning Division Argonne National Laboratory Lemont, IL 60439 
+
+tnandi@anl.gov 
+
+John Wu †
+
+Data Science and Learning Division Argonne National Laboratory Lemont, IL 60439 
+
+johnzhouyang.wu@anl.gov 
+
+Andrew Farrell 
+
+Computing and Computational Sciences Directorate Oak Ridge National Laboratory Oak Ridge, Tennessee 37830 
+
+farrellja@ornl.gov 
+
+Heidi Hanson 
+
+Computing and Computational Sciences Directorate Oak Ridge National Laboratory Oak Ridge, Tennessee 37830 
+
+hansonha@ornl.gov 
+
+Ravi Madduri *
+
+Data Science and Learning Division Argonne National Laboratory Lemont, IL 60439 
+
+madduri@anl.gov 
+
+December 3, 2026 
+
+# ABSTRACT 
+
+Lung cancer is the leading cause of cancer-related mortality worldwide, and adenocarcinoma is the most prevalent subtype. The standard approach for the diagnosis and prognosis of lung adeno-carcinoma (LUAD) involves analyzing hematoxylin and eosin (H&E) stained whole slide images (WSIs), alongside RNA sequencing (RNA-Seq) data. However, predicting patient survival remains a significant challenge when using these data modalities individually. In this study, we develop a multimodal learning framework that integrates information from WSI and bulk RNA-Seq data, which leads to improved survival prediction. We employ deep learning encoders to create representations of the data from the two modalities, gradient-boosted regression trees trained with the Cox proportional hazards loss to predict survival outcomes, and multimodal deep learning with a custom survival objective to enable pathway level interpretation via integrated gradients to obtain feature attributions. We demonstrate that incorporating both modalities improves survival prediction substantially com-pared to using either modality alone, highlighting the benefits of multimodal learning in capturing complementary prognostic information. Furthermore, utilizing both modalities for our multimodal deep learning approach, we successfully highlighted pathways consistent with canonical oncogenic processes relevant to LUAD progression. 
+
+# 1 Introduction 
+
+Lung cancer is the most frequently diagnosed cancer type and remains the leading cause of cancer-related mortality worldwide. Among these patients, lung adenocarcinoma (LUAD), a subtype of non-small cell lung cancer (NSCLC), is most common, accounting for approximately 45% of all lung cancers in men and 60% in women globally [1]. 
+
+> †
+
+These authors contributed equally to this work. 
+
+> *
+
+Corresponding author: madduri@anl.gov 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 Unlike small cell lung cancer (SCLC) or squamous cell carcinoma, which are strongly linked to smoking [2], LUAD is frequently observed in non-smokers, particularly men, and is classified as a malignant epithelial tumor characterized by glandular differentiation[3]. Histopathological evaluation using hematoxylin and eosin (H&E) staining is widely used for lung cancer diagnosis and prognosis. H&E stained whole slide images (WSI) reveal key histological features that guide classification and treatment planning. The growing integration of digital pathology and artificial intelligence (AI) in clinical practice has enhanced diagnostic accuracy, with AI models assisting pathologists by identifying subtle histopathological features that may be overlooked in manual evaluations[4]. Intratumoral heterogeneity presents a significant challenge in survival prediction[5], and effective integration of information from heterogeneous tumor regions is important for improving prognostic accuracy. Bulk RNA-Seq data, capturing gene expression profiles from tissue samples, is also widely used for lung cancer diagnosis and prognosis, offering insights into molecular activity, signaling pathways, and disease states. Gene expression signatures derived from RNA-Seq data have been used for developing prognostic tools for lung adenocarcinoma patients [6]. Moreover, RNA-Seq allows for pathway enrichment analyses to uncover dysregulated biological processes, such as immune evasion, angiogenesis, and epithelial to mesenchymal transition, which contribute to tumor aggressiveness and resistance mechanisms [7] Multimodal learning is a powerful tool that could utilize the complementary information by integrating RNA-Seq data with histopathological features from H&E stained images, enabling a more comprehensive understanding of tumor biology and improving survival prediction in lung adenocarcinoma. Different modalities may contain complementary information with varying levels of noise, and their combination can enhance the overall information content and quality, and subsequently the performance of AI models that integrate multiple data modalities. Complex diseases require information from multiple modalities to fully capture their phenotypes, but the success of such approaches depends on factors such as data preprocessing, data integration strategies, and model architectures. The integration of histopathological imaging and RNA-Seq) data through multimodal learning has emerged as a promising approach in cancer research for different cancer types ([8], [9], [10], [11], [12], [13] [14], [15], [16]), particularly for tasks such as survival prediction, leveraging the complementary strengths of morphological and molecular data to enhance prognostic accuracy (a summary of these studies is in Table 1). However, several studies ([17],[18],[19]) have shown that the addition of more modalities does not necessarily improve prediction quality. Therefore, careful evaluation of the datasets and the underlying biology is essential to ensure meaningful integration and improved model performance. The Cancer Genome Atlas (TCGA) [20] has been an important resource, providing extensive datasets that include WSIs and corresponding RNA-Seq data. Studies leveraging TCGA data have benefited from its comprehensive molecular and clinical annotations, facilitating robust model training and validation. However, challenges such as variability in data quality and the need for careful preprocessing to align histological and molecular data still remain. The high dimensionality and complexity associated with the data modalities of interest necessitates large training datasets, carefully designed models and significant computational resources. To reduce the computational costs, modeling complexity, and the risk of overfitting, representational learning is useful. Instead of training prediction models directly on the high dimensional inputs, their lower dimensional representations, i.e., embeddings, are generated that preserve the essential characteristics of the original data and can be substituted for the full datasets in many downstream analyses. Recent studies have demonstrated the efficacy of multimodal approaches that integrate WSIs and various molecular features, including gene expression data, to improve cancer survival prediction. These studies involved learning from multiple modalities, that include WSI and bulk RNA-Seq. Pizurica et al. [21] took a different approach, where they developed a linearized transformer model that predicts cancer transcriptomic profiles from WSIs. Their model, SEQUIOA, was developed using 7584 tumor samples across 16 cancer types. Interestingly, for breast cancer recurrence prediction a survival model trained on the predicted gene expression data performed better than a model trained on the histology modality. Given that the gene expression data were solely predicted from the WSIs, this was counterintuitive, but given the complexity of the morphology present in the WSIs, it might be that the relatively simpler, and more structured, gene expression data was found to be more prognostically relevant a better set of predictors. Perhaps, gene expression data, even if inferred from WSIs, distills the most relevant biological information (e.g., cell cycle activity, immune response, tumor microenvironment interactions) into a more meaningful feature set. Histology images contain vast amounts of morphological details, but not all of them are equally relevant for recurrence prediction. Deep learning can extract features from WSIs, but directly associating those with recurrence requires learning very high dimensional patterns, which can lead to overfitting and weak generalization. By predicting the gene expression first, SEQUOIA effectively transforms the raw image data into a biologically meaningful feature space, which allows for better patient stratification and prognosis prediction. 2
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint Table 1: Summary of multimodal survival modeling studies integrating WSIs and omics/clinical data.
+> Study (Year)  Cancer types / Cohorts # H&E Slides  Modalities used  WSI preprocessing (patch size & count) Feature extractors (per modality) Fusion strategy  Findings
+> Cheerla & Gevaert [8] (2019) 20 TCGA cancer types
+> ≈11,000 TCGA samples Clinical, mRNA, microRNA, WSI 224 ×224 patches at highest resolution; 200 patches/WSI; “color balancing” to 40 representative patches/WSI (∼15% tissue) Separate CNNs for each modality; slide-level CNN for WSI; fully connected NN based encoder for clinical data, and highway network based encoders for gene and microRNA data Intermediate fusion via similarity loss aligning modality-specific embeddings into a unified feature vector microRNA most informative; mRNA least informative in pan-cancer settings; adding mRNA and/or WSI to clinical+microRNA did not improve pancancer survival performance. Vale Silva & Rohr [9] (MultiSurv, 2020) 33 TCGA cancer types
+> ≈11,000 patients Clinical, mRNA, microRNA, DNA methylation, CNV, WSI 299 ×299 patches from automatically segmented ROIs CNN for WSI; fully connected NNs for other modalities; mRNA reduced to 1000 highly variable genes Attention-based fusion with weighted elementwise sum of feature vectors; discrete-time survival head using first 100 principal components Best multimodal model  ∼2% higher C-index than best unimodal; inclusion of WSI reduced multimodal performance; mRNA most informative, followed by DNA methylation; WSI least informative. Vale-Silva & Rohr [10] (2021) Same TCGA pan-cancer setup as MultiSurv Same as above Same as above  Same as above  Same as above  Early fusion using elementwise maximum over modality feature vectors (instead of attention) Simple elementwise-maximum fusion achieved performance comparable to attention-based fusion. Chen et al. [11] (Path-omicFusion, 2022) TCGA-GBM, TCGA-LGG, TCGA-KIRC (brain and kidney cancers) 769 patients; 1,505 WSIs WSI, CNV, mutations, RNA-Seq (240 DE genes) TCGA-KIRC: 3 patches/sample at 512 ×512; TCGA-GBM/LGG: 1–3 patches/sample at 1024 ×1024 (0.5  μm/pixel) GCNs and CNNs for WSI; self-normalizing networks (SNNs) for genomic features Multimodal tensor fusion via Kronecker product with gating-based attention Multimodal tensor fusion improved survival prediction; attention and integrated gradients provided spatial (WSI) and gene-level interpretability. Chen et al. [12] (2022) 14 TCGA cancer types 5,720 patients  WSI, genomic (bulk molecular) Tissue segmentation; patches at 256 ×256, 20 ×;ResNet-50 (ImageNet) as feature extractor; attention pooling to patient-level features ResNet-50 + attention pooling for WSI; SNN for genomic features Kronecker-product fusion layer to model pairwise histology– molecular interactions Multimodal models improved C-index by about 2–5% vs best unimodal (up to  ∼5% for TCGA-LUAD); multimodality decreased performance for some cancers (e.g., lung small cell, endometrial).
+> Continued on next page
+> INTRODUCTION
+> 3
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint Table 1 – Continued from previous page
+> Study (Year)  Cancer types / Cohorts # H&E Slides  Modalities used  WSI preprocessing (patch size & count) Feature extractors (per modality) Fusion strategy  Findings
+> Lu et al. [13] (M2F, 2022) Gliomas: TCGA-GBM, TCGA-LGG 736 subjects; 1,019 WSIs WSI, genomic (mutation, CNV, RNA-Seq) 1,024 ×1,024 ROIs at 20 ×;1–3 ROIs/WSI; ROIs curated to be tumor-rich; necrotic areas excluded VGG-19 (ImageNet-pretrained) fine-tuned on ROIs for pathology; SNN for genomics Multimodal transformer encoder with co-attention for joint pathology– genomics representation Best multimodal model improved C-index by  ∼3.5% over best unimodal for glioma survival prediction. Steyaert et al. [14] (2023) Adult gliomas (TCGA-LGG/GBM) and pediatric PBTA gliomas 783 TCGA samples + 305 PBTA samples WSI, RNA-Seq  100 random 224 ×224 patches per WSI ResNet-50 (ImageNet-pretrained) for tile embeddings; MLP for RNA-Seq embeddings Tile features averaged to slide-level; concatenation of WSI and RNA embeddings; early, joint, and late fusion variants explored Early fusion outperformed joint fusion; multimodal learning improved composite survival score (C-index + Brier) by 3.9% (adult) and 7.7% (pediatric) vs unimodal. Mondol et al. [15] (BioFu-sionNet, 2024) ER+ breast cancer (TCGA-BRCA subset) 249 TCGA-BRCA samples WSI, RNA-Seq (138 genes), clinical 500 tiles of 224 ×224 from annotated tumor regions per WSI Self-supervised WSI encoders (DINO, MoCoV3) followed by variational autoencoder and self-attention; feedforward network for clinical; encoder for RNA-Seq Co-dual cross-attention between histology and RNA-Seq; clinical features integrated via feedforward layers; two-stage training (feature generation then survival model) Combining WSI+RNA-Seq yielded  ∼9% C-index gain vs best unimodal; attention and SHAP provided region-level and gene-level interpretability. Hu et al. [16] (CATfusion, 2025) 32 TCGA cancer types 11,123 patients WSI, mRNA, microRNA, CNV, DNAm, mutation data WSIs split into non-overlapping 100 512 ×512 tiles per slide a novel encoder-decoder architecture for mRNA, microRNA, CNV, methylation, mutations; CTransPath for WSI Bidirectional cross-attention fusion Multimodal model outperformed both WSI-only and genomics-only models: overall C-index  ≈0.668 vs 0.642 and 0.650 respectively
+> INTRODUCTION
+> 4
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 Overall, the existing literature suggests that integrating multiple modalities, particularly combining WSI and RNA-Seq, can impact survival prediction performance in varying ways, with some studies reporting improvements of up to a 9% increase in the concordance index, others showing minimal gains, and some even observing a decline in performance compared to unimodal models. The extent of these effects varies significantly across studies and cancer types, highlighting that the benefits of multimodal learning are not guaranteed and depend on multiple factors. Interestingly, contrary to expectations, task aware data fusion methods designed to produce more informed embeddings did not necessarily outperform task agnostic fusion models [14]. Research in information theory [17] [18] has shown that the benefits of multimodal learning are not guaranteed and depend on specific conditions. These include the information content of individual modalities, the size of the training dataset, the fusion methodology employed, and the overall training approach. Additionally, many of the studies discussed above incorporated feature engineering steps (e.g., [13], [15]), such as selecting regions in WSIs annotated by expert pathologists or prioritizing genes known to be critical for specific cancer types. These approaches introduce a degree of manual intervention, making them less compatible with building fully automated learning frameworks. In this work, multimodal survival prediction is carried out using two types of intermodal interaction, avoiding any manual feature engineering. Although the multimodal approach may improve predictive performance, in fields such as biomedicine, model explainability is essential. Interpretability enables researchers to identify and understand the features that contributed most to model prediction. Using the multimodal framework we developed, we aim to evaluate whether the features prioritized by the trained multimodal model align with known biological pathways associated with LUAD progression. 
+
+# 2 Methods 
+
+Due to the very large size of WSIs (often gigapixel sized), they cannot be directly used for deep learning models and require preprocessing steps such as patch extraction to generate image tiles suitable for convolution neural net (CNN) or transformer based architectures. Similarly, bulk RNA-Seq data, characterized by its high dimensionality, must be reduced to a lower dimensional space to prevent overfitting and improve predictive performance. These preprocessing steps are crucial for optimizing model efficiency and ensuring robust multimodal learning. This section presents the details of the data collection and preparation processes for the WSI and RNA-Seq modalities, and the associated clinical data, the embedding generation processes for efficient learning, and the multimodal model for survival prediction. 
+
+2.1 Data Collection and Preparation Whole Slide Image Data. The TCGA-LUAD dataset includes 479 patients with diagnostic WSIs. For each patient, a single formalin fixed paraffin embedded (FFPE) WSI was selected, and 1000 tiles per slide were extracted at a resolution of 256 × 256 pixels using the Slideflow package [22]. The tile size in microns was calculated as MPP (microns per pixel) × pixel size, resulting in a tile dimension of 128 μm at 20X magnification. For WSIs unavailable at 20X, tiles were initially extracted at 40X magnification and subsequently downsampled. Overall, Slideflow could process 450 WSIs. Grayscale filtering was applied to remove tiles with excessive background content. Tiles were discarded if 60% or more of the pixels had a hue value of 0.05 in the HSV colorspace. No stain correction was applied. Additionally, WSIs containing pen marks or other artifacts (N=19), those lacking matching RNA sequencing data (N=5), and those without sufficient number of extracted tiles were also excluded (N=7). After applying the aforementioned exclusion criteria, the final dataset consisted of 419 WSIs. 
+
+Bulk RNA-Seq Data. The SPECTRA pipeline[23] was used to preprocess the bulk RNA sequencing data. SPECTRA follows a structured approach to ensure high-quality, normalized, and batch-corrected gene expression data. The first step involved stringent quality control (QC), where genes with insufficient sequencing coverage, defined as those with fewer than 100 read counts in at least 95% of samples, were removed. Similarly, samples were excluded if they contain low read counts in more than 10% of the retained genes. Following QC, the normalization process adjusted for gene length, sequencing depth, and RNA composition. To mitigate issues arising from zero counts, a small pseudocount was added before normalization. Read counts were then divided by transcript length (in kilobases) and summed at the gene level to obtain length-normalized gene expression values. These values were further adjusted using a size-factor normalization approach, where each sample’s gene counts were divided by the median of its length-corrected gene expression values. This approach ensures robust internal normalization while allowing for cross-sample comparisons. 5
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 
+
+> (a) Number of censored vs uncensored samples in train and test datasets
+> (b) Distribution of survival time for train and test datasets
+
+Figure 1: Comparison of survival data distributions in train and test datasets: (a) Number of censored and uncensored cases, and (b) survival time distribution (counts are normalized by their respective dataset size). After normalization, log transformation was applied to account for skewness in the data, and extreme outliers were truncated at five standard deviations from the mean to reduce noise and prevent the dominance of extreme values. Finally, batch correction was performed using ComBat, a widely used empirical Bayes method that removes technical batch effects (the plate IDs were used as the batch variable, while preserving true biological variance.) Covariates associated with unbalanced patient characteristics (sample type, primary diagnosis, and AJCC pathologic stage) are included in the batch correction step to further minimize confounding effects. After executing the SPECTRA pipeline, 9,222 genes were available for the subsequent steps. 
+
+Clinical Data. To enable survival prediction, key clinical variables, including days to death , days to last follow-up ,and vital status , were extracted and mapped to each sample. These data were downloaded from xenabrowser [24] (acessed January 2025). Samples missing survival time information (i.e., those lacking both days to death and days to last follow-up) were excluded (N=9), as they did not provide meaningful time to event data. Further, inconsistencies in survival time reporting were addressed: patients marked as deceased but with missing or zero days to death were flagged as problematic (N=5), as were patients recorded as alive but with missing or zero days to last follow-up (N=8). These problematic samples had already been excluded during WSI filtering, so there was no additional reduction in sample size at this step. Fig. 1a compares the number of censored and uncensored cases in both the train and test datasets. The training dataset contains nearly twice as many censored cases (N=195) as uncensored ones (N=99), whereas in the test dataset, the ratio of uncensored to censored samples is approximately 1.4 (N=73 vs. N=52). Though such a data imbalance exists, we do not use test data statistics to adjust the training methodology to prevent data leakage, and obtaining inflated performance metrics on the test data. 6
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 Figure 1b shows the distribution of survival durations in the train and test datasets, with the counts normalized by their respective dataset size. Survival times vary widely across both the datasets. Both datasets exhibit a positively skewed distribution, with the highest probability occurring at similar time points. The maximum survival time in the training dataset is approximately 7,000 days, while in the test dataset, it is close to 5,000 days. 
+
+Matching Multimodal Data. After completing the data cleaning, filtering, and preparation steps, 419 matching H&E, bulk RNA-seq, and clinical data samples remained. The dataset was shuffled and randomly split into 294 training samples and 125 test samples. This split was used to train the Gradient Boosted Survival Tree models. However, for the joint fusion model the same method was used but with 131 test samples and 288 training samples. 
+
+2.2 Feature extraction / Embedding generation 
+
+When dealing with high dimensional data like WSI and bulk RNA-Seq, it is often useful to reduce dimensionality by projecting the data into a lower dimensional space that concisely captures its information content. The embedding generation process can range from simple approaches, where embeddings are created independently of other modalities as well as the downstream task for which the multimodal model will be trained, to more complex methods involving cross-modal and task-aware embedding generation. In our case, we explored two approaches: Independent Embedding Generation , in which embeddings from the two modalities were generated without knowledge of each other or the survival task, and Cross-Modal Embedding Generation , in which embeddings from both modalities were learned with awareness of each other but not the survival task. 
+
+Generation of Whole Slide Image Embeddings. The UNI model [25] is a transformer based foundation model developed for computational pathology. It employs a Vision Transformer (ViT) Large (ViT-L) architecture and was pretrained on the Mass-100K dataset, a large-scale histopathology dataset comprising over 100 million tissue patches from more than 100,000 diagnostic WSIs across 20 major tissue types. This dataset includes histology slides collected from Massachusetts General Hospital (MGH), Brigham and Women’s Hospital (BWH), and the Genotype-Tissue Expression (GTEx) consortium, with additional training on external datasets such as TCGA used for evaluation but not directly included in pretraining. This extensive pretraining enables the UNI model to capture a wide range of morphological patterns relevant to various histopathological analyses. Additionally, the exclusion of TCGA data from the training process ensures that our models do not perform inference on data they were exposed to during training (note that we use the version 1 of the UNI model; the version 2 of UNI was trained using the TCGA datasets). WSIs that were split into 256 × 256 pixel non-overlapping tiles during the preprocessing step were then resized to 224 × 224 pixels to match the input requirements of the UNI model. Each tile was subsequently processed to extract a 1024-dimensional feature vector, corresponding to the model’s embedding dimension. 
+
+Generation of Bulk RNA-Seq Embeddings. The original gene expression count data, owing to its very high dimensionality ( ≈ 10 K after quality control) is not suitable for directly being ingested by an AI model. We generate lower dimensional embeddings for the gene expression data from the latent space of a trained variational autoencoder (VAE). A VAE compresses high dimensional data into low dimensional embeddings (chosen as 1024 for this study) with minimal information loss using an (i) encoder that compresses the input variables to a lower dimensional latent space and a (ii) decoder that reconstructs the input data by optimizing the reconstruction loss and the KL divergence loss (representing the differences between the distributions that generated the input and the output data). The loss function used to train the overall model is 
+
+LVAE = Eqϕ(z|x) [− log pθ (x|z)] + β · DKL (qϕ(z|x)∥p(z)) (1) where x represents the input gene expression data, and z denotes the latent variables forming the representation of x.The term pθ (x|z) is the decoder parameterized by θ, which reconstructs x from the latent space, while qϕ(z|x) is the encoder parameterized by ϕ, which maps the input data into the latent distribution. The first term, 
+
+Eqϕ(z|x) [− log pθ (x|z)] ,
+
+represents the reconstruction loss, which is typically measured using the mean squared error (MSE). This term ensures that the reconstructed output is as close as possible to the original input. The second term, 
+
+DKL (qϕ(z|x)∥p(z)) ,
+
+is the Kullback-Leibler (KL) divergence, which regularizes the latent space by ensuring that the learned latent distribution 
+
+qϕ(z|x) remains close to a prior distribution p(z). The parameter β controls the trade off between the reconstruction loss and the KL divergence, maintaining the balance between reconstruction fidelity and latent space regularization. To enhance the robustness and generalizability of the embeddings, a 5-fold cross-validation (CV) approach was used during training. This involved partitioning the dataset into five subsets, training the model on four subsets, and 7
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 validating it on the remaining one, iterating this process to cover all combinations. Additionally, hyperparameter optimization was performed and visualized using the Weights and Biases [26] platform, where a hyperparameter search was conducted to identify the optimal learning rate, number of neurons per layer and the number of hidden layers, and the factor determining the relative contribution of the reconstruction loss and the KL loss to the overall loss function (given by Eq 1). The optimal VAE configuration for processing the 9,222 genes available after executing the SPECTRA pipeline consists of an intermediate layer dimension of 2,048 and a latent space dimension of 1,024, balancing feature compres-sion while retaining critical information. The learning rate was set to a maximum of 1e-4, with a minimum of 1e-5 for stability, and β was set to 0.005. 
+
+Independent Embedding Generation. We refer to the embedding generation strategy mentioned earlier, in which the pretrained UNI model is used to obtain WSI embeddings and a variational autoencoder (VAE) is trained separately to generate RNA-Seq embeddings, as Independent Embedding Generation. In this approach, the embeddings from each modality are generated independently, without any awareness of the other modality. As a result, potential cross-modal interactions or complementary information may not be accounted for in the embedding generation step (though their interactions are accounted for in the downstream survival model training steps), which could limit the representational power of the embeddings compared to approaches where embeddings are learned in a modality aware fashion. However, this simpler training strategy reduces the risk of overfitting, particularly when dealing with limited sample sizes or high-dimensional input data as is the case here where we are dealing with approximately 10,000 dimensional RNA-Seq inputs that are being compressed to a 1024 dimensional space, all while using 294 training samples. 
+
+Cross-Modal Embedding Generation. To enable cross-modal information propagation during embedding generation, we designed a learning process that refines independently generated embeddings using a contrastive learning objective. Starting from the embeddings obtained through the Independent Embedding Generation approach, this method updates them by minimizing a contrastive loss that encourages embeddings from the same sample (across modalities) to become more similar, while pushing apart embeddings from different samples. As a result, the cross-modal encoder produces representations that integrate complementary information from both modalities. First, the embeddings obtained through the Independent Embedding Generation approach, for each of the modalities, pass through separate linear layers (with the same output dimension), and then through a sigmoid activation that maps them to values between 0 and 1 assigning relative weights to each of the dimensions within the embeddings. Given modality embeddings xRN A and xW SI , the weighted embeddings x′ 
+
+> RN A
+
+and x′ 
+
+> W SI
+
+are computed by: 
+
+x′ 
+
+> RN A
+
+= xRN A ⊙ σ(WRN A xRN A ), (2) 
+
+x′ 
+
+> W SI
+
+= xW SI ⊙ σ(WW SI xW SI ) (3) where WRN A , WW SI are learnable weight matrices (of shape 1024 × 1024 ), σ denotes the sigmoid activation, and ⊙
+
+indicates elementwise multiplication. These embeddings are then passed through modality specific nonlinear projections 
+
+fRN A and fW SI (which are neural networks with a hidden dimension of 512 that maps the embeddings to a 256 dimensional space, obtained from an hyperparameter study), yielding normalized embeddings zRN A , zW SI ,
+
+zRN A = fRN A (x′
+
+> RN A
+
+)
+
+∥fRN A (x′
+
+> RN A
+
+)∥ , zW SI = fW SI (x′ 
+
+> W SI
+
+)
+
+∥fW SI (x′ 
+
+> W SI
+
+)∥ (4) in a shared latent space (the normalization ensures the embeddings lie on the unit hypersphere that is conducive for comparing similarity), optimized via the normalized temperature-scaled cross-entropy (NT-Xent) loss. Formally, the NT-Xent loss for a batch size N and temperature τ (set to 0.1) is given by 
+
+LN T -Xent = − 12N
+
+> N
+
+∑︂ 
+
+> k=1
+
+[︄ 
+
+log exp( sim (z(k)
+
+> RN A
+
+, z(k) 
+
+> W SI
+
+)/τ )∑︁  
+
+> Ni=1
+
+exp( sim (z(k)
+
+> RN A
+
+, z(i) 
+
+> W SI
+
+)/τ ) + log exp( sim (z(k) 
+
+> W SI
+
+, z(k)
+
+> RN A
+
+)/τ )∑︁  
+
+> Ni=1
+
+exp( sim (z(k) 
+
+> W SI
+
+, z(i)
+
+> RN A
+
+)/τ )]︄ (5) where sim (·, ·) denotes the cosine similarity function. The model is trained for 300 epochs with a batch size of 32. The Adam optimizer with a cosine annealing learning rate scheduler is used for improved convergence with an initial learning rate of 1e-2. The basic idea behind such contrastive learning (or metric learning, in general) methods is to learn an embedding function such that similar examples are mapped closer together in the embedding space than dissimilar ones. Given a labeled dataset 
+
+D = {(xi, y i)}Ni=1 ,
+
+8
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 we define a set of similar pairs 
+
+S = {(i, j ) | yi = yj }.
+
+Let f (·) be the embedding function that maps inputs to a latent space. The objective of metric learning is to ensure that for any triplet (xi, xj , xk), where (i, j ) ∈ S and (i, k ) /∈ S , the embedded vectors satisfy 
+
+∥f (xi) − f (xj )∥ ≪ ∥ f (xi) − f (xk)∥,
+
+i.e., similar samples are closer than dissimilar ones in the embedding space. This alignment forces each encoder to learn features that are not only informative within its own modality but also of the other. However, the involvement of additional trainable parameters might limit the benefits of such a relatively complex approach when using a small training dataset. 
+
+Multimodal Data Fusion. As mentioned earlier, different modalities carry varying amounts of information and may not contribute equally to predictions. To account for this, we combine the embeddings from each modality, zRN A and 
+
+zW SI (or xRN A and xW SI for the Independent Embedding Generation and the deep learning joint fusion embedding approaches), using a weighted sum before feeding them into the downstream survival model. To determine the optimal modality specific weights ( wW SI and wRN A ), we performed a sweep of values from 0 to 1 and selected the pair that achieved the highest concordance index for survival prediction. The fusion was performed through weighted addition defined as 
+
+zfused = ( zRN A × wRN A ) + ( zW SI × wW SI ), (6) and the optimal modality specific weights were found to be wRN A = 0 .8, and wW SI = 0 .2. We chose elementwise addition over concatenation as the latter is more prone to overfitting due to the increased dimensionality of the input feature space. The fused embedding forms the input to a downstream survival model, which in our case is either a tree based gradient boosted model trained by optimizing the partial likelihood of the Cox proportional hazards model or a survival neural net by optimizing a joint loss function. The modality specific embeddings were only updated during the training of the deep learning survival. Fig. 2 shows a schematic of our multimodal learning framework. 
+
+2.3 Model Prediction 
+
+Survival prediction models are widely used in medical research and clinical practice, where standard regression models are insufficient due to the presence of censored samples (i.e., where the event outcome is not always observed, for example, patients lost to follow up or those who have not yet experienced the event). In cancer survival outcome prediction, a censored event refers to cases where the patient either lived through the entire study period, withdrew from the study, or was lost to follow-up. In such cases, the survival time is recorded as the last known time the patient was observed. In contrast, an uncensored event corresponds to the occurrence of the event of interest, i.e., patient death within the study period. The Cox proportional hazards model is a widely used method in survival analysis that relates the time until an event (such as death or relapse) to a set of predictor variables (covariates). It assumes that the hazard function for an individual is the product of a baseline hazard function and an exponential function of a linear combination of the covariates. Formally, the hazard for patient i at time t, given covariates Xi, is defined as 
+
+h(t|Xi) = h0(t)eβ⊤Xi (7) where h0(t) is the baseline hazard function and β is the vector of regression coefficients. The Cox model is typically trained by maximizing the partial likelihood, defined for n uncensored individuals as 
+
+L(β) = 
+
+> n
+
+∏︂ 
+
+> i=1
+
+eβ⊤Xi∑︁  
+
+> j∈R(ti)
+
+eβ⊤Xj
+
+, (8) where R(ti) is the risk set, i.e., the set of individuals still at risk at time ti.
+
+2.3.1 Gradient Boosted Survival Trees. 
+
+We employed the Gradient Boosted Survival Tree (GBST) algorithm from the scikit-survival package [27] to learn a flexible, nonlinear function f (X) that models the risk score, leading to the following hazard formulation, 
+
+h(t|X) = h0(t)ef (X) (9) 9
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 The function f (X) is learned by minimizing the negative log partial likelihood of the Cox model, 
+
+L = −
+
+> n
+
+∑︂ 
+
+> i=1
+
+δi
+
+⎛⎝f (Xi) − log ∑︂ 
+
+> j∈R(ti)
+
+ef (Xj )
+
+⎞⎠ (10) where δi ∈ { 0, 1} is the event indicator for patient i (1 if the event occurred, 0 if censored). At each boosting iteration, GBST fits a regression tree to the negative gradients of this function with respect to the current prediction f (X),effectively correcting the errors of the current model. The final model is an additive ensemble of regression trees, 
+
+f (X) = 
+
+> M
+
+∑︂ 
+
+> m=1
+
+ν · hm(X), (11) where hm(X) is the prediction of the m-th tree, M is the total number of trees, and ν is the learning rate controlling the contribution of each tree. This boosting framework allows GBST to learn complex, nonlinear risk functions for survival prediction. To identify optimal unimodal and multimodal models, we conducted an extensive hyperparameter optimization using Optuna [28], a Bayesian optimization framework designed for efficient search in high-dimensional parameter spaces. The chosen hyperparameters for the various models are listed in Table 2. Table 2: GBST hyperparameters for unimodal and multimodal models. 
+
+Model Type Number of trees Learning rate Maximum depth 
+
+Unimodal (RNA-Seq only) 97 0.083 1Unimodal (WSI only) 71 0.03618 3Multimodal (Independent embeddings) 98 0.080 3Multimodal (Cross-modal embeddings) 87 0.085 3
+
+2.3.2 Survival Deep Learning Model. 
+
+GBST was used to access the performance of different data fusion techniques. However, the use of learned embeddings makes these models difficult to interpret, hence limiting our ability to understand how individual features contribute to prediction. To improve interpretability, we developed a multimodal deep learning model using the pytorch package [29]. Fig. 2 also presents a schematic of the multimodal joint fusion framework, where in contrast to crossmodal learning used for GBST, the embedding generation for both modalities are task informed. The deep learning model consists of three networks: Omics network, WSI network, and Multimodal network. 
+
+Omics Network. For the RNA-seq modality, we used a feedforward neural network without pretraining. For patient i,let xi ∈ Rp denote the RNA-seq input vector, with p = 9 , 222 genes. The omics encoder maps xi to a 256 -dimensional embedding 
+
+oi = ERNA  
+
+> θRNA
+
+(xi) = σ(︁ W RNA 1 xi + bRNA 1)︁ + bRNA 2
+
+where oi ∈ R256 , ERNA  
+
+> θRNA
+
+denotes the omics encoder, σ(·) denotes the ReLU activation function. 
+
+WSI Network. The WSI network relies on the pretrained foundation model, UNI . During joint fusion training, all 
+
+UNI parameters were frozen except for the final transformer block and final normalization layer, which were fine-tuned. For patient i, let T denote the number of selected tiles for a WSI slide and let T denote the total number of retained WSI tiles for a slide such that T ≤ T . Define 
+
+Si = {ui1, u i2, . . . , u iT }
+
+denote the full set of retained WSI tiles, where T = 1000 . From this set, T = 400 tiles were randomly sampled for model training, denoted by the subset 
+
+si = {ui1, u i2, . . . , u iT }.
+
+Each sampled tile was encoded using UNI, 
+
+eit = Φ UNI  
+
+> θ
+
+(uit )
+
+10 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 
+
+Figure 2: Schematic of the multimodal learning framework: The dashed lines indicate the survival neural net framework and the dotted lines the GBST framework. Embeddings used for the GBST model are generated either independently from the WSI and RNA-Seq modalities, with each modality encoded separately, or jointly in a cross-modal manner using contrastive learning to align representations across the two modalities. In both cases, no information from the survival-prediction task is used to inform the embeddings. In contrast, the deep learning model’s embeddings were generated in a task informed manner, where the task loss is used to update not only the survival model but also the RNA-Seq specific embedding generator. We used the predicted risk scores to stratify patients into low- and high-risk groups, and the model’s ability to distinguish between these groups serves as a key evaluation metric. Although cross-modal embeddings, and task informed embeddings are theoretically more informative for the downstream task, the additional trainable parameters involved in their generation may limit the benefits of this more complex approach, particularly when working with a relatively small training dataset and a high number of features. where t = 1 , . . . , T and eit ∈ R1024 . Define 
+
+ait = softmax t(︃ q⊤ 
+
+> i
+
+kit 
+
+√d)︃ ,
+
+where 
+
+qi = Wq(︄ 1
+
+T
+
+> T
+
+∑︂ 
+
+> t=1
+
+eit )︄ , k it = Wkeit , d = 1024 .
+
+So, T∑︂ 
+
+> t=1
+
+ait = 1 .
+
+The slide level representation was obtained as the attention weighted sum of the tile embeddings, 
+
+¯ei =
+
+> Ti
+
+∑︂ 
+
+> t=1
+
+ait vit ,
+
+where ¯e ∈ R1024 . Finally, the pooled slide representation was projected to the multimodal embedding dimension using a linear layer followed by a ReLU activation, 
+
+hi = σ(Wh ¯ei + bh) = EWSI  
+
+> θWSI
+
+(si),
+
+where hi ∈ R384 , σ(·) the ReLU activation function, and EWSI  
+
+> θWSI
+
+the WSI encoder. 11 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 
+
+Multimodal Network. The multimodal survival network maps each patient whole-slide image (WSI) and RNA-seq profile to a scalar log risk score. Let 
+
+oRNA  
+
+> i
+
+= ERNA  
+
+> θRNA
+
+(xi), hWSI  
+
+> i
+
+= EWSI  
+
+> θWSI
+
+(si)
+
+denote the modality specific RNA and WSI embeddings for patient i, respectively. Prior to fusion, the modality specific embeddings were projected into a common 256 dimensional latent space using learned linear transformations 
+
+˜oi = PRNA oi, ˜hi = PWSI hi
+
+where ˜oi, ˜hi ∈ R256 . Weighted average fusion was then used to form the joint embedding, 
+
+zi = wRNA ˜oi + wWSI ˜hi,
+
+where wRNA = 0 .8, w WSI = 0 .2. The fused embedding was passed to a downstream MLP risk head, 
+
+ri = fθ (si, x i) = gθ (zi),
+
+where fθ denotes the full multimodal model and gθ denotes the final MLP risk head applied after fusion. The risk head embedding dimensions were progressively reduced as 
+
+256 → 256 → 128 → 1,
+
+with ReLU applied between the hidden layers and dropout regularization. Under the Cox proportional hazard formulation, the predicted hazard for patient i is 
+
+λi(t) = λ0(t) exp( ri)
+
+where λ0 denotes the baseline hazard and exp( ri), the patient’s predicted relative hazard. Weighted averaging was selected instead of concatenation to keep the fused representation compact and to avoid increasing the dimensionality of the downstream survival head. The modality weights were chosen from prior independent embedding generation experiments. 
+
+Loss Function. The loss function is a joint loss function consisting of a survival objective, similarity loss, and contrastive loss defined as 
+
+L = LCox + wsim Lsim + wcon Lcon 
+
+where L is the joint loss, Lsim the similarity loss, Lcon the contrastive loss (Equation 5), and LCox (Equation 10) the Cox loss. The optimal weights for the joint loss function from multiple training iterations was empirically determined to be approximately wsim = 1 , w con = 0 .01 .Because weighted average fusion assumes that the projected modalities occupy a comparable latent space, we added a cosine similarity regularizer between the patient-matched projected embeddings. This addition encourages the modality specific encoders to map paired observations from the same patient into a shared fusion space before risk prediction. For patient i, with projected embeddings hWSI  
+
+> i
+
+and hRNA  
+
+> i
+
+, the similarity loss was 
+
+Lsim = 1
+
+N
+
+> N
+
+∑︂ 
+
+> i=1
+
+[︃ 
+
+1 − hWSI  
+
+> i
+
+· hRNA 
+
+> i
+
+∥hWSI  
+
+> i
+
+∥2∥hRNA  
+
+> i
+
+∥2]︃ .
+
+2.4 Model Explainability 2.4.1 Integrated Gradients 
+
+For RNA-seq attribution, the WSI branch was held fixed for each patient. The patient-specific WSI embedding was first computed as hi = EWSI  
+
+> θ
+
+(si), and RNA-seq inputs were varied only through the omics branch and fusion head. This defines the conditional scalar function 
+
+Fi(x) = gθ(︁ 0.8 PRNA ERNA  
+
+> θ
+
+(x) + 0 .2 PWSI hi)︁ ,
+
+where hi is fixed at the observed WSI embedding for patient i. Thus, the resulting attributions quantify the contribution of each RNA-seq feature to the predicted log-risk score conditional on that patient’s slide representation. The baseline RNA-seq vector b ∈ Rp was the mean RNA-seq profile computed over the training split. For gene j, the continuous integrated-gradient attribution for patient i is 
+
+IG ij = ( xij − bj )∫︂ 
+
+> 10
+
+∂F i (b + α(xi − b)) 
+
+∂x j
+
+dα 
+
+12 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 where bj is the mean RNA-seq expression for gene j. The path averaged gradient is as follows ˜︁ 
+
+Gij =∫︂ 
+
+> 10
+
+∂F i(b + α(xi − b)) 
+
+∂x j
+
+dα = 1
+
+xij − bj
+
+IG ij .
+
+This path integral was estimated using by the trapezoidal approximation with K = 50 interpolation steps and αk = k/K .The exported attribution for ˆ︁ Gij is defined as 
+
+12K
+
+> K−1
+
+∑︂ 
+
+> k=0
+
+[︃ 
+
+∂F i(b + αk(xi − b)) 
+
+∂x j
+
++ ∂F i(b + αk+1 (xi − b)) 
+
+∂x j]︃ .
+
+Gene-level summaries were computed across the n = 131 evaluated test patients. For each gene j, the attribution magnitude was 
+
+|IG |j = 1
+
+n
+
+> n
+
+∑︂ 
+
+> i=1
+
+⃓⃓⃓ˆ︂ 
+
+IG ij ⃓⃓⃓ 
+
+and the path attribution was 
+
+Gj = 1
+
+n
+
+> n
+
+∑︂ 
+
+> i=1
+
+ˆ︁ 
+
+Gij .
+
+2.4.2 Ranking and Gene Set Analysis 
+
+We employed Gene Set Enrichment Analysis (GSEA) to determine whether genes belonging to predefined biological pathways were systematically enriched among genes assigned greater importance by the model [30]. 
+
+Gj was selected as the ranking statistic GSEA. All 9,222 available genes were ranked according to this statistic and provided as input to the fgsea() function from the fgsea R package [31]. The minimum number of matched genes per pathway was set to be 15 with the maximum set to 500. Gene set collections were obtained from the Molecular Signatures Database (MSigDB) [32]. The Hallmark collection [33] served as the primary enrichment reference because it provides a concise and less redundant representation of broad biological processes. 
+
+# 3 Results 
+
+Fig. 3 illustrates Kaplan-Meier (KM) survival curves comparing patient stratification based on predicted risk scores for the test dataset from the unimodal and the multimodal GBST models. KM plots provide a visual representation of the effectiveness of patient stratification between predicted low- and high-risk patient populations. The figures also specify the concordance index, and the p-values from the log rank test, to quantify the predictive capabilities of the models. The log-rank test is used to assess the statistical significance of patient stratification in distinguishing low- and high-risk groups at the 50th percentile of predicted risk scores. The concordance index (C-index) measures the model’s ability to correctly rank patients according to their actual survival duration. This metric is calculated by dividing the number of correctly ordered pairs of subjects by the total number of admissible pairs, over the entire duration. A C-Index of 1 indicates perfect concordance between predicted risk and overall survival, while a C-Index of 0.5 suggests random alignment. In the context of calculating the C-index, "pairs" refer to all possible unique combination of two individuals from the dataset. For a dataset with N individuals, there are (︁ n
+
+> 2
+
+)︁ unique pairs, and C-index considers each of these pairs and evaluates whether the observed outcomes are in agreement (concordant) or disagreement (discordant) with the outcomes predicted by the model, taking into account censoring. A pair is considered concordant if the individual predicted to have a higher risk of the event actually experienced the event earlier than the other individual in the pair. These tests were used to compare the performance of the unimodal and multimodal GBST models. For illustrative purposes, the joint fusion deep learning survival model’s KM plots, log-rank test, and C-Index were presented alongside the GBST models as a reference. However, because the joint fusion model employs a fundamentally different model architecture, its performance was not included in the formal comparisons between GBST models. Comparing GBST models, the multimodal approach involving the independently generated embeddings provided the best separation between high-risk and low-risk patient groups, achieving the highest C-index of 0.705 with a highly significant log-rank test p-value of 1.85 × 10 −4. When assessing each modality individually, RNA-Seq showed moderate predictive performance with a C-index of 0.635 and statistical significance (p-value = 1.81e-2), while the WSI-only modality yielded the lowest discriminative capability with a C-index of 0.567, which was found to be statistically insignificant (p-value = 1.31e-1). These findings suggest that while RNA-Seq data contains valuable 13 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 
+
+Figure 3: Kaplan–Meier (KM) plots for the test dataset, illustrating patient stratification based on predicted risk scores from different models: WSI-only, RNA-Seq-only, modality-agnostic fusion (using independently generated embeddings), modality-aware fusion (using cross-modal embeddings), and task-aware fusion (using joint fusion with task-aware embeddings generation for each modality). The multimodal models achieved the best separation between high- and low-risk groups, with the highest C-indices. 
+
+Figure 4: Comparison of bootstrapped C-indices across modalities along with their respective 95% confidence intervals. “Indep” refers to independent embeddings, “Cross” refers to cross-modal embeddings, and the joint fusion model used fused weighted-average embeddings. 14 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 prognostic information, the addition of WSI features boosted model performance in the multimodal approach involving the independently generated embeddings. Interestingly, the GBST multimodal approach using cross-modal embeddings, CI: [0.583, 0.769], resulted in a slightly lower concordance index compared to the approach using independently generated embeddings, CI: [0.612, 0.777]. This can be attributed to noise because there is substantial overlap in the 95% confidence intervals obtained from bootstrapping. However, observations made by Vale Silva et al. [10] in a pan-cancer study, showed that an attention based fusion approach did not consistently outperform a simpler elementwise maximum operation. Likewise, Steyaert et al. [14] reported that, for survival prediction of adult and pediatric glioma patients, performance deteriorated when using a cross-modal, task-aware fusion strategy compared to a simpler, independently generated, task-agnostic embedding approach. Such counterintuitive results are not uncommon in multimodal learning and can be attributed to the interplay between the information content of individual modalities, the size of the training dataset, the chosen fusion strategy, and the overall training methodology. Our multimodal approaches resulted in approximately a 16% improvement in the concordance index ( ≈0.70 compared to ≈0.60) relative to the findings reported by Chen et al. [12], which is the closest prior study incorporating the same modalities for the same cancer type. Switching modeling architectures, our joint fusion deep learning aimed for explainability of the omics features performed comparably to the GBST multimodal models with a C-index of 0.685, CI: [0.612, 0.769], and a significant log-rank test of p = 1 .35 × 10 −3.To enhance the robustness and reliability of the calculated concordance indices (C-indices), we employed a bootstrapping procedure in which the test dataset was resampled 100 times with replacement. This approach allows for the estimation of confidence intervals, providing a more stable assessment of model performance. Figure 4 presents the distribution of bootstrapped C-indices for the various modeling strategies, including the unimodal methods (WSI only and RNA-Seq only) as well as the two multimodal approaches. The results demonstrate a clear improvement in predictive performance for the multimodal models, with higher median C-indices. 
+
+Figure 5: Time-dependent AUC curves for survival prediction across different models. The modality-agnostic fusion model (using independently generated embeddings) consistently shows the highest AUC across the follow-up period, indicating stable and strong discriminative performance. The modality-aware fusion model (cross-modal embeddings) performs relatively poorly in the early follow-up period, consistent with its lower overall C-index values, as reflected in the KM plots and bootstrapped C-indices. For comparing GBST models, although KM plots and the C-Index are widely used to evaluate survival models, they primarily provide an averaged measure of predictive performance over the entire duration of the study period rather than indicating how well a model performs at specific points in time during follow up. Such measures can be somewhat unreliable for limited sample sizes or highly dynamic event sequences, where they may fail to illustrate the time variations in model performance. We use the time dependent Area Under the ROC Curve (AUC) metric, utilizing the function cumulative_dynamic_auc() within the scikit-survival package. It is defined as the probability 15 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 that the model assigns a higher risk score to a randomly chosen individual who experiences the event by a given time, than to one who remains event-free beyond that time. Censoring is handled using Inverse Probability of Censoring Weighting (IPCW), which adjusts comparisons based on the likelihood of individuals being uncensored. This ranking based interpretation of AUC is mathematically equivalent to computing the area under the ROC curve formed by plotting true positive rate against false positive rate across thresholds. Fig 5 plots the variation of AUC with time for all the GBST models, excluding the deep learning model. The unimodal RNA-Seq model outperforms the WSI-only model throughout the follow-up period, consistent with the findings from the KM curves and bootstrapped C-index analysis. The multimodal model using independently generated embeddings consistently yields the highest AUC values over time, indicating more stable and reliable discriminative performance. The model with cross-modal embeddings shows relatively poor performance in the early follow-up period (up to ≈ 350 days), even performing poorer than the RNA-Seq only model. However, it gradually improves over time and eventually surpasses both unimodal models, and mostly follows the performance of the multimodal model trained with the independently generated embeddings. The somewhat deteriorated performance of in the early follow up period helps explain the slightly lower overall C-index observed for the model trained using the cross-modal embeddings compared to the one using the independently generated embeddings. 
+
+3.1 Deep Learning Model Explainability 
+
+The highest risk increasing and risk decreasing genes are presented in Table 3. To better understand the effects of these genes on LUAD we used the Hallmark collection to analyze these enrichments as functional gene sets. All 9,222 available genes were mapped to gene sets in the Hallmark gene sets collection of which 2834 were matched ( 30 .7% ). Of the 50 available Hallmark gene sets, 49 were used after filtration. The substantial reduction from 9,222 genes to 2834 genes is due to the limited number of genes in the Hallmark dataset. The 6,288 unmapped genes ( 69 .3% ) accounted for 
+
+68 .7% of the total absolute attribution and the attribution magnitudes did not differ from those of the mapped genes. The median absolute attributions for the unmapped and mapped were 2.68 × 10 −4 and 2.69 × 10 −4, respectively. Table 3: Top-20 RNA-seq genes, j, by Gj (path averaged gradient) presented with their |IG |j (average absolute IG) for both risk-increasing and risk-decreasing. Direction is the across-patient mean path gradient Gj (positive = higher expression raises predicted risk); magnitude is the mean absolute attribution |IG |j . Both are reported as ×10 −3,
+
+n = 131 patients. 
+
+Risk-increasing Risk-decreasing Rank Gene Gj |IG |j Gene Gj |IG |j
+
+1 TLE1 +2 .04 0.91 ITPKB −1.69 0.93 
+
+2 MRTFA +1 .96 0.65 SNX30 −1.65 1.44 
+
+3 MRPS5 +1 .78 0.62 SEMA4A −1.60 1.06 
+
+4 LRRC61 +1 .60 0.87 NIBAN1 −1.58 1.33 
+
+5 GRWD1 +1 .59 0.52 EPB41L5 −1.48 0.80 
+
+6 EMC4 +1 .58 0.52 LRIG1 −1.46 0.92 
+
+7 STK26 +1 .53 1.00 MFHAS1 −1.45 0.73 
+
+8 CARHSP1 +1 .46 0.62 TENT5C −1.41 1.18 
+
+9 KIF20A +1 .45 1.19 INAFM2 −1.39 0.67 
+
+10 ECT2 +1 .44 0.99 ABCC4 −1.35 1.05 
+
+11 GBE1 +1 .42 0.82 STK17B −1.32 0.56 
+
+12 SAMM50 +1 .41 0.46 RHOT1 −1.32 0.39 
+
+13 RFWD3 +1 .41 0.58 DMAP1 −1.29 0.47 
+
+14 SLC33A2 +1 .39 0.91 KANSL3 −1.29 0.35 
+
+15 OAS1 +1 .39 1.25 ZNF512 −1.28 0.51 
+
+16 SLX9 +1 .38 0.62 PROSER1 −1.24 0.51 
+
+17 THG1L +1 .30 0.62 CISH −1.22 1.02 
+
+18 PFKP +1 .29 1.14 PTPRE −1.19 0.73 
+
+19 LOXL2 +1 .29 1.43 TMEM268 −1.19 0.50 
+
+20 MCM5 +1 .29 0.62 DTNBP1 −1.18 0.42 
+
+16 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 A Wilcoxon rank-sum test was conducted in which 
+
+H0 : mapped and unmapped genes follow the same law, P(mapped > unmapped ) = 0 .5.H1 : one group has larger absolute attributions, P(mapped > unmapped )̸ = 0 .5.
+
+We obtained p = 0 .653 and under the α = 0 .05 threshold, so we do not reject H0. Thus, there is justification to assume that the mapped and unmapped genes follow the same distribution. Hence, the mapped genes can be treated as a random subset of the 9,222 genes, enabling the following analysis. 
+
+Figure 6: Gene set enrichment analysis (GSEA) of Hallmark pathways (H). The x-axis shows the normalized enrichment score (NES), point size represents gene set size, and color indicates the FDR q-value. Fig. 6 shows the GSEA results in the Hallmark collection set ranked by Normalized Enrichment Scores (NES) and filtered by taking min(number _significant , 10) where number _sigificant denotes the number of gene sets with significant FDR-adjusted values of qFDR (q < 0.05 ). Although the general accepted threshold for significance in GSEA is q < 0.25 , because our analysis uses the prerank functionality, we have set a stricter threshold [30]. We ranked risk-increasing and risk-decreasing gene sets by their NES. The top 10 risk-increasing pathways were all significant by qFDR . According to the existing literature, E2F targets [34], MYC targets [35], G2/M checkpoint [36], Glycolysis [37], Hypoxia [38], and Mitotic Spindle [39] have clear associations to higher risk or worse prognosis in LUAD. Mechanistically, hyperactivation of the gene sets related to cell division and cycle progression, like E2F, G2/M checkpoint and mitotic spindle, are key to agressive tumor proliferation and genome instability. Also, metabolic rewiring promoting glycolysis and hypoxia supports rapid biomass sysnthesis for tumor proliferation, as well as promotes an immunospuppressive environment, leading to worse prognosis. Fig. 7 depicts the enrichment curves for the top 5 most risk-increasing by NES. For the risk-decreasing set, none of were statistically significant but it is important to note that only the top six of the risk-decreasing were q < 0.25 . Despite, failing to reach the significance threshold, Estrogen response and IL2/STAT5 were close to the significance threshold with q ≈ 0.06 . It has been established that IL2/STAT5 signaling [40] is associated with risk-decreasing in LUAD. However, for Estrogen response the literature is inconclusive. 
+
+# 4 Conclusion 
+
+In this two part study, we developed a multimodal learning framework for survival prediction in lung adenocarcinoma by integrating histopathology whole slide images (WSIs) and bulk RNA-Seq data. In the first part of this study, we generated modality specific embeddings in an unsupervised manner using a pathology foundation model and a trained variational encoder. Embeddings were generated in two ways: independently for each modality, and in a cross-modal fashion where the embeddings from one modality were informed by the other. 17 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 
+
+Figure 7: GSEA enrichment curves for the five Hallmark pathways with the highest normalized enrichment scores (NES) in group H. Genes are ordered along the x-axis according to their Gj (path-average gradient) score. Colored curves show the running enrichment score for each pathway, while the corresponding vertical tick marks indicate the positions of pathway genes within the ranked gene list. The grey profile represents the ranked Gj metric. NES and FDR q-values for each pathway are shown in the legend. These embeddings were fused and used as inputs for the GBST models to compare the performance of these various approaches. Our results demonstrate that multimodal models consistently outperform unimodal models, with the best per-formance achieved by combining independently generated embeddings from both modalities, albeit not significantly better than the cross-modal generated embedding model. This suggests that even simple fusion strategies can offer substantial performance gains by effectively leveraging complementary information across data types. Overall, our multimodal approaches resulted in approximately a 16% improvement in the concordance index ( ≈0.70 compared to 
+
+≈0.60) relative to the findings reported by Chen et al. [12], which is the closest prior study incorporating the same modalities for the same cancer type. For the second part of the study, we modified the multimodal approach used previously to develop a multimodal joint fusion deep learning survival model (joint fusion model). The fused embeddings input vectors were generated separately in a task informed manner by using a pathology foundation model and a MLP and subsequently fused to serve as inputs for the Multimodal Network. The joint fusion model performed comparably to the mulitmodal GBST models while offering greater interpretabil-ity. Of the significant Hallmark gene sets identified by the model, 70% of the model’s top 10 signficant risk-increasing gene sets were supported by prior literature. Our study highlights the importance of multimodal integration for improving survival prediction, while also underscoring the importance of carefully choosing fusion strategies. After evaluating different fusion strategies within the GBST framework, we developed a task-informed joint fusion deep learning model to examine how an interpretable multimodal representation could help characterize the features driving survival predictions. Rather than serving as the primary objective of the study, this analysis provided a complementary view of model behavior and enabled assessment of whether influential learned features were consistent with established biological knowledge. Future work could extend these approaches to larger cohorts and additional data modalities while also investigating the theoretical foundations of multimodal learning to better understand when and why particular fusion strategies outperform unimodal or alternative multimodal approaches. Characterizing the synergestic, overlapping, or antagonistic information captured across modalities could help guide the development of more informed embedding generation and multimodal fusion methods. 18 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 
+
+# References 
+
+[1] Ganfeng Luo, Yanting Zhang, Harriet Rumgay, Eileen Morgan, Oliver Langselius, Jerome Vignat, Murielle Colombet, and Freddie Bray. Estimated worldwide variation and trends in incidence of lung cancer by histological subtype in 2022 and over time: a population-based study. The Lancet Respiratory Medicine , 0(0), February 2025. Publisher: Elsevier. [2] Beate Pesch, Benjamin Kendzia, Per Gustavsson, Karl-Heinz Jöckel, Georg Johnen, Hermann Pohlabeln, Ann Olsson, Wolfgang Ahrens, Isabelle Mercedes Gross, Irene Brüske, Heinz-Erich Wichmann, Franco Merletti, Lorenzo Richiardi, Lorenzo Simonato, Cristina Fortes, Jack Siemiatycki, Marie-Elise Parent, Dario Consonni, Maria Teresa Landi, Neil Caporaso, David Zaridze, Adrian Cassidy, Neonila Szeszenia-Dabrowska, Peter Rudnai, Jolanta Lissowska, Isabelle Stücker, Eleonora Fabianova, Rodica Stanescu Dumitru, Vladimir Bencko, Lenka Foretova, Vladimir Janout, Charles M. Rudin, Paul Brennan, Paolo Boffetta, Kurt Straif, and Thomas Brüning. Cigarette smoking and lung cancer—relative risk estimates for the major histological types from a pooled analysis of case–control studies. International Journal of Cancer , 131(5):1210–1219, 2012. _eprint: https://onlinelibrary.wiley.com/doi/pdf/10.1002/ijc.27339. [3] Andrew G. Nicholson, Ming S. Tsao, Mary Beth Beasley, Alain C. Borczuk, Elisabeth Brambilla, Wendy A. Cooper, Sanja Dacic, Deepali Jain, Keith M. Kerr, Sylvie Lantuejoul, Masayuki Noguchi, Mauro Papotti, Natasha Rekhtman, Giorgio Scagliotti, Paul van Schil, Lynette Sholl, Yasushi Yatabe, Akihiko Yoshida, and William D. Travis. The 2021 WHO Classification of Lung Tumors: Impact of Advances Since 2015. Journal of Thoracic Oncology , 17(3):362–387, March 2022. Publisher: Elsevier. [4] Clare McGenity, Emily L. Clarke, Charlotte Jennings, Gillian Matthews, Caroline Cartlidge, Henschel Freduah-Agyemang, Deborah D. Stocken, and Darren Treanor. Artificial intelligence in digital pathology: a systematic review and meta-analysis of diagnostic test accuracy. npj Digital Medicine , 7(1):114, May 2024. Publisher: Nature Publishing Group. [5] Pooya Mobadersany, Safoora Yousefi, Mohamed Amgad, David A. Gutman, Jill S. Barnholtz-Sloan, José E. Velázquez Vega, Daniel J. Brat, and Lee A. D. Cooper. Predicting cancer outcomes from histology and genomics using convolutional networks. Proceedings of the National Academy of Sciences , 115(13):E2970–E2979, March 2018. Publisher: Proceedings of the National Academy of Sciences. [6] Sudhanshu Shukla, Joseph R Evans, Rohit Malik, Felix Y Feng, Saravana M Dhanasekaran, Xuhong Cao, Guoan Chen, David G Beer, Hui Jiang, and Arul M Chinnaiyan. Development of a RNA-Seq Based Prognostic Signature in Lung Adenocarcinoma. JNCI: Journal of the National Cancer Institute , 109(1):djw200, January 2017. [7] Lijuan Tang, Zhike Chen, Jian Yang, Qifan Li, Sichu Wang, Taoming Mo, Weibiao Zeng, Hao Ding, and Shu Pan. Single-cell and Bulk RNA-Seq reveal angiogenic heterogeneity and microenvironmental features to evaluate prognosis and therapeutic response in lung adenocarcinoma. Frontiers in Immunology , 15, February 2024. Publisher: Frontiers. [8] Anika Cheerla and Olivier Gevaert. Deep learning with multimodal representation for pancancer prognosis prediction. Bioinformatics , 35(14):i446–i454, July 2019. [9] Luís A. Vale Silva and Karl Rohr. Pan-Cancer Prognosis Prediction Using Multimodal Deep Learning. In 2020 IEEE 17th International Symposium on Biomedical Imaging (ISBI) , pages 568–571, April 2020. ISSN: 1945-8452. [10] Luís A. Vale-Silva and Karl Rohr. Long-term cancer survival prediction using multimodal deep learning. Scientific Reports , 11(1):13505, June 2021. Publisher: Nature Publishing Group. [11] Richard J. Chen, Ming Y. Lu, Jingwen Wang, Drew F. K. Williamson, Scott J. Rodig, Neal I. Lindeman, and Faisal Mahmood. Pathomic Fusion: An Integrated Framework for Fusing Histopathology and Genomic Features for Cancer Diagnosis and Prognosis. IEEE Transactions on Medical Imaging , 41(4):757–770, April 2022. Conference Name: IEEE Transactions on Medical Imaging. [12] Richard J. Chen, Ming Y. Lu, Drew F. K. Williamson, Tiffany Y. Chen, Jana Lipkova, Zahra Noor, Muhammad Shaban, Maha Shady, Mane Williams, Bumjin Joo, and Faisal Mahmood. Pan-cancer integrative histology-genomic analysis via multimodal deep learning. Cancer Cell , 40(8):865–878.e6, August 2022. [13] Zilin Lu, Mengkang Lu, and Yong Xia. M2F: A Multi-modal and Multi-task Fusion Network for Glioma Diagnosis and Prognosis. In Multiscale Multimodal Medical Imaging: Third International Workshop, MMMI 2022, Held in Conjunction with MICCAI 2022, Singapore, September 22, 2022, Proceedings , pages 1–10, Berlin, Heidelberg, September 2022. Springer-Verlag. [14] Sandra Steyaert, Yeping Lina Qiu, Yuanning Zheng, Pritam Mukherjee, Hannes Vogel, and Olivier Gevaert. Multimodal deep learning to predict prognosis in adult and pediatric brain tumors. Communications Medicine ,3(1):1–15, March 2023. Number: 1 Publisher: Nature Publishing Group. 19 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 [15] Raktim Kumar Mondol, Ewan K. A. Millar, Arcot Sowmya, and Erik Meijering. BioFusionNet: Deep Learning-Based Survival Risk Stratification in ER+ Breast Cancer Through Multifeature and Multimodal Data Fusion. 
+
+IEEE Journal of Biomedical and Health Informatics , 28(9):5290–5302, September 2024. Conference Name: IEEE Journal of Biomedical and Health Informatics. [16] Yongfei Hu, Xinyu Li, Ying Yi, Yan Huang, Guangyu Wang, and Dong Wang. Deep learning-driven survival prediction in pan-cancer studies by integrating multimodal histology-genomic data. Briefings in Bioinformatics ,26(2):bbaf121, March 2025. [17] Weiyao Wang, Du Tran, and Matt Feiszli. What Makes Training Multi-Modal Classification Networks Hard?, April 2020. arXiv:1905.12681 [cs]. [18] Yu Huang, Chenzhuang Du, Zihui Xue, Xuanyao Chen, Hang Zhao, and Longbo Huang. What Makes Multi-modal Learning Better than Single (Provably), October 2021. arXiv:2106.04538 [cs]. [19] Paul Pu Liang, Yun Cheng, Xiang Fan, Chun Kai Ling, Suzanne Nie, Richard Chen, Zihao Deng, Nicholas Allen, Randy Auerbach, Faisal Mahmood, Ruslan Salakhutdinov, and Louis-Philippe Morency. Quantifying & Modeling Multimodal Interactions: An Information Decomposition Framework, December 2023. arXiv:2302.12247 [cs]. [20] The Cancer Genome Atlas Program (TCGA) - NCI, May 2022. Archive Location: nciglobal,ncienterprise. [21] Marija Pizurica, Yuanning Zheng, Francisco Carrillo-Perez, Humaira Noor, Wei Yao, Christian Wohlfart, An-toaneta Vladimirova, Kathleen Marchal, and Olivier Gevaert. Digital profiling of gene expression from histology images with linearized attention. Nature Communications , 15(1):9886, November 2024. Publisher: Nature Publishing Group. [22] James M. Dolezal, Sara Kochanny, Emma Dyer, Andrew Srisuwananukorn, Matteo Sacco, Frederick M. Howard, Anran Li, Prajval Mohan, and Alexander T. Pearson. Slideflow: Deep Learning for Digital Histopathology with Real-Time Whole-Slide Visualization, April 2023. arXiv:2304.04142 [cs, eess, q-bio]. [23] Rosalie Griffin, Heidi A. Hanson, Brian J. Avery, Michael J. Madsen, Douglas W. Sborov, and Nicola J. Camp. Deep Transcriptome Profiling of Multiple Myeloma Using Quantitative Phenotypes. Cancer Epidemiology, Biomarkers & Prevention , 32(5):708–717, May 2023. [24] UCSC Xena. [25] Richard J. Chen, Tong Ding, Ming Y. Lu, Drew F. K. Williamson, Guillaume Jaume, Andrew H. Song, Bowen Chen, Andrew Zhang, Daniel Shao, Muhammad Shaban, Mane Williams, Lukas Oldenburg, Luca L. Weishaupt, Judy J. Wang, Anurag Vaidya, Long Phi Le, Georg Gerber, Sharifa Sahai, Walt Williams, and Faisal Mahmood. Towards a general-purpose foundation model for computational pathology. Nature Medicine , 30(3):850–862, March 2024. Publisher: Nature Publishing Group. [26] Weights and Biases, wandb.ai, 2025. [27] Sebastian Pölsterl. scikit-survival: A Library for Time-to-Event Analysis Built on Top of scikit-learn. Journal of Machine Learning Research , 21(212):1–6, 2020. [28] Takuya Akiba, Shotaro Sano, Toshihiko Yanase, Takeru Ohta, and Masanori Koyama. Optuna: A Next-generation Hyperparameter Optimization Framework. In Proceedings of the 25th ACM SIGKDD International Conference on Knowledge Discovery & Data Mining , KDD ’19, pages 2623–2631, New York, NY, USA, July 2019. Association for Computing Machinery. [29] Adam Paszke, Sam Gross, Francisco Massa, Adam Lerer, James Bradbury, Gregory Chanan, Trevor Killeen, Zeming Lin, Natalia Gimelshein, Luca Antiga, Alban Desmaison, Andreas Köpf, Edward Yang, Zachary DeVito, Martin Raison, Alykhan Tejani, Sasank Chilamkurthy, Benoit Steiner, Lu Fang, Junjie Bai, and Soumith Chintala. Pytorch: An imperative style, high-performance deep learning library. In Advances in Neural Information Processing Systems , volume 32, 2019. [30] Aravind Subramanian, Pablo Tamayo, Vamsi K. Mootha, Sayan Mukherjee, Benjamin L. Ebert, Michael A. Gillette, Amanda Paulovich, Scott L. Pomeroy, Todd R. Golub, Eric S. Lander, and Jill P. Mesirov. Gene set enrichment analysis: A knowledge-based approach for interpreting genome-wide expression profiles. Proceedings of the National Academy of Sciences , 102(43):15545–15550, 2005. [31] Gennady Korotkevich, Vladimir Sukhov, Nikolay Budin, Boris Shpak, Maxim N. Artyomov, and Alexey Ser-gushichev. Fast gene set enrichment analysis. bioRxiv , 2021. [32] Arthur Liberzon, Aravind Subramanian, Reid Pinchback, Helga Thorvaldsdóttir, Pablo Tamayo, and Jill P. Mesirov. Molecular signatures database (msigdb) 3.0. Bioinformatics , 27(12):1739–1740, 2011. [33] Arthur Liberzon, Chet Birger, Helga Thorvaldsdóttir, Mahmoud Ghandi, Jill P. Mesirov, and Pablo Tamayo. The molecular signatures database (msigdb) hallmark gene set collection. Cell Systems , 1(6):417–425, 2015. 20 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 7, 2026. ;https://doi.org/10.64898/2026.12.03.771179 doi: bioRxiv preprint
+
+A PREPRINT - D ECEMBER 3, 2026 [34] Q. Wang, J. Liu, I. Cheang, J. Li, T. Chen, Y. Li, and B. Yu. Comprehensive analysis of the E2F transcription factor family in human lung adenocarcinoma. International Journal of General Medicine , 15:5973–5984, 2022. [35] D. Massó-Vallés, M. E. Beaulieu, and L. Soucek. MYC, MYCL, and MYCN as therapeutic targets in lung cancer. 
+
+Expert Opinion on Therapeutic Targets , 24(2):101–114, 2020. [36] G. R. Stark and W. R. Taylor. Analyzing the G2/M checkpoint. Methods in Molecular Biology , 280:51–82, 2004. [37] D. Zhou, Z. Duan, Z. Li, F. Ge, R. Wei, and L. Kong. The significance of glycolysis in tumor progression and its relationship with the tumor microenvironment. Frontiers in Pharmacology , 13:1091779, 2022. [38] C. Gu, S. Guo, and H. Li. Exploring the relationship between hypoxia in lung adenocarcinoma and tumor microenvironment immune cell infiltration. Discover Oncology , 16(1):999, 2025. [39] R. Shen, Z. Li, and X. Wu. The mitotic spindle-related seven-gene predicts the prognosis and immune microenvi-ronment of lung adenocarcinoma. Journal of Cancer Research and Clinical Oncology , 149(12):10131–10141, 2023. [40] Dong Dong, Yaxin Wang, Tong Lu, Yichao Han, Liqiang Shi, Yuqin Cao, Jiahao Zhang, Yajie Zhang, and Hecheng Li. Integrative analysis reveals prognostic value of cuproptosis and copper hemostasis related genes in immunotherapy for non-small cell lung cancer. npj Precision Oncology , 9:368, 2025. 21

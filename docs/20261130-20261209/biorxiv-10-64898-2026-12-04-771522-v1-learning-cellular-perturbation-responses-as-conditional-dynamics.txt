@@ -1,0 +1,3018 @@
+Title: Learning cellular perturbation responses as conditional dynamics
+
+URL Source: https://www.biorxiv.org/content/10.64898/2026.12.04.771522v1.full.pdf
+
+Number of Pages: 39
+
+Markdown Content:
+# Learning cellular perturbation responses as 1
+
+# conditional dynamics 2
+
+## Yuhao Yang 1,2 , Qirong Yang 3, Yucheng Guo 3, Xiao Chen 4,3
+
+## Yunfan Liu 1, Xiaoming Zhang 3, Lecheng Zhang 1, Kai Yu 1,4
+
+## Yeping Zhao 1, Zelin Zang 5* , Stan Z. Li 1* 
+
+> 5
+> 1
+
+AI Research and Innovation Laboratory, School of Engineering, 6
+
+Westlake University, Hangzhou, Zhejiang 310030, China. 7
+
+> 2
+
+SDU-ANU Joint Science College, Shandong University, Weihai, 8
+
+Shandong 264209, China. 9
+
+> 3
+
+BioMap Research, Beijing, China. 10 
+
+> 4
+
+Marine College, Shandong University, Weihai 264209, China. 11 
+
+> 5
+
+Tsientang Institute for Advanced Study, Hangzhou, Zhejiang 310024, 12 
+
+China. 13 
+
+*Corresponding author(s). E-mail(s): zlzang@tias.ac.cn; 14 
+
+stan.zq.li@westlake.edu.cn; 15 
+
+Abstract 16 
+
+Transcriptomic screens record chemical and genetic perturbations as differences 17 
+
+between treated and untreated cells at matched time points, yet both popula-18 
+
+tions evolve continuously while few time points are sampled. Because untreated 19 
+
+controls drift reproducibly and each perturbation drives cells along a distinct tra-20 
+
+jectory, earlier controls cannot serve as references at later time points. Here we 21 
+
+formulate perturbation response prediction as conditional dynamics and present 22 
+
+Kairos, which learns a continuous-time vector field for each condition, perturbed 23 
+
+or unperturbed, from unpaired snapshots through shared directed gene–gene 24 
+
+interactions. Integrating these fields forecasts treated and untreated states at 25 
+
+unsampled times, with or without a contemporaneous control. With perturba-26 
+
+tions and target times withheld together in chemical screens and simulated gene 27 
+
+knockouts, Kairos outperforms published predictors, preserving programmes that 28 
+
+distinguish drug mechanisms and resolving lineage-specific responses. Interac-29 
+
+tion flow separates the directed edges driving control drift from those mediating 30 
+
+perturbation responses, nominating regulatory routes for genetic validation. 31 
+
+1
+
+.CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint Introduction 32 
+
+High-throughput transcriptomic screens now measure cellular responses to thou-33 
+
+sands of chemical and genetic perturbations, as bulk expression signatures across cell 34 
+
+lines[1, 2] and as single-cell profiles of pooled CRISPR and chemical screens[3–7]. A 35 
+
+cellular response to perturbation is a dynamical process that unfolds over time. Each 36 
+
+perturbation reshapes the Waddington landscape[8, 9], altering the dynamics that 37 
+
+govern how cells move through expression space; in landscapes fitted to differentiating 38 
+
+stem cells, signals reshape the terrain and thereby the fates that cells reach[10]. Where 39 
+
+perturbed cells go depends on the state from which they start, as when a drug con-40 
+
+verts a pre-existing transcriptional state of melanoma cells into stable resistance[11]. 41 
+
+Because sequencing is destructive, this progression cannot be tracked within the same 42 
+
+cells. Screens therefore record a response as the difference between perturbed and 43 
+
+untreated cells sampled at the same time point, typically at one or a few time points 44 
+
+after treatment, and the trajectory between and beyond those measurements remains 45 
+
+unobserved. 46 
+
+Perturbation-response models generalize these matched-time differences to unmea-47 
+
+sured conditions. Autoencoder models such as scGen and CPA transfer responses 48 
+
+across cell types and perturbation combinations seen during training[12, 13]; Chem-49 
+
+CPA and PRnet reach unseen compounds through molecular structure[14, 15]; 50 
+
+GEARS and related models reach unseen perturbations through gene-relationship 51 
+
+graphs or learned representations[16–18]; and distributional models such as CMonge 52 
+
+and STATE predict entire perturbed cell populations[19–21]. Two assumptions char-53 
+
+acterize this family. First, untreated dynamics are not modelled: the control at the 54 
+
+target time point is taken as given, either as the input from which perturbed states 55 
+
+are generated or as the reference that defines the response. Second, where time is 56 
+
+modelled, it enters as a scalar input rather than as an evolving state, as a contin-57 
+
+uous covariate in CPA[13] or an exposure coordinate alongside dose in XPert and 58 
+
+ExPO[22, 23], so that each query time is mapped directly to an output. 59 
+
+Models of cellular dynamics, in contrast, represent time as a continuous process. 60 
+
+From population snapshots, optimal transport and neural differential equations learn 61 
+
+the motion that carries a population from one sampled time point to the next and 62 
+
+generate states at unsampled time points, as in scNODE and scDiffEq[24–30], related 63 
+
+models extend a measured time series to unmeasured times[31], and RNA velocity esti-64 
+
+mates local motion from transcript splicing kinetics[32, 33]. Coupling these dynamics 65 
+
+to gene regulation enables in silico perturbation: Dynamo extracts regulatory effects 66 
+
+from the Jacobian of its vector field, and CellOracle and RegVelo simulate a genetic 67 
+
+knockout by setting the expression of its target gene and propagating the change 68 
+
+through a gene regulatory network[34–36]. Two features characterize these approaches. 69 
+
+First, the learned dynamics form a single landscape, that of unperturbed cells or 70 
+
+of one measured series, and a simulated perturbation moves cells within this land-71 
+
+scape without changing it. Second, perturbations enter at known regulatory nodes, 72 
+
+as edits of specific target genes, so a compound with no single target to edit has no 73 
+
+representation. 74 
+
+Forecasting responses at unsampled time points requires describing how both 75 
+
+untreated and perturbed populations evolve over time. In a screen, untreated cells 76 
+
+2
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+drift reproducibly between sampled time points, in directions that can depend on the 77 
+
+state they occupy, while each perturbation reshapes the landscape governing treated 78 
+
+cells. Without a model of control dynamics, perturbation-response predictors lack a 79 
+
+target-time reference when no control is measured, because an earlier control, or one 80 
+
+projected from the measured times, need not follow drift that depends on cell state. 81 
+
+Mapping scalar time directly to responses is, moreover, poorly constrained by the few 82 
+
+time points a screen samples and cannot carry a forecast forward from earlier obser-83 
+
+vations. Unseen perturbations, in turn, have no measured time series to fit, and how 84 
+
+they reshape cellular motion lies beyond frameworks built on a single landscape and 85 
+
+node-level edits. We therefore formulate perturbation response prediction as condi-86 
+
+tional dynamics: every condition, treated or untreated, defines its own continuous-time 87 
+
+vector field over expression space, the perturbation acts on the field itself, and the 88 
+
+untreated control trajectory becomes a model output. 89 
+
+Here we present Kairos, a perturbation-conditioned model of cell-state dynam-90 
+
+ics that implements this formulation. In Kairos, each perturbation defines its own 91 
+
+continuous-time vector field, and untreated cells evolve under the zero-perturbation 92 
+
+field, so a single model forecasts both treated and untreated cell states, and thus the 93 
+
+perturbation response, at any time point. All condition-specific fields share one param-94 
+
+eterization through directed gene–gene interactions learned from unpaired population 95 
+
+snapshots. Within this parameterization, an unmeasured compound is encoded by its 96 
+
+molecular descriptor and starts from the measured responses of chemically related 97 
+
+training compounds, whereas a genetic knockout acts directly at its target gene. 98 
+
+Across bulk and single-cell chemical screens, we first show that both untreated con-99 
+
+trols and treated populations change reproducibly between sampled time points along 100 
+
+condition-specific trajectories. When perturbations and target time points are with-101 
+
+held together in these chemical screens and in simulated genetic knockouts, Kairos 102 
+
+outperforms published perturbation predictors in two evaluation settings: forecasting 103 
+
+absolute transcriptional states without a contemporaneous control, and predicting 104 
+
+responses anchored to a measured control. These forecasts preserve transcriptional 105 
+
+programmes that distinguish drug mechanisms of action and resolve lineage-specific 106 
+
+responses within heterogeneous populations. Finally, because all cross-gene influences 107 
+
+pass through the learned directed interaction matrix, we introduce interaction flow, 108 
+
+an attribution that traces each forecast to specific directed gene–gene edges and sep-109 
+
+arates edges driving control drift from those mediating the perturbation response. 110 
+
+These attributions are faithful to the fitted model and agree with simulated regulatory 111 
+
+networks and annotated physical interactions, nominating specific regulatory routes, 112 
+
+such as DNA-damage genes under topoisomerase inhibitors[37] and CDKN1A under 113 
+
+nutlin-3[38], for targeted genetic validation. 114 
+
+# Results 115 
+
+## Treated and untreated cells change along condition-specific 116 
+
+## courses 117 
+
+Treated and untreated populations both change between the times a screen samples 118 
+
+(Fig. 1a,b). A treated population’s change between two times has two parts, the drift 119 
+
+3
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+of the untreated control and the change in the response, and we measured each directly 120 
+
+in bulk and single-cell screens. In the LINCS L1000 atlas[2], we compared DMSO 121 
+
+control plates within and across exposure times; subtracting the spread between plates 122 
+
+at the same time leaves a noise-corrected drift energy that is zero when controls do 123 
+
+not move. Between 6 and 24 h it was 0.318–0.500 across MCF7, A549 and VCaP cells, 124 
+
+above the range produced by permuting time labels in every line, and 19 Hallmark[39] 125 
+
+and 12 PROGENy[40] programmes drifted in at least two of the three lines (Fig. 126 
+
+1c,d). The drift was also shared across experiments: the mean control change of the 127 
+
+other projects predicted a held-out project’s late controls better than assuming no 128 
+
+change (Fig. 1c, Extended Data Fig. 1 and Supplementary Table 1). Control drift 129 
+
+is therefore a reproducible property of the assay. Its direction, moreover, depends 130 
+
+on the state the cells occupy. In the Parse-Epi single-cell screen, Parse Biosciences’ 131 
+
+epigenetic drug time course (parsebiosciences.com), which separates A549-like and 132 
+
+THP-1-like lineages, the proliferation programmes of DMSO controls (E2F targets, 133 
+
+G2/M checkpoint and mitotic spindle) declined between 6 and 48 h in A549-like cells 134 
+
+and increased in THP-1-like cells (Fig. 1j and Supplementary Fig. 1d,e), so the same 135 
+
+untreated condition moves differently from different starting states. 136 
+
+The response term carried a temporal signal specific to the compound. In L1000, 137 
+
+after each project’s common 6 →24 h change was removed, the same compound’s 138 
+
+response change agreed across independent projects more closely than the changes 139 
+
+of different compounds matched for plate layout (correlation gain 0.101–0.330; Fig. 140 
+
+1e). Splitting replicate wells into halves, whose technical noise is independent, sep-141 
+
+arated a compound-specific change energy from the trend shared by all compounds 142 
+
+(Fig. 1f). The single-cell screen resolved the same structure within lineages. Parse-Epi 143 
+
+distributes each compound across 24 barcoded wells, so its response change can be 144 
+
+measured twice, in disjoint halves; the two estimates correlated at 0.800–0.829, against 145 
+
+about 0.1 for different drugs (Fig. 1g), and the response-change energy was 1.9–4.0 146 
+
+times the control drift over the same intervals (Fig. 1h). Compounds that share a tar-147 
+
+get changed together: the response changes of BET bromodomain inhibitors[41] were 148 
+
+coherent from 6 to 32 h (Fig. 1i). The response therefore follows a course specific to 149 
+
+the perturbation, larger than the control drift over the same intervals. 150 
+
+Forecasting a treated state at an unmeasured time therefore requires a trajectory 151 
+
+for each condition, the untreated control as well as the treated population. 152 
+
+4
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+−30 0 30 PC1 (38.5%) 
+
+−25 0PC2 (15.5%) Control ×10 
+
+−40 0 40 PC1 (44.0%) 025 PC2 (8.1%) Control ×5 
+
+−30 0 30 PC1 (21.1%) 
+
+−15 015 PC2 (12.7%) 0.00 0.75 1.50 Drift H 
+
+−0.4 0.0 0.4 Transfer Γ
+
+MCF7 A549 VCaP 
+
+> Apical junction Adipogenesis Spermatogenesis EMT Complement Fatty acid metab. OXPHOS Xenobiotic metab. UPR Apoptosis Hypoxia E2F targets G2M checkpoint Mitotic spindle PI3K–AKT–mTOR IL2–STAT5 KRAS up TNF α via NF-κBmTORC1 Hypoxia JAK-STAT EGFR MAPK PI3K WNT Androgen Estrogen NF-κBTGF β
+> TNF α
+> p53
+
+0.0 0.2 Identity effect 6→24 6→32 6→48 h 0.00 0.25 0.50 0.75 1.00 Pearson r, two well sets 0.0001 0.001 Mean squared change per gene 6→24 h 6→32 h 6→48 h     
+
+> −.6 0+.6
+> −0.2 0.0 0.2 Programme score (DMSO cells) E2F G2M Mitosis TGF-β
+> Cholest. EMT
+
+ab MCF7 A549 VCaP cMCF7 n=28 A549 n=13 VCaP n=40   
+
+> Positive transfer · P ≤0.0001
+
+d           
+
+> CC Devel. Im Metab. Pathway Prolif. Signal. PROGENy up down |effect|: small →large
+
+eMCF7 (n=340) A549 (n=45) VCaP (n=76)    
+
+> P≤1×10 −4
+
+fg   
+
+> A549-like THP-1-like Both Different drug
+
+h  
+
+> Tech. null DMSO drift Drug resp.
+
+i   
+
+> BET (11) HDAC (38) HMT (15) Sirtuin (7) KDM (3) HAT (2) Other (12) cosine
+
+j-0.22 +0.12 -0.11 +0.08 -0.09 +0.06 -0.20 -0.11 +0.14 +0.01 -0.08 -0.01       
+
+> 6 h 48 h A549-like THP-1-like 0.0 0.1 0.2 Change energy
+> MCF7 (n=24) A549 (n=10) VCaP (n=22)
+> Shared Specific -0.18 0.51
+
+Figure 1 | Untreated controls drift reproducibly and drug responses follow compound-specific courses. a , The schematic separates treated-state change into control drift and response change. The response arrow connects the same-time population means. b,LINCS L1000 control displacement and responses to 12 compounds in principal-component space. Grey arrows show project displacements from 6 to 24 h and black arrows their means; light and dark colours mark responses at 6 and 24 h. Insets magnify MCF7 and A549 control displacements ×10 and ×5. c, L1000 control drift is measured by noise-corrected energy H and cross-project transfer gain Γ. Diamonds show means across MCF7, A549 and VCaP projects ( n = 28 , 13 and 40, respectively). Grey distributions show 9,999 plate-level time-label permutations; lines mark their 95th percentiles (Methods). d, The plot shows 19 Hallmark and 12 PROGENy programmes with drift in at least two lines (Benjamini–Hochberg q < 0.05 ). Triangle orientation and area indicate direction and magnitude. e, The identity effect is the cross-project correlation gain for the same compound over matched alternatives after detrending ( n = 340 , 45 and 76, respectively). Grey distributions show the permutation null. f, Shared (filled) and compound-specific (open) change energy, joined per project ( n = 24 , 10 and 22, respectively). Diamonds show means; off-axis values are labelled. g, Parse-Epi response changes correlated between well halves; grey marks different entries. Boxes span the interquartile range across 20 splits; whiskers extend to 1.5 times that range. h, Response change, control drift and technical noise are shown as per-gene energies. Symbols show split medians. i, The heat map shows cosine similarities of 6–32 h response changes. Rows and columns are grouped by target class. j, Six control programmes are shown by lineage. Points and bars show means and s.d. across eight DMSO entries at 6 and 48 h; numbers give the mean 6 →48 h shift. 
+
+153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 
+
+5
+
+.CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint One conditioned field generates untreated and perturbed 168 
+
+## populations 169 
+
+Kairos describes how cell states change with a vector field f (x, p): for an expression 170 
+
+state x, the field returns the rate at which each gene’s expression changes, and inte-171 
+
+grating it over time carries the state forward. The perturbation p is an input to the 172 
+
+field, so each perturbation has its own field and landscape, and untreated cells follow 173 
+
+the field of zero perturbation, f (x, 0) (Fig. 2a). Two choices give the field this form. 174 
+
+A perturbation changes how cells move, as the perturbation-specific courses of the 175 
+
+previous section imply, so it enters the field itself. Treated and untreated cells of one 176 
+
+assay share one regulatory system, so the control is the zero-perturbation condition of 177 
+
+the same model. Each population is integrated from its start state through the field of 178 
+
+its own condition, and the predicted response is the difference between the two inte-179 
+
+grated conditions. Existing predictors take the control at the target time as an input, 180 
+
+whereas Kairos generates it together with the treated population (Methods). 181 
+
+The field is parameterized through gene–gene interactions (Fig. 2b). Each gene has 182 
+
+its own encoder, because genes respond to the same input with different expression– 183 
+
+response curves. A signed interaction matrix W routes the encoded messages between 184 
+
+genes and is the single path through which one gene influences another, which gives 185 
+
+the field an interaction backbone that can be read out. A receiver shared by all genes 186 
+
+combines the routed messages with perturbation features and gene identities into 187 
+
+each gene’s rate of change, which keeps its size independent of the number of genes. 188 
+
+Chemical and genetic perturbations enter through the same interactions, as in graph-189 
+
+based perturbation models[16]: a knockout acts at its target gene and spreads along 190 
+
+that gene’s edges in W, and a compound embedding enters every gene scaled by its 191 
+
+incoming weights. 192 
+
+Each forecast starts from a state at the nearest visible time not later than the 193 
+
+query (Fig. 2a). Measured perturbations start from their own observations and simu-194 
+
+lated knockouts from a shared unperturbed population at time zero. An unmeasured 195 
+
+compound has no observation of its own, so it starts from the visible control plus the 196 
+
+measured responses of chemically related training compounds, weighted by molecular 197 
+
+similarity. Training compares predicted and measured populations of both conditions 198 
+
+by energy distance[42], which needs no paired cells and serves bulk and single-cell data 199 
+
+alike. The control term teaches the field how untreated cells change, and the treated 200 
+
+term teaches it how perturbations alter that motion. 201 
+
+One fitted model gives two readouts (Fig. 2c). The forward-looking readout predicts 202 
+
+the absolute treated state from visible times alone, so it uses both the predicted control 203 
+
+and the predicted response and tests whether the model can generate the reference. 204 
+
+The response readout replaces the predicted control mean with the measured target-205 
+
+time control mean, which leaves the response term and isolates the matched-time 206 
+
+response contrast where that reference exists. The benchmarks that follow withhold 207 
+
+perturbations and times together and score both readouts. 208 
+
+6                                               
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint Source state initialization at experimental time s
+> Measured baseline x(t0) or Constructed xp (s)control ( p= 0) · fθ(x, 0) Background drift
+> C(s)
+> C(t1)
+> C(t*)
+> st1
+> t*
+> Perturbed ( p≠0) · fθ(x,p)Reshaped field & valley
+> C(t*)
+> x(s)
+> xp (s)
+> xp (t*)Response Δp(t*)
+> st1
+> t*Step Δt: dx /dt =fθ(x,p)
+> ssource t1 observed t* query control drift C(t) ( p= 0) Perturbed xp (t) ( p≠0)
+> Response Δp(t*) = xp (t*)−C(t*)Step Δt1Inputs Expression xi xi
+> Gene-specific MLP φi(xi )Identity ei Perturbation pi
+> all genes target
+> g1
+> g2
+> g3
+> gG
+> [φi(xi ) | ei |pi ]Gene tokens
+> i= 1, …, G
+
+dxi / dt      
+
+> Rate
+> ODE solver 4Rate & ODE step · Gene-indexed rollout Update  xi (t + Δt )Co-expression ei pi
+> 2Signed interactions route messages
+> g1g2g3g4g5g6gG
+> W
+
+× =    
+
+> zjmi
+> positive weight negative weight
+> 3Shared receiver
+> g1g2g3g4g5g6gGmi
+> same ρfor each gene
+> dx i/dt dx 4/dt
+
+a bcForward-looking       
+
+> predicted state
+> st*
+> readout
+> Response
+> measured control + Δ
+> st*
+> readout measured
+> t*
+
+Figure 2 | Kairos generates untreated and perturbed trajectories from perturbation-conditioned vector fields. a , Kairos advances untreated and treated populations from their start states, each in the field of its own condition: zero perturbation ( p = 0 ) and one perturbation ( p̸ = 0 ), generated by one model. The gap between the trajectories at the query time is the predicted response. Source icons distinguish an observed start from a constructed start retrieved for an unmeasured compound (Methods). b, Gene expression with its gene-specific encoding, gene identity and perturbation features form messages. The signed matrix W routes these messages between genes (circle size, |Wij |; colour, sign), and one receiver shared by all genes converts each gene’s message into its velocity, shown for g4;the entries are illustrative. The input icons distinguish features supplied to all genes for a compound from those supplied at the target for a knockout. c, The two readouts use the same predicted trajectories and the same predicted response (red arrow). The forward-looking readout (top) takes the predicted treated state at the target time, without target-time measurements. The response readout (bottom) applies the same predicted response to the measured target-time control (amber). Halos mark the readout; rings mark predicted states, as in panel a. Both readouts are scored against measurements using the measured control as the response reference (Methods). 
+
+209 210 211 212 213 214 215 216 217 218 219 
+
+7
+
+.CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint Forecasting bulk transcriptional responses for unmeasured 220 
+
+## compounds and times 221 
+
+The full task was tested first on L1000, profiled at 6, 24 and 48 h, in its most demanding 222 
+
+form, the double hold-out, in which a compound and an exposure time are withheld 223 
+
+together so that neither the response nor its untreated reference has been measured. 224 
+
+The 269 parent compounds profiled in MCF7 and A549 cells were divided into four 225 
+
+folds, and either 24 h, between the measured times, or 48 h, beyond them, was withheld 226 
+
+(Fig. 3a; Methods). Kairos was compared with five published perturbation predictors, 227 
+
+PRnet, CMonge, ChemCPA, STATE and ExPO[14, 15, 20, 21, 23], each of which 228 
+
+received a control projected linearly from the visible times wherever it requires one, 229 
+
+and with three simple baselines: a multilayer perceptron (MLP)[43], a time-aware 230 
+
+ridge regression (LinearTime) and the training-set mean (Train Mean)[44, 45]. 231 
+
+Each readout was scored by the quantity that matches what it predicts. The 232 
+
+forward-looking readout outputs an absolute state, so its primary measure is the 233 
+
+mean squared error of that state (MSE); the response readout outputs a response 234 
+
+relative to a measured control, so its primary measure is ∆PCC, the gene-wise corre-235 
+
+lation between predicted and measured responses. Both readouts are reported on both 236 
+
+measures, together with DEG versions restricted to each compound’s significantly 237 
+
+differentially expressed genes, where most of a response is concentrated. 238 
+
+Without any measurement at the target time, Kairos was the most accurate 239 
+
+method on all four measures (Fig. 3b and Extended Data Fig. 2a). Its state MSE was 240 
+
+0.699, against 1.135 for the strongest published predictor, ChemCPA, and 1.271 for 241 
+
+the strongest simple baseline, the MLP. 242 
+
+With the measured control supplied, Kairos remained first on all four measures 243 
+
+(Fig. 3c), with a ∆PCC of 0.356 against 0.329 for ExPO and 0.328 for LinearTime. 244 
+
+The double hold-out combines two problems, placing an unmeasured compound 245 
+
+and carrying it to an unmeasured time, and the two can be tested separately (Fig. 246 
+
+3a). In the compound hold-out, which isolates the retrieved start state, Kairos reached 247 
+
+∆PCC 0.357 against 0.273 for ExPO; in the time hold-out, which isolates integration 248 
+
+through the field, it reached 0.194 against 0.097 for CMonge (Extended Data Fig. 2b). 249 
+
+Each component improved on the published predictors and the simple baselines. 250 
+
+## Forecasts retain the programmes that distinguish drug classes 251 
+
+Topoisomerase inhibitors, including camptothecin and the anthracyclines doxorubicin 252 
+
+and daunorubicin, are among the most widely used anticancer drugs; by trapping 253 
+
+topoisomerase–DNA complexes they damage DNA[37], after which p53 represses cell-254 
+
+cycle genes through p21 and the DREAM complex[46, 47]. This suggests an expected, 255 
+
+context-dependent programme response, which makes the class a test of whether a 256 
+
+forecast made without the compounds and without the target time recapitulated 257 
+
+expected pathway-level dynamics. In A549 cells, the four parent compounds of this 258 
+
+class in the test set (camptothecin, daunorubicin, mitoxantrone and doxorubicin) were 259 
+
+withheld from training. 260 
+
+Trained without these compounds and without any 48 h data, Kairos forecast 261 
+
+repression of the G2/M checkpoint, E2F target and MYC target programmes at 48 h 262 
+
+8
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+for every one of the four compounds under the response readout. The forecasts were 263 
+
+closer to the measurements than those of the strongest simple baseline, LinearTime, 264 
+
+and of Train Mean (Fig. 3d), and across all 978 landmark genes, predicted and mea-265 
+
+sured absolute expression of the four compounds correlated at 0.83–0.92 (Extended 266 
+
+Data Fig. 3a). 267 
+
+A forecast that is useful for prioritizing compounds should also identify the mech-268 
+
+anism a compound acts through. We assessed this on mechanism–cell line–time slots 269 
+
+in which the measured responses themselves separate a mechanism class, as annotated 270 
+
+in the Drug Repurposing Hub[48], from all other test compounds, with a measured 271 
+
+AUROC of at least 0.80; 15 of 20 slots were retained. Scored by how well each method’s 272 
+
+predicted programme response ranked the compounds of the target class above the 273 
+
+rest, Kairos had the highest mean AUROC of the nine methods compared (0.802), 274 
+
+against 0.761 for STATE, the strongest published predictor, and 0.746 for LinearTime 275 
+
+(Fig. 3e and Supplementary Fig. 2). Across nine predefined mechanism modules, each 276 
+
+specifying a drug class, a target gene set and an expected direction of change, its mean 277 
+
+AUROC of 0.683 was again the highest, against 0.646 for LinearTime and 0.582 for 278 
+
+PRnet (Fig. 3g). 279 
+
+The predicted programme profiles also distinguished mechanism classes from one 280 
+
+another. At the held-out 24 h, topoisomerase and HDAC inhibitors both repressed 281 
+
+cell-cycle programmes in the forecasts, but HDAC inhibitors, whose non-histone tar-282 
+
+gets include p53 and NF-κB[49], raised the p53 and TNF α–NF-κB programmes that 283 
+
+topoisomerase inhibitors left unchanged or lowered, and topoisomerase inhibitors low-284 
+
+ered the unfolded protein response; for most programmes with a substantial response, 285 
+
+the predicted direction agreed with the measured one (Fig. 3f). The forecasts are tra-286 
+
+jectories, so they also assign each programme a half-change time, the hour at which 287 
+
+it reaches half of its net change between 6 and 48 h, read from the trajectory condi-288 
+
+tioned on the visible endpoints (Methods); discrete sampling does not measure this 289 
+
+time directly (Fig. 3f and Supplementary Fig. 3b,d). 290 
+
+Two further tests asked whether the forecasts hold beyond the platform and time 291 
+
+grid on which the model was fitted. Without retraining, forecasts made from L1000 292 
+
+transferred to sci-Plex3[7], a single-cell chemical screen profiled on a different platform, 293 
+
+where their response correlation for 21 shared parent compounds was 0.178, against 294 
+
+0.054 for ExPO and 0.168 for LinearTime (Fig. 3h). Given the measured response at 295 
+
+one time, the model anticipated the direction of the next transcriptional change with 296 
+
+accuracy 0.818, against 0.747 for STATE and 0.803 for LinearTime (Fig. 3i). 297 
+
+9
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+aMCF7 A549 978 genes       
+
+> Interpolation · 24 h held out
+> Seen New
+> Extrapolation · 48 h held out
+> Seen New Fit Unseen Scored in b, c
+> 624 48 624 48
+
+0.00 0.08 0.16 
+
+Kairos 
+
+ExPO ChemCPA LinearTime MLP Train Mean 
+
+ΔPCC ↑
+
+> +59%
+
+0.0 0.8 1.6 
+
+MSE ↓
+
+> +38%
+
+0.0 0.2 0.4 
+
+Kairos 
+
+ExPO ChemCPA LinearTime MLP Train Mean 
+
+DEG ΔPCC ↑
+
+> +69%
+
+0 1 2
+
+DEG MSE ↓
+
+> +30%
+
+0.00 0.15 0.30 
+
+Kairos 
+
+ExPO PRnet CMonge ChemCPA STATE LinearTime MLP Train Mean 
+
+ΔPCC ↑
+
+> +8.3%
+
+0.0 1.5 3.0 
+
+MSE ↓
+
+> 56.6 +8.7%
+
+0.0 0.3 0.6 
+
+DEG ΔPCC ↑
+
+> +8.3%
+
+0 2 4
+
+DEG MSE ↓  
+
+> 60.2 +20%
+> 510 15 Measured expression 510 15 Predicted expression
+> Expr. r = 0.92
+
+Dox./Epi.   
+
+> 510 15 Measured expression
+> Expr. r = 0.91
+
+Dauno.   
+
+> E2F G2/M MYC mTORC1 UPR p53 TNF α
+> Hypoxia Chol. ER early KRAS up OXPHOS camptothecin daunorubicin 1 daunorubicin 2 doxorubicin epirubicin mitoxantrone JNJ-26481585 belinostat entinostat vorinostat
+> Δat 24 h
+> E2F G2/M MYC mTORC1 UPR p53 TNF α
+> Hypoxia Chol. ER early KRAS up OXPHOS t½ (h)
+> E2F G2/M MYC mTORC1 UPR p53 TNF α
+> Hypoxia Chol. ER early KRAS up OXPHOS daunorubicin 1 daunorubicin 2 belinostat entinostat panobinostat valproic-acid vorinostat
+> Δat 24 h
+> E2F G2/M MYC mTORC1 UPR p53 TNF α
+> Hypoxia Chol. ER early KRAS up OXPHOS t½ (h)
+> −0.7 0.0 0.7
+> Δ
+> 624 48 hTopo HDAC
+
+A549 
+
+> Topo HDAC
+
+MCF7 Kairos 
+
+> LinearTime PRnet STATE CMonge MLP ExPO Train Mean ChemCPA
+
+0.45 0.60 0.75 Mean AUROC 
+
+> Kairos
+> LinearTime MLP ExPO STATE ChemCPA CMonge Train Mean PRnet
+
+0.0 0.2 Pearson r 
+
+> Kairos
+> LinearTime MLP STATE ChemCPA ExPO CMonge Train Mean PRnet
+
+0.4 0.6 0.8 Accuracy                                                                                                                                                                
+
+> 1.0 .79 .90 .03 .24 .90 1.0 .79 .15
+> 1.0 .91 .26 .28 .91 .88 1.0 1.0 .90
+> 1.0 .84 .95 .67 .00 .56 .91 .84 .07
+> .98 .98 .76 .62 .87 .98 .97 .98 .87
+> .98 .73 .60 .33 .29 .41 .50 .55 .30
+> .88 .53 .28 .54 .41 .36 .39 .33 .37 .82 .78 .55 .49 .59 .49 .83 .78 .57
+> .81 .70 .54 .49 .75 .11 .61 .49 .76 .77 .65 .80 .69 .34 .43 .57 .47 .27
+> .75 .64 .41 .43 .54 .52 .72 .58 .57
+> .71 .69 .37 .46 .63 .69 .52 .55 .67 .68 .73 .63 .67 .40 .45 .70 .69 .35 .58 .92 .68 .72 .71 .52 1.0 .83 .51 .55 .74 .43 .47 .64 .77 .99 .54 .71 .50 .56 .75 .57 .56 .54 .70 .43 .48
+> 9
+> 22001520Sorafenib ATF4 targets ↑· MCF7 24 Sorafenib ATF4 targets ↑· A549 48 Sorafenib ATF4 targets ↑· A549 24 Sorafenib ATF4 targets ↑· MCF7 48 mTOR ATF4 targets ↓· A549 48 mTOR ATF4 targets ↓· MCF7 48 HDAC estrogen-early ↓· MCF7 48 Topo/MDM2 G2/M ↓· MCF7 48 Topo/MDM2 G2/M ↓· A549 48 mTOR ATF4 targets ↓· A549 24 Topo/MDM2 G2/M ↓· A549 24 HDAC estrogen-early ↓· MCF7 24 MEK MPAS ↓· A549 48 MEK MPAS ↓· A549 24 Topo/MDM2 G2/M ↓· MCF7 24
+> Kairos
+> LinearTime ExPO PRnet CMonge ChemCPA STATE MLP Train Mean Kairos Others 1.0 01.0 0
+> Mean AUROC Best in slots
+> 0.5 0.8 G2/M E2F MYC
+> −1.5
+> −1.0
+> −0.5 0.0 Score, 48 h Measured Kairos LinearTime Train Mean
+
+bcdefg h i
+
+> Arrow = beyond axis limit
+
+Figure 3 | Kairos forecasts bulk responses to unmeasured compounds and retains drug-class programmes. a , The LINCS L1000 design partitions 269 parent compounds into four folds across MCF7 and A549. Timelines distinguish 24 h interpolation from 48 h extrapolation; colours mark fitting data and the hold-out queries ( n = 2 ,931 parents for time hold-out). b, Forward-looking ∆PCC and MSE for 978 landmarks and for differentially expressed genes (Benjamini–Hochberg q < 0.05 ; Methods). Published predictors (ExPO and the strongest other) lie above the dashed line, simple baselines below; controls are projected as required. Red labels give the lead over the strongest published predictor; error bars show 95% bootstrap intervals. Extended Data Fig. 2 shows all methods, Supplementary Fig. 5 the variants. c, The response readout shows all methods with measured controls. Points show strata; arrows mark off-scale values. d,Measured and forecast 48 h G2/M, E2F and MYC responses of A549 topoisomerase inhibitors (response readout). Large symbols average four parents; small symbols show single parents. Scatter points show absolute expression of 978 genes with Pearson Expr. r; red, the 100 with the largest measured response (Extended Data Fig. 3a). e, Programme scores rank compounds by mechanism in 15 slots with measured AUROC ≥ 0.80 . Colour shows AUROC; outlines mark the best score, including ties. Lower rows show mean AUROC and wins (Supplementary Fig. 2). f, The response-readout atlas shows topoisomerase and HDAC inhibitor responses at 24 h and half-change times. Rings mark measured-sign agreement, solid or dashed frames mark expected-sign agreement in the majority or minority of seeds, and grey marks below-threshold timing entries. g–i , Forecasts are scored by mechanism AUROC, sci-Plex3 transfer ∆PCC and next-step direction accuracy. Bars show means; points are nine modules, 21 shared parents or four cell line–time strata. Dashed lines mark chance AUROC, zero correlation and chance direction accuracy. 
+
+298 299 300 301 302 303 304 305 306 307 308 309 310 311 312 313 
+
+10 
+
+.CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint Single-cell populations are forecast at unmeasured times 314 
+
+Single-cell populations were forecast in two screens that test different parts of the 315 
+
+model (Fig. 4a). Parse-Epi profiles 85 parent compounds in pooled A549 and THP-1 316 
+
+cells, resolved as A549-like and THP-1-like lineages, at 6, 24, 32 and 48 h; we with-317 
+
+held either 32 h, between measured times, or 48 h, beyond them. dyngen-KO provides 318 
+
+nine regulatory systems simulated with dyngen[50] in three topologies, each with 100 319 
+
+transcription-factor knockouts that start from a shared unperturbed population, so it 320 
+
+evaluates the genetic branch of the same model and comes with the regulatory net-321 
+
+work that generated the data. Mean responses were scored by ∆PCC and, because a 322 
+
+response confined to some cells can vanish in the mean, predicted populations were 323 
+
+also scored by the maximum mean discrepancy (MMD²)[51] to the measured cells 324 
+
+in a 50-dimensional principal-component space. The comparison included the chem-325 
+
+ical predictors of the bulk benchmark, the genetic predictors CPA, PerturbNet and 326 
+
+biolord[13, 17, 18], and the same simple baselines. 327 
+
+Kairos forecast single-cell responses most accurately in both screens, on the mean 328 
+
+response and on the population distribution. Without a target-time control, its ∆PCC 329 
+
+in Parse-Epi was 0.405, against 0.358 for PRnet, the strongest published predictor, 330 
+
+and 0.360 for LinearTime, the strongest simple baseline, and its predicted populations 331 
+
+had the lowest MMD², 0.087 against 0.094 for STATE and 0.101 for LinearTime (Fig. 332 
+
+4b and Extended Data Fig. 4a,c). In dyngen-KO the margin was widest, with a ∆PCC 333 
+
+of 0.212 against 0.108 for PerturbNet and 0.089 for the MLP (Fig. 4b,c). 334 
+
+We also tested whether each forecast identified its own perturbation. Predictions 335 
+
+and measurements were centred across the perturbations of each context[45], and 336 
+
+a forecast counted as correct when the measured response of its own perturbation 337 
+
+was the closest. Without a target-time control, in dyngen-KO, the forecast identified 338 
+
+the correct knockout as its closest measurement for 72% of knockouts, against 7% 339 
+
+for PerturbNet and 5% for the MLP. In Parse-Epi, where many compounds share 340 
+
+responses, Kairos again ranked first (14%, against 11% for PRnet and 13% for the 341 
+
+MLP; Extended Data Fig. 4e,f). 342 
+
+For the HDAC inhibitor TC-H-106 at the held-out 32 h, the measured treated 343 
+
+cells of each lineage moved into a region that untreated cells do not occupy; Kairos’s 344 
+
+predicted cells fell within that region, whereas ChemCPA’s and PRnet’s were displaced 345 
+
+from it (Fig. 4d). Scored within each lineage by MMD², Kairos’s predicted lineage 346 
+
+populations were the closest to the measured cells in all four lineage–time strata (Fig. 347 
+
+4e and Extended Data Fig. 5a). 348 
+
+At the level of transcriptional programmes, for BET inhibitors at 32 h, the 349 
+
+predicted direction of programme change agreed with the measurement in 92% of 350 
+
+responsive programme entries and 81% of all entries (Fig. 4f and Supplementary Fig. 351 
+
+4), and the standardized effects of five epigenetic drug classes correlated with the mea-352 
+
+sured effects at 0.877 at 32 h and 0.647 at 48 h (Extended Data Fig. 5b). In a screening 353 
+
+setting, in which each method selected for each programme the ten of 85 parent com-354 
+
+pounds with the strongest predicted response at 48 h, the predicted direction matched 355 
+
+the measurement in 77% of Kairos’s selections, against 61% for ChemCPA and 73% 356 
+
+for LinearTime (Fig. 4g); ranking by response magnitude is shown in Extended Data 357 
+
+Fig. 5c. 358 
+
+11 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+Because the field is defined in continuous time, it can be read at any time, including 359 
+
+later states of perturbations that were observed at earlier ones. Trajectory mod-360 
+
+els such as scNODE[29] and MIOFlow[28] address this setting by fitting a separate 361 
+
+model to each perturbation’s measured series. Trained once across all perturbations, 362 
+
+Kairos described the later populations more accurately (MMD² 0.523 against 0.718 363 
+
+for scNODE and 1.08 for MIOFlow in dyngen-KO, and 0.0241 against 0.0303 and 364 
+
+0.0819 in Parse-Epi; Fig. 4h), and at 11 dyngen-KO times that were never used in 365 
+
+training, including times beyond the last training time, its MMD² was 3.6–3.7 times 366 
+
+lower than that of the MLP in each of the three topologies (Fig. 4i). The nonlinear 367 
+
+gene-interaction field is responsible for much of this accuracy. Replacing it with a 368 
+
+linear velocity model that keeps the same predicted controls (LinearField) raised the 369 
+
+forward-looking MMD² of the double hold-out from 0.087 to 0.115 in Parse-Epi and 370 
+
+from 0.624 to 0.743 in dyngen-KO, and the L1000 state error from 0.699 to 0.734, 371 
+
+whereas the L1000 ∆PCC of the double hold-out did not improve (Supplementary 372 
+
+Fig. 5c). 373 
+
+12 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+aParse-Epi · A549 + THP-1                         
+
+> 85 drug parents · 2,000 genes · 4 disjoint folds
+> Interpolation · 32 h held out
+> Seen New
+> Extrapolation · 48 h held out
+> Seen New
+> dyngen-KO · simulated TF knockouts
+> 9 worlds · 100 TFs · 500 genes · 4 folds (75 seen / 25 new TFs)
+> Simulation time (h)
+> Seen New Seen perturbation, used for fit Seen, withheld time New perturbation, not seen New, withheld time · scored in b, c Shared t = 0
+> 624 32 48 624 32 48 0816 24 32 40 48 56 64 72 80 88 96
+
+0.0 0.2 0.4 
+
+Kairos 
+
+ExPO PRnet LinearTime MLP Train Mean 
+
+Parse-Epi · ΔPCC ↑
+
+> +13%
+
+0.00 0.05 0.10 Unavailable 
+
+Parse-Epi · MMD² ↓
+
+> +7.5%
+
+Kairos 
+
+ExPO STATE LinearTime MLP 0.00 0.08 0.16 
+
+Kairos 
+
+PerturbNet LinearTime MLP Train Mean 
+
+dyngen-KO · ΔPCC ↑
+
+> +97%
+
+0.0 0.3 0.6 Unavailable 
+
+dyngen-KO · MMD² ↓
+
+> +8.2%
+
+0.0 0.2 0.4 
+
+Kairos 
+
+ExPO PRnet CMonge ChemCPA STATE LinearTime MLP Train Mean 
+
+Parse-Epi · ΔPCC ↑
+
+> +15%
+
+0.00 0.15 0.30 Unavailable 
+
+Parse-Epi · MMD² ↓
+
+> +1.1%
+
+0.0 0.2 0.4 
+
+Kairos 
+
+CPA PerturbNet LinearTime MLP Train Mean 
+
+dyngen-KO · ΔPCC ↑
+
+> 3.1×
+
+0.0 0.6 1.2 Unavailable 
+
+dyngen-KO · MMD² ↓     
+
+> +61%
+> n = 1,688 n = 383 n = 263 n = 326
+> n = 1,177 PC1 PC2
+> n = 129 n = 249 n = 186 A549
+
+● Measured ● Kairos ● ChemCPA ● PRnet 
+
+> THP-1
+
+● Kairos 
+
+● ExPO 
+
+● STATE 
+
+● PRnet 
+
+● CMonge 
+
+● ChemCPA 
+
+● MLP 32 h A549 32 h THP-1 48 h A549 48 h THP-1 0.1 .2 MMD²                                                                                                                       
+
+> E2F G2/M p53 mTORC1 TNF α
+> Hypoxia IFN-γ
+> IFN-α
+> Inflamm. Apoptosis ER early EMT OTX-015 GSK1324726A I-BET151 Bromosporine CPI-203 I-BET-762 RVX-208 JQ1 · 1 JQ1 · 2 MS436 PFI-1
+> −0.15 0.00 0.15
+> Δ
+> E2F G2/M p53 mTORC1 TNF α
+> Hypoxia IFN-γ
+> IFN-α
+> Inflamm. Apoptosis ER early EMT
+> 624 48 h
+> Δat held 32 h t½ (h) Kairos
+> LinearTime ChemCPA MLP ExPO STATE CMonge Train Mean PRnet E2F 100 100 100 50 60 20 10 14 20 G2/M 80 80 60 20 40 20 014 10 p53 80 60 90 60 70 70 90 82 80 mTORC1 70 60 60 50 60 50 60 48 30 TNF α70 70 50 60 60 70 40 38 40 Hypoxia 90 70 60 70 70 80 70 57 50 IFN γ90 90 20 60 60 60 30 43 30 IFN α20 50 50 40 40 40 50 67 30 Inflam. 90 80 50 70 50 40 50 29 60 Apoptosis 90 80 80 90 30 80 50 86 70 ER early 60 80 60 30 50 60 60 24 30 EMT 80 60 50 90 60 60 60 38 70 50 100
+> 77 73 61 57 54 54 47 45 43
+> Sign agreement (%)
+> 100 50 0
+> Mean, 95% CI
+> parent bootstrap dashed, 50%
+
+.2 .5 1MMD² 
+
+Interp. 
+
+.5 1
+
+Extrap. 
+
+.01 .05 .2 
+
+Parse-Epi 
+
+12 92 .05 .2 1MMD² 
+
+Linear 
+
+12 92 .2 .5 1
+
+Converg. 
+
+12 92 .1 .2 .5 1
+
+Cycle bcdegh     
+
+> ●Kairos ●scNODE ●MIOFlow
+
+i 
+
+> Solid: Kairos Dashed: MLP
+
+fFigure 4 | Kairos forecasts mean responses and cell-state distributions at unmeasured times. a , Parse-Epi and dyngen-KO hold-outs for 85 parents and nine systems with 100 knockouts each. Parse-Epi withholds 32 or 48 h; dyngen-KO starts from a shared time-zero origin. b, Forward-looking mean-response ∆PCC and single-bandwidth unbiased MMD² in 50 principal components, with predictors selected as in Fig. 3. Controls are projected where required; Train Mean has no population distance (Methods). Error bars show 95% bootstrap intervals. c, The response readout scores both endpoints for all methods. Points show strata. d, Within-lineage density plots show measured TC-H-106-treated cells and forecasts at 32 h. Grey shows measured controls; dashed blue contours mark 10% of peak measured treated density. Each method generates 512 cells. e, Within-lineage MMD² scores the forecasts. Bars show 95% parent-bootstrap intervals; triangles mark off-scale scores (Extended Data Fig. 5a). f, BET atlas of 32 h responses and half-change times for 11 drug entries and 12 programmes. Rings mark measured-sign agreement above the median amplitude; solid and dashed frames mark programmes whose predicted sign does or does not match the expected negative sign. Grey timing cells fall below the responsiveness threshold. g, Direction screening at 48 h scores sign agreement for each method’s ten parents with the largest absolute predicted programme responses. The bottom row gives equal-programme means and 95% intervals from 2,000 paired parent bootstraps that repeat the selection. The dashed line marks 50% (Extended Data Fig. 5c; Supplementary Note 5). h, Time hold-out forecasts in dyngen-KO and Parse-Epi are scored by forward-looking MMD². Symbols show means; grey lines connect individual systems or parents. i, Response-readout MMD² is shown at 11 dyngen-KO times unused in training. Solid and dashed lines show Kairos and MLP topology means; bands show ranges across three systems. The vertical line marks the last training time. 
+
+374 375 376 377 378 379 380 381 382 383 384 385 386 387 388 389 
+
+13 
+
+.CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint Learned interactions link predicted dynamics to regulatory 390 
+
+## structure 391 
+
+Every forecast passes through the signed interaction matrix W, and W is learned from 392 
+
+temporal expression data without any regulatory-edge labels. Its structure can there-393 
+
+fore be tested against known regulation, and a predicted response can be traced to the 394 
+
+interactions that carry it. dyngen-KO makes the first test exact, because the regula-395 
+
+tory network that generated each simulated system is known. Ranked by magnitude, 396 
+
+the entries of W learned on dyngen-KO recovered the true regulatory edges at 7.65 397 
+
+times the AUPRC expected at random, and the signs of W matched the activation or 398 
+
+repression of the true edges with balanced accuracy 0.750 (Fig. 5a and Supplementary 399 
+
+Fig. 6c). The interaction structure that produces the forecasts is thus aligned with 400 
+
+the regulation that produced the data. 401 
+
+The same interaction backbone can also be used on its own for static network 402 
+
+inference, the task most gene-regulatory-network methods address. We trained it sepa-403 
+
+rately as Kairos-GRN, a variant that reconstructs masked genes from static expression 404 
+
+matrices without time integration or perturbation inputs and reads directed edge 405 
+
+scores from its interaction matrix, separate from the dynamics field. Across 30 simu-406 
+
+lated networks in six topologies (dyngen-static), where Kairos-GRN also uses no prior 407 
+
+and every gene is a candidate regulator, it had the best average rank among nine 408 
+
+methods, including GENIE3, GRNBoost2, DeepSEM and CellOracle[35, 52–54] (Fig. 409 
+
+5b and Supplementary Fig. 7a). On seven experimental scRNA-seq datasets curated 410 
+
+by BEELINE[55], where it used the same chromatin-accessibility base GRN as Cel-411 
+
+lOracle as its prior, it again ranked first among eight methods, but all methods scored 412 
+
+close to chance (Supplementary Fig. 7b). 413 
+
+To connect a predicted response to individual interactions, we defined interaction 414 
+
+flow. At matched times, the predicted treated and untreated populations occupy dif-415 
+
+ferent states and move at different velocities, and that difference is what makes the 416 
+
+treated trajectory diverge from the control. It combines the perturbation’s shift of the 417 
+
+field with the difference in background drift between the two states. Interaction flow 418 
+
+distributes this difference, to first order, over the directed gene–gene edges of the fit-419 
+
+ted model, so that each edge receives the share of the response it carries (Methods); 420 
+
+control flow distributes the untreated velocity over the edges in the same way. An 421 
+
+attribution is useful only if it is faithful to the model it explains. Deleting the edges 422 
+
+ranked highest by flow changed the predicted programme velocities far more than 423 
+
+deleting the same number of edges ranked by static weight magnitude or chosen at 424 
+
+random with matched degree and weight, in L1000, Parse-Epi and dyngen-KO alike 425 
+
+(Fig. 5e). 426 
+
+The attribution also separates the control’s drift from the divergence of the treated 427 
+
+trajectory. At every predicted state it produces the control’s own drift under the 428 
+
+untreated field and, separately, the velocity difference that makes the treated trajec-429 
+
+tory diverge from the control (Fig. 2a). Control flow and perturbation flow ran through 430 
+
+different interactions: deleting the 16 edges ranked highest by one velocity’s own flow 431 
+
+changed that velocity 1.6–3.0 times more than deleting the 16 edges ranked by the 432 
+
+other, in both L1000 and Parse-Epi (Fig. 5d). Control drift and the perturbation’s 433 
+
+contribution are therefore carried by distinguishable parts of the learned network. 434 
+
+14 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+We then asked whether the attributions agree with evidence from outside the 435 
+
+fitted model, at three levels. Against simulated ground truth, flow after a knockout 436 
+
+followed the true regulatory paths: the 256 edges with the largest flow were enriched 437 
+
+along directed paths of at most two steps from the knocked-out factor relative to 438 
+
+matched random edges (odds ratio 6.9), and flow originating at the knocked-out factor 439 
+
+accounted for 18.0% of the total, about 90 times its uniform expectation (Fig. 5f 440 
+
+and Supplementary Fig. 6b). Against independent annotation in human cells, the 441 
+
+16 largest flow edges in L1000 were enriched for STRING physical interactions[56] 442 
+
+(odds ratio 3.59). Because STRING links are undirected, this enrichment does not 443 
+
+validate edge direction or sign; the 16 largest static weights were not enriched (odds 444 
+
+ratio 0.78; Fig. 5g). Across independent fits, the source-flow profile of a compound 445 
+
+was reproducible between random seeds (median Spearman correlation 0.86), more so 446 
+
+than between different compounds (0.69; Fig. 5h and Supplementary Fig. 6a). 447 
+
+Applied to individual compounds, interaction flow shows which interactions the 448 
+
+model uses for a given forecast. Doxorubicin, one of the held-out topoisomerase 449 
+
+inhibitors whose G2/M repression the model forecast (Fig. 3d), illustrates the read-450 
+
+ing: at its predicted 32 h state in A549, the largest source of G2/M flow was positive 451 
+
+(TIMM9 ), whereas the DNA-damage response genes GADD45A and BRCA1 [57, 58] 452 
+
+were among the sources contributing negative flow, in line with the G2/M repres-453 
+
+sion that follows DNA damage (Fig. 5c). For nutlin-3 in MCF7, which activates 454 
+
+p53 by antagonizing MDM2[38], the p53 target CDKN1A (p21) was among the two 455 
+
+largest positive sources of p53-programme flow (Fig. 5c). Because the edges that pro-456 
+
+duce a forecast are the edges that flow nominates, each forecast comes with a set of 457 
+
+interactions that can be tested experimentally. 458 
+
+15           
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint 10 100 1000 5000 Top-k |W| edges 110 20 30 Precision / random
+> 27× Lin. Conv. Cyc. All Lin. Conv. Cyc. All 13579Lin. Conv. Cyc. All 0.5 0.7 0.9
+
+|W| ranking AUPRC / random Balanced sign accuracy    
+
+> AUROC AUPRC EPR act. EPR inh. AUROC AUPRC EPR Kairos-GRN CellOracle RegVelo GENIE3 GRNBoost2 DeepSEM Pearson Spearman WGCNA 1.7 3.3 9.0 2.0 4.5 7.2 5.7 4.3 7.3 1.5 3.2 8.5 4.0 6.3 8.0 4.3 2.7 6.5 1.4 2.5 3.0 4.1 4.0 1.3 2.8 2.7 3.4 4.8 2.1 2.1 5.0 5.9 3.3 5.3 6.7 5.6 1.4 2.0 5.3 5.9 3.9 5.4 6.3 5.9 2.0 4.3 4.5 4.5 3.5 5.1 5.4 6.6 dyngen-static (6 topologies) Experimental scRNA-seq (7) 0.00 0.08 −0.04 0.04 Summed flow TIMM9 RGS2 GADD45A HSPA1A BRCA1* CCNB2
+
+Doxorubicin · A549 · 32 h   
+
+> TIMM9 RGS2 MMP1 CCNA2 SMAD3 AURKA AURKB G2/M subgraph
+> −0.005 0.000 0.005 Summed flow MAT2A CDKN1A GATA2 TIPARP TSEN2 AURKA
+
+Nutlin-3 · MCF7 · 6–24 h 
+
+> GATA2 MAT2A HMOX1 FAS RALGDS CGRRF1 GADD45A CDKN1A SESN1 DDB2 BLCAP p53 subgraph control drift drug response 0.00 0.25 0.50 |Δ velocity| / |velocity|
+> 2.6× 2.3×
+
+Parse-Epi  
+
+> control drift drug response 0.00 0.15 0.30 1.6× 3.0×
+
+L1000      
+
+> ■delete top control-flow edges ■delete top drug-flow edges 10 100 1,000 Deleted edges 0.01 0.1 110 Relative change
+
+dyngen-KO   
+
+> 10 100 1,000 Deleted edges 0.02 0.1 0.5
+
+Parse-Epi   
+
+> 10 100 1,000 Deleted edges 0.02 0.1 0.5
+
+L1000              
+
+> Flow Static |W| Random Gradient × input 1248Odds ratio vs reference 16 64 256 Top-k flow edges
+> ▼matched random ■static |W| 20 50 100 200 Top-k edges 12Prior-hit odds ratio
+
+L1000 · STRING   
+
+> flow static |W| Same drug Other drugs Source shuffle 0.0 0.5 1.0 Cross-seed Spearman 0.863 0.688 0.001
+
+L1000 · source-flow stability a bcd ef g hFigure 5 | Learned interactions recover simulated regulation and explain forecasted changes. a , The learned matrix W is scored against the generating dyngen-KO networks ( n = 9 systems). Curves show top-k precision over random; thin lines denote topologies. Right panels show AUPRC over random and balanced sign accuracy; chance is dotted. b, Kairos-GRN, a separately trained static-inference variant, is evaluated on dyngen-static without priors and on the experimental GRN benchmark with CellOracle’s chromatin-accessibility base GRN as prior (Supplementary Table 5). Darker tiles mark better mean ranks (1 = best) across six topologies or seven datasets; blanks mark inapplicable metrics (Supplementary Fig. 7). c, Flow attributes G2/M changes to source genes for doxorubicin in A549 at 32 h; outgoing flow is integrated over 6–24 h for nutlin-3 in MCF7. Subgraphs show G2/M and p53 interactions. Red and blue show sign; width, magnitude. Solid edges and the star denote CollecTRI support; dashed, none. d, Velocity changes after deleting 16 edges in Parse-Epi and L1000, ranked by control flow (blue) or drug flow (red); labels give matched-to-mismatched deletion ratios. e, Curves show programme-velocity changes at fixed states after deleting k edges ranked by flow, gradient × input, static |W | or at random. f, Top flow edges after knockout are tested for enrichment along true directed paths within two steps of the knocked-out factor. Points compare flow with matched random edges and static weights. g, L1000 edges ranked by flow or static weight are tested for STRING physical-interaction enrichment (score ≥ 700 ). Points show odds ratios against degree- and expression-matched nulls (1,000 draws). h, Violins show cross-seed source-flow correlations of query × programme × seed-pair rows for the same compound, different compounds and shuffled sources; dots mark medians, bars interquartile ranges. Where shown, 95% intervals bootstrap systems or parents (Parse-Epi, n = 85 ; L1000, n = 269 ). 
+
+459 460 461 462 463 464 465 466 467 468 469 470 471 472 473 
+
+16 
+
+.CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint Discussion 474 
+
+In transcriptomic screens, both untreated and treated cell populations evolve continu-475 
+
+ously over time. Across bulk and single-cell chemical screens, untreated controls drifted 476 
+
+reproducibly between sampled time points, while perturbations drove compound-477 
+
+specific trajectories whose magnitudes exceeded background drift over the same 478 
+
+intervals. These observations bear on how perturbation atlases are interpreted. Com-479 
+
+paring treated profiles across exposure time points without a matched reference 480 
+
+conflates perturbation progression with control drift, and a control sampled at one 481 
+
+time point cannot substitute for a missing control at another. If drift depends on the 482 
+
+transcriptional state cells occupy, as the diverging control programmes of the two lin-483 
+
+eages in the single-cell screen suggest, perturbed cells that enter new expression states 484 
+
+also experience a different background drift from contemporaneous untreated controls, 485 
+
+and even the standard matched-time difference then combines the perturbation-486 
+
+associated field shift with state-dependent differences in background motion. The 487 
+
+noise-corrected drift energy, cross-project transfer and split-well repeatability analyses 488 
+
+introduced here quantify these components in suitably replicated temporal atlases. 489 
+
+Formulating perturbation response prediction as conditional dynamics addresses 490 
+
+this coupling directly. By defining a condition-specific vector field and evolving 491 
+
+untreated cells under its zero-perturbation branch, Kairos turns the control reference 492 
+
+into a model output while unifying chemical and genetic perturbations within a single 493 
+
+operator. Recent benchmarks have found that deep perturbation predictors often fail 494 
+
+to surpass simple baselines[44, 45], and here a time-aware linear baseline matched or 495 
+
+exceeded the published predictors in several settings. Predictors that take the target-496 
+
+time control as input must rely on a projected control when none was measured, 497 
+
+and such projections need not follow drift that depends on cell state, whereas mod-498 
+
+els that map scalar exposure time directly to outputs are poorly constrained by the 499 
+
+few time points a screen samples. Kairos instead learns a nonlinear vector field over 500 
+
+expression space, in which many training perturbations visit diverse cellular states 501 
+
+that jointly constrain one shared interaction operator. Across bulk, single-cell and 502 
+
+simulated screens, integrating this field outperformed published predictors, simple 503 
+
+baselines and a matched linear velocity field, with the widest margin when no target-504 
+
+time control was available. The learned dynamics also transferred from L1000[2] to 505 
+
+the single-cell sci-Plex3 screen[7] without retraining. 506 
+
+Continuous-time trajectories also extend perturbation modelling from retro-507 
+
+spective imputation to prospective experimental design. For withheld compounds 508 
+
+and unsampled time points, Kairos recapitulated expected pathway-level dynamics, 509 
+
+including the cell-cycle repression that follows DNA damage under topoisomerase 510 
+
+inhibitors[37, 46], distinguished drug mechanisms of action and resolved lineage-511 
+
+specific population shifts. Because the learned vector field can be queried at any time 512 
+
+point, inferred half-change times separate rapid from slower programme responses, 513 
+
+indicating which exposure windows capture pathway engagement. Forward-looking 514 
+
+forecasts without contemporaneous controls can also support virtual pre-screening of 515 
+
+compound libraries, prioritizing molecules predicted to drive target transcriptional 516 
+
+programmes. 517 
+
+17 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+Parameterizing the vector field through directed gene–gene interactions links tra-518 
+
+jectory forecasting to mechanistic attribution, and the attribution has to follow the 519 
+
+trajectory rather than the static weights. In L1000, the largest static weights showed 520 
+
+no enrichment for curated physical interactions[56]. Interaction flow, which evalu-521 
+
+ates how state- and perturbation-dependent messages traverse directed edges, was 522 
+
+enriched for physical interactions, faithful under edge deletions, reproducible across 523 
+
+fits and aligned with true regulatory paths in simulated knockouts[50]. It identifies 524 
+
+the effective regulatory routes active along a trajectory and separates edges carrying 525 
+
+background control drift from those driving the perturbation response. Each forecast 526 
+
+thus nominates candidate genes for follow-up, such as GADD45A and BRCA1 in the 527 
+
+G2/M repression forecast for doxorubicin[57, 58] or CDKN1A along the nutlin-3–p53 528 
+
+axis[38], that can be validated by perturbing the nominated genes and profiling the 529 
+
+resulting trajectories. 530 
+
+Following cellular trajectories from the moment of perturbation to fate commit-531 
+
+ment reaches beyond sparse post-treatment snapshots and deterministic flow. Because 532 
+
+current chemical screens rarely profile a shared pre-perturbation origin alongside dense 533 
+
+early time points, unseen compounds must be initialized from chemically related train-534 
+
+ing profiles, leaving immediate-early transcriptional surges unobserved. Future atlases 535 
+
+that pair a shared time-zero baseline for untreated and treated populations with 536 
+
+denser temporal sampling will anchor integration directly at treatment onset. Along 537 
+
+the trajectory itself, deterministic integration carries single-cell dispersion solely from 538 
+
+variation in initial states. Extending conditioned vector fields to stochastic differential 539 
+
+equations[30] or Schrödinger bridges[59] would capture intrinsic transcriptional noise 540 
+
+and probabilistic fate bifurcations, including clonal symmetry breaking and rare drug-541 
+
+tolerant states[11]. More broadly, because the vector field is conditioned modularly on 542 
+
+perturbation descriptors, extending static inputs to continuous doses, combinations 543 
+
+and time-varying schedules opens a path from forecasting responses to modelling drug 544 
+
+washout, sequential therapies and the rational control of cell states. 545 
+
+18 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+# Methods 546 
+
+# Forecasting perturbations without a concurrent 547 
+
+# reference 548 
+
+Let Tp(t) and C(t) denote the treated cell population under perturbation p and the 549 
+
+untreated control population observed at visible time points t ∈ T vis . Our goal is to 550 
+
+forecast the transcriptional state of a query perturbation p∗ at a target time point 551 
+
+t∗ where neither treated cells nor untreated controls may have been measured. For 552 
+
+single-cell data, Tp(t) and C(t) are empirical distributions of independently sampled 553 
+
+expression vectors in RG; for bulk transcriptomic data, each condition mean is rep-554 
+
+resented by a single expression vector. Because transcriptomic assays are destructive, 555 
+
+individual cells cannot be tracked across time points. Writing μ[·] for the population 556 
+
+mean, the same-time response is ∆p(t) = μ[Tp(t)] − μ[C(t)] , the quantity that con-557 
+
+ventional perturbation models predict. Between any two time points t1 and t2, the 558 
+
+change in the treated population mean decomposes into control drift (first term) and 559 
+
+response change (second term): 560 
+
+μ[Tp(t2)] − μ[Tp(t1)] = (μ[C(t2)] − μ[C(t1)] ) + (∆p(t2) − ∆p(t1)). (1) Equation (1) defines two distinct evaluation modes, which we term readouts. The 561 
+
+forward-looking readout evaluates pre-experimental forecasting prior to any mea-562 
+
+surement at t∗: using only visible time points, the model must output the predicted 563 
+
+absolute state distribution ˆTp∗ (t∗), which requires forecasting both terms on the right-564 
+
+hand side of equation (1). The response readout evaluates the net response contrast 565 
+
+when the control C(t∗) has been measured at t∗: each predicted treated vector is 566 
+
+anchored to the observed control via a shift of μ[C(t∗)] −μ[ ˆC(t∗)] , requiring the model 567 
+
+to forecast only the second term. In both readouts, held-out treated measurements are 568 
+
+reserved for scoring; the measured target-time control C(t∗) enters prediction only in 569 
+
+the response readout. 570 
+
+# Measuring control drift and response change in 571 
+
+# perturbation atlases 572 
+
+L1000 control drift. Analyses used LINCS L1000[2] Level 3 profiles of the 978 landmark 573 
+
+genes in MCF7, A549 and VCaP. We retained experimental projects with at least 574 
+
+two plates per time point, each with at least three passing DMSO control wells, and 575 
+
+averaged control wells within plates. With A12 the mean squared distance between 576 
+
+plates across two time points and N1, N 2 the mean squared distances between plates 577 
+
+within each time point, the noise-corrected control-drift energy is H = A12 − 12 (N1 +578 
+
+N2), which removes plate-to-plate technical variance and is zero in expectation when 579 
+
+controls do not move. The transfer gain Γ is the reduction in noise-corrected squared 580 
+
+error when a project’s 6 →24 h control change is predicted by the mean change of 581 
+
+all other projects rather than by no change. Both statistics were tested with 9,999 582 
+
+within-project permutations of whole-plate time labels (Fig. 1c). Control programmes 583 
+
+19 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+were scored per plate as the mean landmark expression of each MSigDB Hallmark 584 
+
+gene set[39] with at least 15 landmark members and 8% set coverage, minus the 585 
+
+mean of all landmarks, and as PROGENy pathway activities[40] (univariate linear 586 
+
+model on the 500-gene footprints); time-associated changes were tested with the same 587 
+
+permutations and corrected by the Benjamini–Hochberg procedure[60] within each 588 
+
+programme family (Fig. 1d). 589 
+
+L1000 response change. For drug responses ( ∆p, treated minus same-plate DMSO), 590 
+
+we removed each project’s common 6 →24 h change and compared the cross-project 591 
+
+correlation of the same compound’s response change with that of different compounds 592 
+
+matched by plate layout, reagent multiplicity and well count (Fig. 1e). Splitting repli-593 
+
+cate wells into disjoint halves with change vectors u(1)  
+
+> p
+
+, u (2)  
+
+> p
+
+and cross-compound means 594 
+
+¯u(1) , ¯u(2) gives estimates of the shared and compound-specific change energies that 595 
+
+are free of noise bias, because technical noise is independent between halves (Fig. 1f): 596 
+
+Eshared = 1 
+
+> G
+
+⟨¯u(1) , ¯u(2) ⟩, Edrug = mean p 1
+
+> G
+
+⟨u(1)  
+
+> p
+
+− ¯u(1) , u (2)  
+
+> p
+
+− ¯u(2) ⟩.
+
+For display (Fig. 1b), a principal-component analysis was fitted separately for each 597 
+
+cell line on centred, unscaled project means of controls and 12 compounds at 6 and 598 
+
+24 h; the 12 compounds were chosen by well count before expression was examined. 599 
+
+Projected arrows are descriptive, and length comparisons use all 978 genes. 600 
+
+Parse-Epi. Cells were assigned to A549-like or THP-1-like lineages by two-cluster 601 
+
+k-means on the first 50 principal components of all quality-controlled cells, with each 602 
+
+cluster named by its enrichment for canonical epithelial or myeloid marker genes[61, 603 
+
+62] (Supplementary Note 5.3). Fig. 1 analyses used the 5,000 most variable genes after 604 
+
+log(1 + CP10K) normalization; each response is the drug mean minus the same-time 605 
+
+DMSO mean of the same lineage, and the combined view averages the two lineages. 606 
+
+At each time, every drug entry was split across 24 second-round barcode wells, and 607 
+
+the untreated condition comprised eight DMSO entries. Twenty random partitions 608 
+
+split the wells into two 12-well halves and the DMSO entries into two four-entry 609 
+
+halves. Correlations of response changes between halves measure repeatability (Fig. 610 
+
+1g); inner products between halves estimate drug-change and control-drift energies, 611 
+
+and differences between halves at the same time estimate technical noise (Fig. 1h). 612 
+
+Drug similarity is the cosine similarity of gene-centred 6 →32 h response-change vectors 613 
+
+in the combined view (Fig. 1i). For control programmes (Fig. 1j), each DMSO cell was 614 
+
+scored as the mean expression of a Hallmark gene set (genes centred on all DMSO 615 
+
+cells), summarized as the median per DMSO entry and lineage; the six programmes 616 
+
+with the largest 6 →48 h change in either lineage are shown. Formulae are collected in 617 
+
+Supplementary Note 5.3. 618 
+
+# A perturbation-conditioned vector field with a 619 
+
+# zero-perturbation control branch 620 
+
+Kairos is built on two core assumptions. First, each perturbation reshapes the dynam-621 
+
+ical landscape governing cellular state motion into its own, so it modifies the vector 622 
+
+field itself: δf p(x) = fθ(x, p ) − fθ (x, 0) ̸ = 0 , which requires perturbation features to 623 
+
+20 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+enter the vector field directly. Second, untreated and treated cells within an assay 624 
+
+share one underlying regulatory system on which perturbations act, so the untreated 625 
+
+control corresponds naturally to the zero-perturbation field fθ (x, 0) of the same con-626 
+
+ditioned model. Denoting by Φs→tθ (· ; p) the flow map obtained by integrating fθ(·, p )627 
+
+from start time s to target time t, the state trajectories and predicted response are 628 
+
+given by 629 
+
+ˆxC (t) = Φ s→tθ
+
+(xC (s); 0 ),
+
+ˆxp(t) = Φ s→tθ
+
+(xp(s); p),
+
+ˆ∆p(t) = μ[ ˆTp(t)] − μ[ ˆC(t)] ,
+
+(2) where gene expression is centred on the global mean of visible training controls and 630 
+
+each state vector in a start population is integrated independently, preserving pop-631 
+
+ulation dispersion from the initial state. Here, ‘landscape’ refers generally to the 632 
+
+phase-space dynamics defined by the vector field: fθ is not restricted to be the gradient 633 
+
+of a scalar potential, and the perturbation-induced field shift δf p is the primary object 634 
+
+predicted and subsequently interpreted. The two-part velocity makes the model’s 635 
+
+treatment of the control explicit. The velocity of a perturbed cell at state x is the 636 
+
+time drift fθ (x, 0) it would have at that state without the perturbation plus the per-637 
+
+turbation term δf p(x). Control drift is the untreated field evaluated where untreated 638 
+
+cells are, and because drift depends on state and perturbed cells occupy states that 639 
+
+untreated cells do not visit, the time drift of a perturbed population differs from the 640 
+
+drift of its control. The measured same-time difference ∆p(t) therefore combines the 641 
+
+perturbation term with the difference in time drift between the two states. The condi-642 
+
+tioned field evaluates both terms at the state each cell occupies. The control trajectory 643 
+
+is obtained by integrating the zero-perturbation field from the control’s start state, 644 
+
+so it is a model output. Below, we specify how fθ is parameterized through gene– 645 
+
+gene interactions, how perturbation features enter the field, and how initial states are 646 
+
+constructed for integration. 647 
+
+# Parameterizing the vector field via directed 648 
+
+# gene–gene interactions 649 
+
+A chemical or genetic perturbation acts on cellular components and propagates 650 
+
+through gene–gene regulatory interactions, with individual genes exhibiting distinct 651 
+
+response sensitivities. Drawing on graph-based perturbation architectures[16], each 652 
+
+receiver gene i aggregates messages from all sender genes j through a shared signed, 653 
+
+directed interaction matrix W ∈ RG×G (indexed receiver i by sender j), and a non-654 
+
+linear receiver ρθ shared across all genes maps the aggregated cross-gene message and 655 
+
+gene-level perturbation input to the gene’s instantaneous velocity: 656 
+
+fi(x, p ) = ρθ
+
+( ∑ 
+
+> j
+
+Wij zj , π i(p)
+
+)
+
+, zj = [xj ; ϕj (xj ); ej ; πj (p)]. (3) Each sender gene j contributes four components: its centred expression level xj ; a 657 
+
+gene-specific nonlinear encoding ϕj (xj ) learned with independent parameters per gene 658 
+
+21 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+to accommodate heterogeneous expression-response curves; a gene-identity embedding 659 
+
+ej , which identifies the source gene of each incoming message for the shared receiver; 660 
+
+and its perturbation input πj (p). Following GEARS[16], the identity embeddings ej661 
+
+are smoothed over a gene co-expression graph constructed from visible training data, 662 
+
+initializing co-expressed genes with proximate representations. 663 
+
+# Injecting chemical and genetic perturbations into the 664 
+
+# vector field 665 
+
+The perturbation input at gene i is defined as πi(p) = Mi(p)Bh p, a learnable lin-666 
+
+ear projection B of the perturbation descriptor hp gated by a binary mask Mi(p);667 
+
+setting p = 0 yields πi(0) = 0 for the untreated control branch. A genetic knock-668 
+
+out acts at its target gene only ( Mi = 1 for the knocked-out gene and 0 otherwise), 669 
+
+so its perturbation signal propagates outward along the target gene’s column in W .670 
+
+For chemical compounds, the mask is active across all genes ( Mi = 1 ), and hp is the 671 
+
+256-dimensional UniPert embedding[63] of the parent compound: a radius-2, 2,048-bit 672 
+
+Morgan fingerprint without chirality passed through the frozen affine 2,048 →256 map 673 
+
+of the pretrained UniPert compound encoder (repository revision 2f5d469, checkpoint 674 
+
+unipert_model.pt ), with no further activation or normalization. Every gene then 675 
+
+transmits the shared projected compound vector up = Bh p, and the routed perturba-676 
+
+tion component reaching gene i is (1 + ∑ 
+
+> j
+
+Wij ) up—a single compound representation 677 
+
+scaled by each gene’s incoming network weight. Gene-specific compound effects emerge 678 
+
+within the nonlinear receiver ρθ , where this scaled compound vector interacts with 679 
+
+incoming identity and expression messages, and evolve further through subsequent 680 
+
+time integration. Because most compounds lack comprehensive target annotations and 681 
+
+annotated targets are rarely covered by the measured panels, the model represents a 682 
+
+small molecule as acting globally on the cellular state. 683 
+
+# Constructing start states for unmeasured compounds 684 
+
+Integrating equation (2) requires an initial state at start time s. Measured perturba-685 
+
+tions are initialized directly from their latest visible observed state, and unmeasured 686 
+
+transcription-factor knockouts in dyngen-KO[50] are initialized from the shared unper-687 
+
+turbed wild-type population at t = 0 . High-throughput chemical atlases, however, lack 688 
+
+a shared time-zero origin: each compound is sampled only from its own early expo-689 
+
+sure time point, which is unavailable for an unmeasured compound. Kairos constructs 690 
+
+an early start state at the latest visible time s (with s ≤ t∗) as a similarity-weighted 691 
+
+average of measured responses from chemically related training compounds: 692 
+
+ˆ∆p(s) = ∑ 
+
+> r∈N k(p)
+
+wr ∆r (s), wr ∝ exp ( cos( gp, g r )/κ ), (4) where g denotes the standardized UniPert descriptor, Nk(p) comprises the k most 693 
+
+similar training compounds by cosine similarity, and the weights wr sum to one. The 694 
+
+initial treated state at time s is formed by adding ˆ∆p(s) to the visible control at s695 
+
+22 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+(using the control from the query’s own series or project in L1000 where available; 696 
+
+for single-cell data, cells from the donor training compounds are resampled according 697 
+
+to wr , centred by subtracting their donor condition means, and recentred onto the 698 
+
+retrieved start mean). Both the neighbour count k and temperature κ are selected via 699 
+
+parent-grouped cross-validation within the visible fitting pool, excluding the query 700 
+
+parent compound and all of its salt forms and aliases (Supplementary Note 1.3). 701 
+
+# Learning the vector field from unpaired temporal 702 
+
+# snapshots 703 
+
+Because destructive sampling precludes cell-to-cell tracking across time points and 704 
+
+the training objective must apply uniformly to bulk and single-cell data, we train the 705 
+
+vector field by minimizing the energy distance[42] between predicted and observed cell 706 
+
+populations at the endpoints of visible time intervals. The energy distance requires 707 
+
+no cell pairing and, for bulk data with one mean profile per condition, equals twice 708 
+
+the scaled Euclidean distance d between predicted and observed profiles: 709 
+
+E( ˆY , Y ) = 2
+
+nm 
+
+∑
+
+> a,c
+
+d(ˆ ya, y c) − 1
+
+n2
+
+∑
+
+> a,a ′
+
+d(ˆ ya, ˆya′ ) − 1
+
+m2
+
+∑
+
+> c,c ′
+
+d(yc, y c′ ),d(x, y ) = ∥x − y∥2
+
+√G ,
+
+where ˆya ∈ ˆY and yc ∈ Y . At each training step, both branches of equation (2) are 710 
+
+integrated over randomly sampled visible intervals, minimizing the sum of the interval-711 
+
+weighted treated-branch energy distance and the control-branch energy distance, 712 
+
+together with light L2 regularization on off-diagonal entries of W and receiver out-713 
+
+put weights. Interval weighting prevents intervals with smaller overall transcriptional 714 
+
+shifts from being dominated by large early changes. Apart from the co-expression 715 
+
+graph used to smooth initial gene-identity embeddings, W receives no regulatory-edge 716 
+
+labels, external pathway priors or sparsity constraints; all directed interaction struc-717 
+
+ture in W is learned purely from temporal expression dynamics. Models are trained for 718 
+
+a fixed budget of 900 updates using terminal weights. Architectural dimensions, hyper-719 
+
+parameters and scaling constants are listed in Supplementary Table 8, and symbols 720 
+
+in Supplementary Table 7. 721 
+
+# Benchmark design 722 
+
+Tasks and hold-outs. Perturbations were partitioned into four disjoint folds grouped 723 
+
+by parent compound (merging salts and synonyms) or target transcription factor. 724 
+
+The withheld time was 24 h (interpolation) or 48 h (extrapolation) in L1000, 32 h 725 
+
+(interpolation) or 48 h (extrapolation) in Parse-Epi, and several interpolation and 726 
+
+extrapolation times in dyngen-KO; all treated and control observations at the held-out 727 
+
+time points were excluded from training. Three tasks separate the two stages of pre-728 
+
+diction: the compound hold-out (unmeasured compound × measured time) evaluates 729 
+
+23 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+start-state retrieval alone; the time hold-out (measured perturbation × unmeasured 730 
+
+time), together with dyngen-KO knockouts started from the shared t = 0 origin, evalu-731 
+
+ates integration alone; and the double hold-out (unmeasured compound × unmeasured 732 
+
+time) evaluates both. Stochastic fitted methods used three random seeds (0, 1 and 733 
+
+2). LinearTime used one deterministic ridge fit per fold and held-out time, with three 734 
+
+seeded training-residual clouds centred on its predicted mean for single-cell population 735 
+
+scores; Train Mean is deterministic. 736 
+
+Comparators and the controls they receive. Published perturbation predictors 737 
+
+(PRnet[15], CMonge[20], ChemCPA[14], STATE[21] and ExPO[23] for compounds; 738 
+
+CPA[13], PerturbNet[17] and biolord[18] for knockouts) were run with their officially 739 
+
+recommended configurations; inputs and adaptations are listed in Supplementary 740 
+
+Table 4. Simple baselines were an MLP adapted from PerturBench[43]; LinearTime, 741 
+
+a ridge regression of the response on perturbation descriptors and time; and Train 742 
+
+Mean, the equal-weighted mean of all visible training treated profiles[44, 45]. Under 743 
+
+the forward-looking readout, Kairos generates its own target-time control, and every 744 
+
+external method that requires a control input or outputs a differential response 745 
+
+received a control projected linearly in physical time from the two nearest visible 746 
+
+control means: 747 
+
+ˆCproj (t∗) = (1 − α) μ[C(tj )] + α μ [C(tj+1 )] , α = t∗ − tj
+
+tj+1 − tj
+
+,
+
+interpolating within the visible range and extrapolating from the last visible pair 748 
+
+beyond it. Under the response readout, every method that accepts a control received 749 
+
+the measured control at the query time (LinearTime includes it as an input feature in 750 
+
+L1000); biolord takes no test-time control input and was evaluated under the forward-751 
+
+looking readout only, and Train Mean was scored relative to the measured control. 752 
+
+Forward-looking panels in the main figures show, for each measure, ExPO and the 753 
+
+strongest other published predictor under that readout; response-readout panels show 754 
+
+all methods. All methods shared folds, held-out times and feature genes and one script 755 
+
+scored every prediction. 756 
+
+Trajectory models. scNODE[29] and MIOFlow[28], which require a measured series 757 
+
+for each perturbation, were fitted separately to each measured perturbation’s visible 758 
+
+series and evaluated on the time hold-out task (Fig. 4h); Sagittarius[31] pooled visi-759 
+
+ble series within each L1000 fold and held-out time; on the L1000 time hold-out its 760 
+
+forward-looking ∆PCC was 0.080 and MSE 17.8, against 0.194 and 1.17 for Kairos. 761 
+
+Model variants. The neural variants each modify one component while holding 762 
+
+folds, start states, scoring and the 900-update budget fixed: removing the gene-identity 763 
+
+embeddings, replacing W with a shared dense multilayer perceptron of matched 764 
+
+parameter count ( ∼ G2), or reducing the single-cell training sample from 32 to 8 parti-765 
+
+cles per endpoint. LinearField is the linear-field version of Kairos: it keeps the retrieved 766 
+
+or measured start state and the control prediction but replaces the gene-interaction 767 
+
+field with a closed-form ridge regression ( α = 1 .0) of velocity on the start state and 768 
+
+perturbation descriptor, extrapolated in a single step. Training budget (450 and 1,800 769 
+
+updates) and RK4 step density were varied in the same way (Supplementary Fig. 5). 770 
+
+24 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+# Evaluation metrics 771 
+
+Response accuracy (Figs. 3b,c and 4b,c). Predictions were scored against the mea-772 
+
+sured response ∆p(t) = μ[Tp(t)] − μ[C(t)] . Let ˆTp(t) denote the integrated treated 773 
+
+prediction, ˜Tp(t) the control-anchored treated prediction and ˆC(t) the predicted con-774 
+
+trol. The scored response is μ[ ˆTp(t)] − μ[C(t)] under the forward-looking readout and 775 
+
+μ[ ˜Tp(t)] − μ[C(t)] under the response readout, which equals ˆ∆p(t) of equation (2). 776 
+
+∆PCC is the gene-wise Pearson correlation between predicted and measured responses 777 
+
+for each perturbation and MSE the gene-wise mean squared error, both averaged 778 
+
+across perturbations[44, 45]. Because the same observed control is subtracted from 779 
+
+prediction and measurement, MSE equals the error of the predicted absolute state. 780 
+
+Most of a response is concentrated in a subset of genes, so DEG ∆PCC and DEG 781 
+
+MSE restrict scoring to each query’s differentially expressed genes. In the chemical 782 
+
+screens these are the genes that pass a two-sided test against matched same-time 783 
+
+DMSO at Benjamini–Hochberg q < 0.05 , or the 50 genes with the largest measured 784 
+
+|∆| if fewer than five pass. In dyngen-KO they are the genes, among all 500, whose 785 
+
+64 measured cells differ from 64 same-time control cells by Welch’s t-test at q < 0.05 ,786 
+
+with no fallback; queries with fewer than two such genes are excluded. 787 
+
+Perturbation identification (Extended Data Fig. 4e,f). To test whether a forecast 788 
+
+carries the response specific to its own perturbation, predicted and measured responses 789 
+
+were first centred across the perturbations of each context[45], which removes the 790 
+
+response they share. Centroid PCC accuracy is the fraction of pairwise comparisons 791 
+
+in which a forecast correlates more with its own measured response than with that of 792 
+
+another perturbation, and top-1 retrieval is the fraction of queries whose own measured 793 
+
+response is the most correlated; ties count fractionally. 794 
+
+Population distances (Fig. 4). Single-cell populations were compared in a 50-795 
+
+dimensional principal-component space fitted on measured cells and used for scoring 796 
+
+only. The primary distance is the unbiased maximum mean discrepancy MMD 2[51] 797 
+
+with a Gaussian kernel whose bandwidth is the median pairwise distance between mea-798 
+
+sured cells; the unbiased, unsquared energy distance EU (Energy-U) is also reported 799 
+
+(Fig. 4e,h,i and Extended Data Fig. 5a). Both compare sets of cells and are therefore 800 
+
+undefined for Train Mean, which predicts a single point. 801 
+
+Networks (Fig. 5a,b). Edge recovery was scored over all non-self candidate edges 802 
+
+by AUROC, AUPRC relative to random expectation, top-k precision relative to ran-803 
+
+dom, early precision ratio (EPR@100) and the balanced accuracy of activation versus 804 
+
+repression signs. Definitions of all metrics are in Supplementary Table 9. 805 
+
+# Biological and temporal evaluations 806 
+
+These evaluations ask whether the benchmark forecasts recover the mechanisms, tim-807 
+
+ing and lineage structure of the measured responses, and whether they hold up in 808 
+
+screening and on another platform. They reuse the benchmark predictions without 809 
+
+refitting. A programme response is the mean predicted response over the programme’s 810 
+
+member genes. 811 
+
+25 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+Mechanism of action (Fig. 3d,e,g). The topoisomerase-inhibitor case examined 812 
+
+all four test parent compounds annotated as topoisomerase inhibitors in the Drug 813 
+
+Repurposing Hub[48] within the A549 48 h hold-out, scoring the Hallmark[39] G2/ 814 
+
+M checkpoint, E2F targets and MYC targets V1 programmes from the response-815 
+
+readout forecasts of the double hold-out. To test mechanism discrimination across the 816 
+
+library, nine mechanism modules, each specifying a drug class, a target gene set and an 817 
+
+expected direction of change, were defined from the Drug Repurposing Hub, MSigDB 818 
+
+Hallmark, PROGENy[40] and the literature cited in Supplementary Table 6. Each test 819 
+
+parent compound was scored by its signed mean predicted response over the module 820 
+
+genes, and AUROC measured how well this score separated compounds of the target 821 
+
+class from all other test compounds (Fig. 3g). The scorecard (Fig. 3e) applied the 822 
+
+same score to six mechanism–programme pairs, including sorafenib → ATF4 targets 823 
+
+outside the nine modules, in cell lines with enough test compounds per class. Of the 824 
+
+resulting 20 cell line × held-out time slots, the 15 in which the measured responses 825 
+
+themselves separated the class (AUROC ≥ 0.80 ) were retained, so that methods were 826 
+
+compared where the measurements carry a clear mechanism signal. 827 
+
+Response timing and unsampled times (Figs. 3f,i and 4f,h,i). Screens measure 828 
+
+a response at a few times, and the field supplies its course between and beyond 829 
+
+them. Hourly programme trajectories over 6–48 h were integrated from each start 830 
+
+time and conditioned on the next visible endpoint, an observed response for mea-831 
+
+sured perturbations or a retrieved estimate for unmeasured compounds, by a linear 832 
+
+Gaussian bridge (Supplementary Note 2); beyond the last visible time, trajecto-833 
+
+ries were integrated forward without correction. For a programme curve y(t) with 834 
+
+net change D = y(48) − y(6) , the half-change time is the earliest hour at which 835 
+
+sign( D)[ y(t) − y(6)] ≥ | D|/2; it is reported for programmes whose predicted response 836 
+
+reaches a median threshold defined for each dataset. Next-step direction accuracy 837 
+
+(Fig. 3i) tests local progression: given the measured response at one time, it is the 838 
+
+sign agreement between the predicted and measured change to the next time, over the 839 
+
+50 genes with the largest measured change. For populations, the time hold-out com-840 
+
+pared predicted and measured cells at the held-out times by MMD² (Fig. 4h), and in 841 
+
+dyngen-KO models were also queried at 11 intermediate times {12 , 20 , . . . , 92 } never 842 
+
+used in training, including times beyond the last training time (Fig. 4i). 843 
+
+Responses within lineages (Fig. 4d,e). Parse-Epi mixes two lineages, so a population 844 
+
+forecast can match the pooled cells while placing the response in the wrong lineage. 845 
+
+Cells were labelled A549-like or THP-1-like by a two-component Gaussian mixture 846 
+
+fitted to the epithelial-minus-myeloid marker scores of visible DMSO cells, and MMD² 847 
+
+was computed within each lineage in a lineage-specific principal-component space, 848 
+
+with 95% parent-bootstrap intervals. 849 
+
+Compound prioritization (Fig. 4g). To mimic a screen that follows up only the com-850 
+
+pounds a model ranks highest, each method ranked all 85 Parse-Epi parent compounds 851 
+
+under the forward-looking readout by the magnitude of its predicted programme 852 
+
+response at the held-out 48 h. For each of 12 Hallmark programmes, direction accuracy 853 
+
+is the sign agreement between predicted and measured responses among the method’s 854 
+
+top ten, with fractional membership at ranking ties, and programmes are weighted 855 
+
+equally (Supplementary Note 5.2). 856 
+
+26 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+Transfer across platforms (Fig. 3h). This test asks whether forecasts hold on a 857 
+
+platform not used for fitting. Models fitted on L1000 predicted 24 h, 10 μM sci-Plex3[7] 858 
+
+pseudobulk responses on the shared landmark genes without retraining, scored by 859 
+
+∆PCC over 21 shared parent compounds. 860 
+
+# Learned interactions 861 
+
+Interaction flow. The instantaneous velocity difference between the treated and control 862 
+
+branches at matched times, fθ(xT , p ) − fθ(xC , 0) , is the rate at which the predicted 863 
+
+response evolves. It comprises the direct perturbation-induced field shift δf p(xT ) and 864 
+
+the state-divergence contribution fθ(xT , 0) − fθ (xC , 0) , and interaction flow attributes 865 
+
+their sum to directed edges to first order. With zj the 25-dimensional sender message 866 
+
+in equation (3) and ∇ρi the gradient of receiver gene i’s decoder at the midpoint 867 
+
+between the treated and control aggregated messages, the perturbation flow along 868 
+
+edge j → i (j̸ = i) is 869 
+
+Fj→i = Wij 
+
+⟨∇ρi, z Tj − zCj
+
+⟩,
+
+and control flow attributes the untreated velocity relative to the centred reference 870 
+
+state in the same way, so that both terms of equation (1) can be traced to directed 871 
+
+edges. Self-loop terms, direct local perturbation inputs and higher-order residuals are 872 
+
+defined in Supplementary Note 3.1. For a chemical perturbation, the perturbation-873 
+
+feature channel of zTj − zCj is identical across senders, so its contribution to incoming 874 
+
+flow at gene i is proportional to Wij , whereas the expression-driven channels vary 875 
+
+across senders. Because ∂f i/∂x j equals Wij times a state-dependent factor that can 876 
+
+change sign, sign recovery was evaluated empirically against simulated networks. For 877 
+
+Fig. 5c, doxorubicin flow was evaluated at the predicted 32 h state in A549 and 878 
+
+summed over G2/M checkpoint receiver genes, and nutlin-3[38] flow in MCF7 was 879 
+
+integrated over log time from 6 to 24 h. 880 
+
+Evaluation of learned interactions (Fig. 5a,d–h). (1) Faithfulness: in fitted models, 881 
+
+the top k non-self edges ranked by |F |, by gradient × input, by static weight |W |882 
+
+or by receiver-degree- and |W |-decile-matched random selection were set to zero, and 883 
+
+the relative change in programme velocities at fixed states was recorded; channel 884 
+
+selectivity (Fig. 5d) deletes the 16 edges ranked highest by control or perturbation 885 
+
+flow and measures the change in each velocity. (2) Ground truth: in dyngen-KO, off-886 
+
+diagonal entries of W were scored against the generating network, and the top flow 887 
+
+edges after a knockout were tested for enrichment on true directed paths of at most two 888 
+
+steps from the knocked-out factor. (3) External annotation: in L1000, top flow edges 889 
+
+were tested for enrichment in human STRING v12.0 physical interactions[56] (taxon 890 
+
+9606, combined score ≥ 700 ; STRING identifiers mapped to preferred gene symbols, 891 
+
+and L1000 Entrez identifiers to symbols, giving 86,519 undirected pairs) against nulls 892 
+
+matched on sender out-degree, receiver in-degree and visible-training expression. (4) 893 
+
+Reproducibility: source-gene flow profiles were correlated across independently trained 894 
+
+seeds. 895 
+
+Kairos-GRN. For benchmarks that provide only static expression matrices, we 896 
+
+trained a separate variant that reuses Kairos’s directed message-routing backbone in 897 
+
+27 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+a self-supervised masked-gene reconstruction task, without time integration or per-898 
+
+turbation inputs, and exports directed edge scores from its interaction matrix; on the 899 
+
+experimental GRN benchmark, STRING protein–protein interactions route non-TF 900 
+
+expression through interacting TFs without contributing candidate edges. It was com-901 
+
+pared with the static-network methods of Supplementary Table 5 (Supplementary 902 
+
+Note 3.4). 903 
+
+# Datasets 904 
+
+LINCS L1000 [2] (GEO GSE92742 and GSE70138): Level 3 normalized gene-905 
+
+expression profiles, averaged by condition across 978 landmark genes at 10 μM and 6, 906 
+
+24 and 48 h in MCF7 (10,656 conditions) and A549 (4,431 conditions), requiring at 907 
+
+least three passing treated wells and three same-plate DMSO control wells per con-908 
+
+dition. The double-hold-out test set comprises 269 parent compounds with complete 909 
+
+temporal series; Fig. 1 additionally includes VCaP. Parse-Epi : the Parse Biosciences 910 
+
+epigenetic drug time course, a two-lineage single-cell screen of 88 epigenetic drug 911 
+
+entries (85 parent compounds) in pooled A549 and THP-1 cells at 2.5 μM across 6, 24, 912 
+
+32 and 48 h (928,336 quality-controlled cells); UMI counts were normalized to log(1 + 913 
+
+CP10K) , and 2,000 highly variable genes (HVGs) were selected on visible training 914 
+
+cells within each fold × held-out time. sci-Plex3 [7] (GEO GSE139944, the sci-Plex3 915 
+
+experiment): 24 h, 10 μM single-cell pseudobulk responses across shared L1000 land-916 
+
+mark genes (21 shared test parent compounds). dyngen-KO [50]: nine simulated 917 
+
+gene-regulatory systems spanning linear, bifurcating–converging and cyclic topolo-918 
+
+gies (500 genes including 100 transcription factors per system), profiling wild-type 919 
+
+and 100 transcription-factor knockouts across coarse time points t ∈ { 0, 8, . . . , 96 }920 
+
+(64 cells per condition) and 11 test-only dense intermediate times {12 , 20 , . . . , 92 }.921 
+
+dyngen-static [50]: a static network-inference benchmark of 30 independent sim-922 
+
+ulated networks across six topologies. Experimental GRN benchmark : seven 923 
+
+experimental scRNA-seq datasets curated by BEELINE[55], named by cell type or dif-924 
+
+ferentiation lineage (hESC, hHep, mDC, mESC, mHSC-E, mHSC-GM and mHSC-L) 925 
+
+and paired with reference regulatory networks. Full preprocessing details are provided 926 
+
+in Supplementary Note 4 and Supplementary Tables 2 and 3. 927 
+
+# Statistics and reproducibility 928 
+
+Independent units are parent compounds (L1000, n = 269 in the double hold-out and 929 
+
+2,931 in the time hold-out task; Parse-Epi, n = 85 ; sci-Plex3, n = 21 ), simulated 930 
+
+systems (dyngen-KO, n = 9 ), static networks (dyngen-static, n = 30 ), experimen-931 
+
+tal scRNA-seq datasets ( n = 7) and experimental projects (Fig. 1). Confidence 932 
+
+intervals are percentile intervals from 2,000 paired bootstrap resamples of indepen-933 
+
+dent units. Tests are two-sided: within-project permutations (Fig. 1), exact sign flips 934 
+
+across dyngen-KO systems and Wilcoxon signed-rank tests across compounds, with 935 
+
+Benjamini–Hochberg correction within each panel’s family of tests. In box plots, boxes 936 
+
+span the interquartile range, centre lines mark medians and whiskers extend to 1.5 937 
+
+times the interquartile range. 938 
+
+28 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+# Data availability 939 
+
+The dyngen-KO simulation data, dyngen-static expression data and processed experi-940 
+
+mental GRN benchmark datasets, together with their reference networks, are publicly 941 
+
+available at Zenodo (https://doi.org/10.5281/zenodo.24551371)[64] under CC BY-942 
+
+NC 4.0. LINCS L1000 data are available through the LINCS L1000 project website 943 
+
+(https://clue.io/data/CMap2020); we used Level 3 normalized gene-expression pro-944 
+
+files restricted to the 978 landmark genes. Raw sci-Plex3 data are available from 945 
+
+GEO (GSE139944). Parse-Epi data were obtained from Parse Biosciences (High-946 
+
+Throughput Single Cell Profiling of a Drug Screen with Evercode WT Mega 384). The 947 
+
+seven experimental scRNA-seq datasets were obtained from the BEELINE v3 data 948 
+
+repository (https://doi.org/10.5281/zenodo.3701939)[65]. 949 
+
+# Code availability 950 
+
+The Kairos implementation, training and evaluation code, usage exam-951 
+
+ples and main-figure source data are maintained in the GitHub repository 952 
+
+(https://github.com/ykongxiang/PerturbationDynamics). An interactive companion 953 
+
+website, which shows the conditioned landscapes and the forecasts for selected cases, 954 
+
+is available at https://ykongxiang.github.io/KairosWeb/. 955 
+
+# Acknowledgements 956 
+
+This work was supported by the National Science and Technology Innovation – Major 957 
+
+Program (No. 2022ZD0115101), the National Science and Technology Major Project 958 
+
+of China (No. 2021YFA1301603), the SOE Dean Special Project Fund (SOE-DSPF) 959 
+
+Program of Westlake University (Project No. WU2025B006), and the Center of Syn-960 
+
+thetic Biology and Integrated Bioengineering of Westlake University (Project No. 961 
+
+WU2024A004). 962 
+
+# Author contributions 963 
+
+Y.Y. and Z.Z. developed the methodology. Y.Y. conducted the research, analysed the 964 
+
+results and drafted the manuscript, which was reviewed and revised by Y.Y., Q.Y., 965 
+
+Y.G., X.C., Y.L. and Z.Z. Q.Y., Y.G., Y.L., X.Z., L.Z., K.Y. and Y.Z. contributed to 966 
+
+research discussions. Q.Y., Y.G., X.Z. and S.Z.L. coordinated the project. Z.Z. and 967 
+
+S.Z.L. provided research support and resources, with funding from S.Z.L. 968 
+
+# Competing interests 969 
+
+The authors declare no competing interests. 970 
+
+29 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+# Extended Data 971 
+
+## Extended Data Fig. 1 | Untreated controls drift across exposure intervals in the bulk screen 
+
+972 973 0.3 0.5 1 2Cross / within distance MCF7 6–24 h n=28 A549 6–24 h n=13 VCaP 6–24 h n=40 
+
+ab
+
+−10 0 10 100 Alignment score (asinh scale) MCF7 n=387 A549 n=130 VCaP n=168 0.0 0.5 1.0 MCF7 n=22 A549 n=10 VCaP n=13 ratio < 0 0.0 0.5 1.0 0 ≤ ratio < 1 0.0 0.5 1.0 ratio ≥ 1Row n: contributing projects; parent observations: total / defined / undefined MCF7 3118 / 3069 / 49; A549 892 / 892 / 0; VCaP 1251 / 502 / 749 
+
+c
+
+Cell cycle Metabolism Signalling Dark outline: q < 0.05 Size: −log10 q (cap 4) Red up · blue down 
+
+dL1000 Hallmark (background-centred) L1000 PROGENy 
+
+MCF7 6–24 MCF7 24–48 A549 6–24 A549 24–48 DNA repair E2F targets G2M checkpoint Mitotic spindle MYC targets v1 Spermatogenesis Adipogenesis Cholesterol homeostasis Fatty acid metabolism Glycolysis Heme metabolism Hypoxia Oxidative phosphorylation Peroxisome Xenobiotic metabolism Allograft rejection Androgen response Apical junction MCF7 6–24 MCF7 24–48 A549 6–24 A549 24–48 Androgen EGFR Estrogen Hypoxia JAK-STAT MAPK NF-κBPI3K TGF-β
+
+> TNF-α
+> VEGF WNT p53
+
+MCF7 6–24 MCF7 24–48 A549 6–24 A549 24–48 Apoptosis Complement EMT Estrogen response early Estrogen response late IL2–STAT5 signaling Inflammatory response IFN-γ response KRAS signaling up mTORC1 signaling Myogenesis p53 pathway PI3K–AKT–mTOR signaling TNF α via NF-κBUnfolded protein response UV response dn UV response up 
+
+Extended Data Fig. 1. Untreated controls drift across exposure intervals in the bulk screen. a , LINCS L1000 control distances across 6–24 h are scaled by within-time distances. Points represent projects. Diamonds show means and error bars show 95% project-bootstrap intervals. b, Cross-fitted response alignment is shown for 6–24 h. Diamonds and bars indicate medians and interquartile ranges on an inverse hyperbolic sine scale; the dashed line marks 1. c, Response progression over 6–24 h is expressed relative to control drift. Columns show fractions of defined ratios below zero, in [0 , 1) or at ≥ 1. Points show contributing projects (MCF7, n = 22 ; A549, n = 10 ;VCaP, n = 13 ). Diamonds show pooled fractions. d, Hallmark and PROGENy control-programme changes, with programmes in columns, are shown in MCF7 and A549 over 6–24 and 24–48 h. Red and blue indicate increases and decreases; size shows − log 10 q, capped at 4, and outlines mark Benjamini–Hochberg q < 0.05 (Methods). 
+
+974 975 976 977 978 979 980 981 
+
+30 
+
+.CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint Extended Data Fig. 2 | Kairos leads bulk response prediction across hold-out tasks 982 0.0 0.1 0.2 
+
+> Kairos
+> LinearTime ExPO PRnet CMonge ChemCPA STATE MLP Train Mean
+
+ΔPCC ↑  
+
+> +45%
+> 024
+
+MSE ↓  
+
+> 384 +38%
+> 0.0 0.2 0.4
+
+DEG ΔPCC ↑  
+
+> +46%
+> 024
+
+DEG MSE ↓      
+
+> 379 +27%
+> 0.15 0.30 Kairos LinearTime ExPO PRnet CMonge ChemCPA STATE MLP Train Mean Double hold-out 0.15 0.30 Compound hold-out 0.15 0.30 Time hold-out 02Double hold-out 02Compound hold-out 02Time hold-out
+
+ΔPCC ↑ MSE ↓      
+
+> 0.3 0.6 Kairos LinearTime ExPO PRnet CMonge ChemCPA STATE MLP Train Mean Double hold-out 0.3 0.6 Compound hold-out 0.0 0.4 Time hold-out 04Double hold-out 03Compound hold-out 03Time hold-out
+
+DEG ΔPCC ↑ DEG MSE ↓
+
+0.25 0.50 0.75 0.00 0.25 0.50 
+
+> ΔPCC n=229
+
+A549 · held-out 24 h 
+
+0.25 0.50 0.75 0.00 0.25 0.50 n=229 
+
+A549 · held-out 48 h 
+
+0.25 0.50 0.75 0.00 0.25 0.50 n=256 
+
+MCF7 · held-out 24 h 
+
+0.25 0.50 0.75 0.00 0.25 0.50 n=256 
+
+MCF7 · held-out 48 h 
+
+> Maximum Tanimoto similarity to a training parent
+
+abc      
+
+> ■forward-looking ○response →off-scale (value in Source Data) Kairos Train Mean
+
+Extended Data Fig. 2. Kairos leads bulk response prediction across hold-out tasks. a , The LINCS L1000 double hold-out is scored under the forward-looking readout for all methods that provide it ( n = 269 parent compounds). Bars show mean ∆PCC and MSE for all genes and for differentially expressed genes, with 95% bootstrap intervals. Each point represents one of four cell line–time strata. Arrowheads mark values beyond the axes. Red labels give the lead of Kairos over the best method other than LinearTime. b, The same metrics are shown across the double hold-out, compound hold-out and time hold-out. Filled squares mark the forward-looking readout and open circles the response readout, with 95% bootstrap intervals. The time hold-out includes n = 2 ,931 measured parent compounds (Methods). c, ∆PCC for Kairos and Train Mean is shown within four bins of maximum Tanimoto similarity to a training parent compound. Red marks Kairos, and separate panels show the cell line–time strata. 
+
+983 984 985 986 987 988 989 990 
+
+31 
+
+.CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint Extended Data Fig. 3 | Bulk forecasts recover transcriptional profiles for topoisomerase and MDM2 inhibitors 
+
+991 992 5 10 15 Measured expression 510 15 Predicted expression 
+
+> Expr. r = 0.92
+
+camptothecin    
+
+> 510 15 Measured expression 510 15 Expr. r = 0.91
+
+daunorubicin    
+
+> 510 15 Measured expression 510 15 Expr. r = 0.92
+
+doxorubicin/epirubicin    
+
+> 510 15 Measured expression 510 15 Expr. r = 0.83
+
+mitoxantrone   
+
+> 510 15 Measured expression 510 15 Predicted expression
+> Expr. r = 0.89
+
+nutlin-3 · A549    
+
+> 510 15 Measured expression 510 15 Expr. r = 0.89
+
+nutlin-3 · MCF7    
+
+> 510 15 Measured expression 510 15 Expr. r = 0.86
+
+AMG-232 · A549    
+
+> 510 15 Measured expression 510 15 Expr. r = 0.86
+
+AMG-232 · MCF7 ab
+
+Extended Data Fig. 3. Bulk forecasts recover transcriptional profiles for topoisomerase and MDM2 inhibitors. a , Measured and forecast expression of the 978 landmark genes at 48 h are plotted for each A549 topoisomerase inhibitor parent compound under the response readout. Red marks the 100 genes with the largest measured response; Expr. r is the Pearson correlation of absolute expression across all 978 genes. b, Forward-looking forecasts of expression at 48 h are shown for nutlin-3 and AMG-232 in A549 and MCF7, with the same marking and correlation. 
+
+993 994 995 996 997 
+
+32 
+
+.CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint Extended Data Fig. 4 | Kairos leads single-cell benchmarks for response, population distance and perturbation identification 
+
+998 999 0.2 0.4 Kairos LinearTime PRnet CMonge ChemCPA STATE MLP Train Mean ExPO Double hold-out 0.25 0.50 Compound hold-out 0.3 0.6 Time hold-out 
+
+ΔPCC ↑   
+
+> 0.2 0.4 Kairos LinearTime PRnet CMonge ChemCPA STATE MLP Train Mean ExPO Double hold-out 0.3 0.6 Compound hold-out 0.3 0.6 Time hold-out
+
+DEG ΔPCC ↑  
+
+> 0.15 0.30 Kairos LinearTime CPA biolord PerturbNet MLP Train Mean Double hold-out 0.3 0.6 Time hold-out
+
+ΔPCC ↑   
+
+> 0.0 0.2 Kairos LinearTime PRnet CMonge ChemCPA STATE MLP Train Mean ExPO Double hold-out 0.00 0.15 Compound hold-out 0.0 0.2 Time hold-out
+
+MMD² ↓  
+
+> 0.0 0.8 Kairos LinearTime CPA biolord PerturbNet MLP Train Mean Double hold-out 0.0 0.6 Time hold-out
+
+MMD² ↓            
+
+> 0.0 0.5 1.0
+> Kairos
+> LinearTime ExPO PRnet CMonge ChemCPA STATE MLP Train Mean Centroid PCC accuracy ↑
+> 0.0 0.5 1.0 Top1 retrieval ↑
+> 0.0 0.5 1.0
+> Kairos
+> LinearTime CPA biolord PerturbNet MLP Train Mean Centroid PCC accuracy ↑
+> 0.0 0.5 1.0 Top1 retrieval ↑
+
+a bc de f   
+
+> ■forward-looking ○response
+
+Extended Data Fig. 4. Kairos leads single-cell benchmarks for response, population distance and perturbation identifi-cation. a , Parse-Epi mean responses are scored across the double, compound and time hold-outs ( n = 85 parent compounds). The upper and lower panels show ∆PCC and DEG ∆PCC. Filled squares denote the forward-looking readout and open circles the response readout throughout; arrowheads mark off-scale scores. b, dyngen-KO mean responses are scored by ∆PCC for the double and time hold-outs. Each score summarizes n = 9 systems. c, Parse-Epi population distances are scored across the same tasks as in a. Smaller unbiased MMD² indicates closer populations (Methods). d, dyngen-KO population distances are scored by MMD² for the tasks in b. Train Mean has no population distance; missing method–task combinations have no mark. e, The Parse-Epi double hold-out tests compound identification. Centroid PCC accuracy scores pairwise discrimination; top-1 retrieval scores whether a query’s own measured response ranks first (Sup-plementary Table 9). f, The dyngen-KO double hold-out tests knockout identification using the same metrics. biolord contributes only a forward-looking score. 
+
+1000 1001 1002 1003 1004 1005 1006 1007 1008 1009 
+
+33 
+
+.CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint Extended Data Fig. 5 | Forward-looking forecasts resolve lineage populations and epigenetic programme responses 
+
+1010 1011 Within-lineage MMD² 0 .2 .4 .6    
+
+> Kairos
+> ExPO STATE PRnet CMonge ChemCPA MLP
+> Parent-bootstrap 95% CI
+> A549-like 32 h THP-1-like 32 h A549-like 48 h THP-1-like 48 h
+
+a
+
+> Kairos ExPO STATE PRnet CMonge ChemCPA MLP
+
+b48 h     
+
+> HDAC HMT Other BET Sirtuin E2F G2M p53 mTORC1 TNF α
+> Hypoxia IFN-γ
+> IFN-α
+> Inflamm. Apoptosis ER early EMT
+> 32 h
+> HDAC HMT Other BET Sirtuin
+> -1.4 01.4 Kairos ExPO STATE PRnet CMonge ChemCPA MLP LinearTime Train Mean E2F G2/M p53 mTORC1 TNF–NF κBHypoxia IFN γ
+> IFN α
+> Inflammation Apoptosis ER early EMT 00.5 1P@10
+
+c         
+
+> Mean P@10 .400 .192 .250 .294 .225 .219 .225 .344 .295
+
+Extended Data Fig. 5. Forward-looking forecasts resolve lineage populations and epigenetic programme responses. a ,Within-lineage MMD² of all methods in the Parse-Epi double hold-out at 32 and 48 h, as in Fig. 4e. Symbols distinguish lineage–time strata. Scores are seed medians, averaged over parents and then equally over folds. Bars show 95% parent-bootstrap intervals ( n = 80 –84 for MLP; n = 85 otherwise). b, Standardized effect trajectories are shown for five epigenetic classes with at least four entries and 12 Hallmark programmes. Strips show hourly predictions over 6–48 h; dots show measured class effects and rings mark the withheld 48 h or 32 h measurement. c, Magnitude Precision@10 at 48 h measures how often each method’s ten highest-ranked parents fall in the measured upper quartile of absolute programme responses ( n = 85 ; Supplementary Note 5). Dot size and colour encode precision; ties contribute fractional counts. The bottom row reports the mean across the 12 programmes. Fig. 4g scores direction for the same selections. 
+
+1012 1013 1014 1015 1016 1017 1018 1019 
+
+34 
+
+.CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint References 1020 
+
+[1] Lamb, J. et al. The Connectivity Map: using gene-expression signatures to 1021 
+
+connect small molecules, genes, and disease. Science 313, 1929–1935 (2006). 1022 
+
+doi:10.1126/science.1132939 1023 
+
+[2] Subramanian, A. et al. A next generation Connectivity Map: L1000 platform and the 1024 
+
+first 1,000,000 profiles. Cell 171, 1437–1452.e17 (2017). doi:10.1016/j.cell.2017.10.049 1025 
+
+[3] Dixit, A. et al. Perturb-seq: dissecting molecular circuits with scalable single-1026 
+
+cell RNA profiling of pooled genetic screens. Cell 167, 1853–1866.e17 (2016). 1027 
+
+doi:10.1016/j.cell.2016.11.038 1028 
+
+[4] Adamson, B. et al. A multiplexed single-cell CRISPR screening platform enables sys-1029 
+
+tematic dissection of the unfolded protein response. Cell 167, 1867–1882.e21 (2016). 1030 
+
+doi:10.1016/j.cell.2016.11.048 1031 
+
+[5] Norman, T. M. et al. Exploring genetic interaction manifolds constructed from rich 1032 
+
+single-cell phenotypes. Science 365, 786–793 (2019). doi:10.1126/science.aax4438 1033 
+
+[6] Replogle, J. M. et al. Mapping information-rich genotype-phenotype landscapes with 1034 
+
+genome-scale Perturb-seq. Cell 185, 2559–2575.e28 (2022). doi:10.1016/j.cell.2022.05.013 1035 
+
+[7] Srivatsan, S. R. et al. Massively multiplex chemical transcriptomics at single-cell 1036 
+
+resolution. Science 367, 45–51 (2020). doi:10.1126/science.aax6234 1037 
+
+[8] Waddington, C. H. The Strategy of the Genes (Routledge, 2014; originally published by 1038 
+
+George Allen & Unwin, 1957). doi:10.4324/9781315765471 1039 
+
+[9] Ferrell, J. E. Jr. Bistability, bifurcations, and Waddington’s epigenetic landscape. Curr. 1040 
+
+Biol. 22, R458–R466 (2012). doi:10.1016/j.cub.2012.03.045 1041 
+
+[10] Sáez, M. et al. Statistically derived geometrical landscapes capture principles of 1042 
+
+decision-making dynamics during cell fate transitions. Cell Syst. 13, 12–28.e3 (2022). 1043 
+
+doi:10.1016/j.cels.2021.08.013 1044 
+
+[11] Shaffer, S. M. et al. Rare cell variability and drug-induced reprogramming as a mode of 1045 
+
+cancer drug resistance. Nature 546, 431–435 (2017). doi:10.1038/nature22794 1046 
+
+[12] Lotfollahi, M., Wolf, F. A. & Theis, F. J. scGen predicts single-cell perturbation 1047 
+
+responses. Nat. Methods 16, 715–721 (2019). doi:10.1038/s41592-019-0494-8 1048 
+
+[13] Lotfollahi, M. et al. Predicting cellular responses to complex perturbations in high-1049 
+
+throughput screens. Mol. Syst. Biol. 19, e11517 (2023). doi:10.15252/msb.202211517 1050 
+
+[14] Hetzel, L. et al. Predicting cellular responses to novel drug perturbations at a single-cell 1051 
+
+resolution. Adv. Neural Inf. Process. Syst. 35, 26711–26722 (2022). doi:10.52202/068431-1052 
+
+1937 1053 
+
+[15] Qi, X. et al. Predicting transcriptional responses to novel chemical perturbations 1054 
+
+using deep generative model for drug discovery. Nat. Commun. 15, 9256 (2024). 1055 
+
+35 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+doi:10.1038/s41467-024-53457-1 1056 
+
+[16] Roohani, Y., Huang, K. & Leskovec, J. Predicting transcriptional outcomes of 1057 
+
+novel multigene perturbations with GEARS. Nat. Biotechnol. 42, 927–935 (2024). 1058 
+
+doi:10.1038/s41587-023-01905-6 1059 
+
+[17] Yu, H., Qian, W., Song, Y. & Welch, J. D. PerturbNet predicts single-cell responses 1060 
+
+to unseen chemical and genetic perturbations. Mol. Syst. Biol. 21, 960–982 (2025). 1061 
+
+doi:10.1038/s44320-025-00131-3 1062 
+
+[18] Piran, Z., Cohen, N., Hoshen, Y. & Nitzan, M. Disentanglement of single-cell data with 1063 
+
+biolord. Nat. Biotechnol. 42, 1678–1683 (2024). doi:10.1038/s41587-023-02079-x 1064 
+
+[19] Bunne, C. et al. Learning single-cell perturbation responses using neural optimal 1065 
+
+transport. Nat. Methods 20, 1759–1768 (2023). doi:10.1038/s41592-023-01969-x 1066 
+
+[20] Driessen, A., Rajwade, D. A., Harsanyi, B., Rapsomaniki, M. & Born, J. Conditional 1067 
+
+Monge Gap enables generalizable single-cell perturbation modelling. Nat. Mach. Intell. 1068 
+
+8, 984–996 (2026). doi:10.1038/s42256-026-01242-8 1069 
+
+[21] Adduri, A. K. et al. Predicting cellular responses to perturbation across diverse contexts 1070 
+
+with State. Cell 189, 5914–5931.e20 (2026). doi:10.1016/j.cell.2026.07.052 1071 
+
+[22] Guo, Y. et al. Modelling drug-induced cellular perturbation responses with a bio-1072 
+
+logically informed dual-branch transformer. Nat. Mach. Intell. 8, 96–112 (2026). 1073 
+
+doi:10.1038/s42256-025-01165-w 1074 
+
+[23] Spadaro, A., Sharma, A. & Dehzangi, I. ExPO: an exposure-conditioned neural operator 1075 
+
+for L1000 signature prediction. J. Cheminform. 18, 94 (2026). doi:10.1186/s13321-026-1076 
+
+01226-1 1077 
+
+[24] Schiebinger, G. et al. Optimal-transport analysis of single-cell gene expression iden-1078 
+
+tifies developmental trajectories in reprogramming. Cell 176, 928–943.e22 (2019). 1079 
+
+doi:10.1016/j.cell.2019.01.006 1080 
+
+[25] Chen, R. T. Q., Rubanova, Y., Bettencourt, J. & Duvenaud, D. K. Neu-1081 
+
+ral ordinary differential equations. Adv. Neural Inf. Process. Syst. 31, 1082 
+
+6571–6583 (2018). https://papers.neurips.cc/paper_files/paper/2018/hash/ 1083 
+
+69386f6bb1dfed68692a24c8686939b9-Abstract.html 1084 
+
+[26] Yeo, G. H. T., Saksena, S. D. & Gifford, D. K. Generative modeling of single-cell time 1085 
+
+series with PRESCIENT enables prediction of cell trajectories with interventions. Nat. 1086 
+
+Commun. 12, 3222 (2021). doi:10.1038/s41467-021-23518-w 1087 
+
+[27] Tong, A., Huang, J., Wolf, G., van Dijk, D. & Krishnaswamy, S. TrajectoryNet: a 1088 
+
+dynamic optimal transport network for modeling cellular dynamics. Proc. 37th Int. Conf. 1089 
+
+Mach. Learn. 119, 9526–9536 (2020). https://proceedings.mlr.press/v119/tong20a.html 1090 
+
+[28] Huguet, G. et al. Manifold interpolating optimal-transport flows for trajectory inference. 1091 
+
+Adv. Neural Inf. Process. Syst. 35, 29705–29718 (2022). doi:10.52202/068431-2154 1092 
+
+36 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+[29] Zhang, J., Larschan, E., Bigness, J. & Singh, R. scNODE: generative model for tem-1093 
+
+poral single cell transcriptomic data prediction. Bioinformatics 40, ii146–ii154 (2024). 1094 
+
+doi:10.1093/bioinformatics/btae393 1095 
+
+[30] Vinyard, M. E. et al. Learning cell dynamics with neural differential equations. Nat. 1096 
+
+Mach. Intell. 7, 1969–1984 (2025). doi:10.1038/s42256-025-01150-3 1097 
+
+[31] Woicik, A., Zhang, M., Chan, J., Ma, J. & Wang, S. Extrapolating heterogeneous time-1098 
+
+series gene expression data using Sagittarius. Nat. Mach. Intell. 5, 699–713 (2023). 1099 
+
+doi:10.1038/s42256-023-00679-5 1100 
+
+[32] La Manno, G. et al. RNA velocity of single cells. Nature 560, 494–498 (2018). 1101 
+
+doi:10.1038/s41586-018-0414-6 1102 
+
+[33] Lange, M. et al. CellRank for directed single-cell fate mapping. Nat. Methods 19, 159– 1103 
+
+170 (2022). doi:10.1038/s41592-021-01346-6 1104 
+
+[34] Qiu, X. et al. Mapping transcriptomic vector fields of single cells. Cell 185, 690–711.e45 1105 
+
+(2022). doi:10.1016/j.cell.2021.12.045 1106 
+
+[35] Kamimoto, K. et al. Dissecting cell identity via network inference and in silico gene 1107 
+
+perturbation. Nature 614, 742–751 (2023). doi:10.1038/s41586-022-05688-9 1108 
+
+[36] Wang, W. et al. RegVelo: Gene-regulatory-informed dynamics of single cells. Cell 189, 1109 
+
+3773–3800.e44 (2026). doi:10.1016/j.cell.2026.04.022 1110 
+
+[37] Pommier, Y., Leo, E., Zhang, H. & Marchand, C. DNA topoisomerases and their 1111 
+
+poisoning by anticancer and antibacterial drugs. Chem. Biol. 17, 421–433 (2010). 1112 
+
+doi:10.1016/j.chembiol.2010.04.012 1113 
+
+[38] Vassilev, L. T. et al. In vivo activation of the p53 pathway by small-molecule antagonists 1114 
+
+of MDM2. Science 303, 844–848 (2004). doi:10.1126/science.1092472 1115 
+
+[39] Liberzon, A. et al. The Molecular Signatures Database (MSigDB) hallmark gene set 1116 
+
+collection. Cell Syst. 1, 417–425 (2015). doi:10.1016/j.cels.2015.12.004 1117 
+
+[40] Schubert, M. et al. Perturbation-response genes reveal signaling footprints in cancer 1118 
+
+gene expression. Nat. Commun. 9, 20 (2018). doi:10.1038/s41467-017-02391-6 1119 
+
+[41] Filippakopoulos, P. et al. Selective inhibition of BET bromodomains. Nature 468, 1067– 1120 
+
+1073 (2010). doi:10.1038/nature09504 1121 
+
+[42] Székely, G. J. & Rizzo, M. L. Energy statistics: A class of statistics based on distances. 1122 
+
+J. Stat. Plan. Inference 143, 1249–1272 (2013). doi:10.1016/j.jspi.2013.03.018 1123 
+
+[43] Wu, Y. et al. PerturBench: benchmarking machine learning models for cellular 1124 
+
+perturbation analysis. Adv. Neural Inf. Process. Syst. 38, 106937–106977 (2025). 1125 
+
+doi:10.52202/085713-3225 1126 
+
+[44] Ahlmann-Eltze, C., Huber, W. & Anders, S. Deep-learning-based gene perturbation 1127 
+
+effect prediction does not yet outperform simple linear baselines. Nat. Methods 22, 1128 
+
+37 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+1657–1661 (2025). doi:10.1038/s41592-025-02772-6 1129 
+
+[45] Viñas Torné, R. et al. Systema: a framework for evaluating genetic perturbation 1130 
+
+response prediction beyond systematic variation. Nat. Biotechnol. 44, 1050–1059 (2026). 1131 
+
+doi:10.1038/s41587-025-02777-8 1132 
+
+[46] Fischer, M. Census and evaluation of p53 target genes. Oncogene 36, 3943–3956 (2017). 1133 
+
+doi:10.1038/onc.2016.502 1134 
+
+[47] Uxa, S. et al. DREAM and RB cooperate to induce gene repression and cell-1135 
+
+cycle arrest in response to p53 activation. Nucleic Acids Res. 47, 9087–9103 (2019). 1136 
+
+doi:10.1093/nar/gkz635 1137 
+
+[48] Corsello, S. M. et al. The Drug Repurposing Hub: a next-generation drug library and 1138 
+
+information resource. Nat. Med. 23, 405–408 (2017). doi:10.1038/nm.4306 1139 
+
+[49] Bolden, J. E., Peart, M. J. & Johnstone, R. W. Anticancer activities of histone 1140 
+
+deacetylase inhibitors. Nat. Rev. Drug Discov. 5, 769–784 (2006). doi:10.1038/nrd2133 1141 
+
+[50] Cannoodt, R., Saelens, W., Deconinck, L. & Saeys, Y. Spearheading future omics analy-1142 
+
+ses using dyngen, a multi-modal simulator of single cells. Nat. Commun. 12, 3942 (2021). 1143 
+
+doi:10.1038/s41467-021-24152-2 1144 
+
+[51] Gretton, A., Borgwardt, K. M., Rasch, M. J., Schölkopf, B. & Smola, A. A kernel two-1145 
+
+sample test. J. Mach. Learn. Res. 13, 723–773 (2012). https://www.jmlr.org/papers/ 1146 
+
+v13/gretton12a.html 1147 
+
+[52] Huynh-Thu, V. A., Irrthum, A., Wehenkel, L. & Geurts, P. Inferring regulatory net-1148 
+
+works from expression data using tree-based methods. PLoS ONE 5, e12776 (2010). 1149 
+
+doi:10.1371/journal.pone.0012776 1150 
+
+[53] Moerman, T. et al. GRNBoost2 and Arboreto: efficient and scalable infer-1151 
+
+ence of gene regulatory networks. Bioinformatics 35, 2159–2161 (2019). 1152 
+
+doi:10.1093/bioinformatics/bty916 1153 
+
+[54] Shu, H. et al. Modeling gene regulatory networks using neural network architectures. 1154 
+
+Nat. Comput. Sci. 1, 491–501 (2021). doi:10.1038/s43588-021-00099-8 1155 
+
+[55] Pratapa, A., Jalihal, A. P., Law, J. N., Bharadwaj, A. & Murali, T. M. Benchmarking 1156 
+
+algorithms for gene regulatory network inference from single-cell transcriptomic data. 1157 
+
+Nat. Methods 17, 147–154 (2020). doi:10.1038/s41592-019-0690-6 1158 
+
+[56] Szklarczyk, D. et al. The STRING database in 2023: protein–protein association net-1159 
+
+works and functional enrichment analyses for any sequenced genome of interest. Nucleic 1160 
+
+Acids Res. 51, D638–D646 (2023). doi:10.1093/nar/gkac1000 1161 
+
+[57] Wang, X. W. et al. GADD45 induction of a G2/M cell cycle checkpoint. Proc. Natl 1162 
+
+Acad. Sci. USA 96, 3706–3711 (1999). doi:10.1073/pnas.96.7.3706 1163 
+
+38 
+
+> .CC-BY-NC 4.0 International license perpetuity. It is made available under a preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in The copyright holder for this this version posted December 8, 2026. ;https://doi.org/10.64898/2026.12.04.771522 doi: bioRxiv preprint
+
+[58] Harkin, D. P. et al. Induction of GADD45 and JNK/SAPK-dependent apoptosis 1164 
+
+following inducible expression of BRCA1. Cell 97, 575–586 (1999). doi:10.1016/S0092-1165 
+
+8674(00)80769-2 1166 
+
+[59] Tong, A. Y. et al. Simulation-free Schrödinger bridges via score and flow matching. 1167 
+
+Proc. 27th Int. Conf. Artif. Intell. Stat. 238, 1279–1287 (2024). https://proceedings.mlr. 1168 
+
+press/v238/tong24a.html 1169 
+
+[60] Benjamini, Y. & Hochberg, Y. Controlling the false discovery rate: a practical 1170 
+
+and powerful approach to multiple testing. J. R. Stat. Soc. B 57, 289–300 (1995). 1171 
+
+doi:10.1111/j.2517-6161.1995.tb02031.x 1172 
+
+[61] Franzén, O., Gan, L.-M. & Björkegren, J. L. M. PanglaoDB: a web server for exploration 1173 
+
+of mouse and human single-cell RNA sequencing data. Database 2019, baz046 (2019). 1174 
+
+doi:10.1093/database/baz046 1175 
+
+[62] Hu, C. et al. CellMarker 2.0: an updated database of manually curated cell markers in 1176 
+
+human/mouse and web tools based on scRNA-seq data. Nucleic Acids Res. 51, D870– 1177 
+
+D876 (2023). doi:10.1093/nar/gkac947 1178 
+
+[63] Li, Y. et al. UniPert-G2CP bridges genetic and chemical screens from molec-1179 
+
+ular representation to phenotype modeling. Cell 189, 4946–4963.e8 (2026). 1180 
+
+doi:10.1016/j.cell.2026.06.005 1181 
+
+[64] Yang, Y. et al. Learning cellular perturbation responses as conditional dynamics. Zenodo 1182 
+
+https://doi.org/10.5281/zenodo.24551371 (2026). 1183 
+
+[65] Pratapa, A., Jalihal, A., Law, J., Bharadwaj, A. & Murali, T. M. Benchmarking 1184 
+
+algorithms for gene regulatory network inference from single-cell transcriptomic data. 1185 
+
+Zenodo https://doi.org/10.5281/zenodo.3701939 (2020). 1186 
+
+39

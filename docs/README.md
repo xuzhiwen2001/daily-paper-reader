@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-11-29 ~ 2026-12-08</span>
+      <span class="dpr-home-dashboard-kicker">2026-11-30 ~ 2026-12-09</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 0 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 10 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>0</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>7</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-08 18:41:21 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-09 18:45:19 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日无新推荐，系统未产出可展示论文。</p>
+<p>2026-11-30 至 12-09 共筛出 10 篇论文，精读 7 篇、速读 3 篇，重点聚焦扰动响应预测与空间组学。最值得看的是两篇满分工作：一篇用少量基因面板预测转录组层面的遗传和化学扰动响应，另一篇把细胞扰动响应建模为条件动力学。普通读者可先看这两篇，再结合 siRNA 扰动图谱和空间解卷积速读篇，判断这些方法能否用于自己的数据。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">0 篇</strong>
+    <strong class="dpr-home-dashboard-count">7 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Predicting transcriptome-wide responses to genetic and chemical perturbations from a small gene panel">Predicting transcriptome-wide responses to genetic and chemical perturbations from a small gene panel</span></li><li><span class="dpr-home-dashboard-paper-title" title="Learning cellular perturbation responses as conditional dynamics">Learning cellular perturbation responses as conditional dynamics</span></li><li><span class="dpr-home-dashboard-paper-title" title="Learning cellular perturbation responses as conditional dynamics">Learning cellular perturbation responses as conditional dynamics</span></li></ul>
   </div>
-
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>7</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">0 篇</strong>
+    <strong class="dpr-home-dashboard-count">3 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Multimodal Learning for Survival Prediction in Lung Adenocarcinoma">Multimodal Learning for Survival Prediction in Lung Adenocarcinoma</span></li><li><span class="dpr-home-dashboard-paper-title" title="spDecon: a simple, unified model for spatial omics deconvolution">spDecon: a simple, unified model for spatial omics deconvolution</span></li><li><span class="dpr-home-dashboard-paper-title" title="A genome-scale siRNA perturbation atlas mapped by HiMAP-seq">A genome-scale siRNA perturbation atlas mapped by HiMAP-seq</span></li></ul>
   </div>
-
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">spatial-gene <strong>2</strong></span><span class="dpr-home-dashboard-tag">virtual-cell <strong>1</strong></span></div>
 </section>
 </div>
 

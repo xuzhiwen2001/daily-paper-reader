@@ -1,0 +1,24 @@
+---
+title: A genome-scale siRNA perturbation atlas mapped by HiMAP-seq
+title_zh: 基于HiMAP-seq绘制的基因组尺度siRNA扰动图谱
+authors: "Wang, Y., Zhang, X., Luo, Y., Shao, W., Li, S., Qin, P., Wei, M., Qin, M., Chao, H., Yang, J., Ye, Z., Lei, X., Li, Y., Li, J., Tian, Y., Xu, R. Y., Ma, D., Huang, L., Guo, D., Xie, Z., Deng, Y., Xu, J., Zhou, Y., Wang, D."
+date: 2026-12-08
+pdf: "https://www.biorxiv.org/content/10.64898/2026.12.07.771289v1.full.pdf"
+tags: ["query:virtual-cell"]
+score: 6.0
+evidence: 基因组尺度siRNA扰动图谱，为扰动建模提供稳健签名
+tldr: "单细胞转录组联合混合CRISPR干扰受dropout和适应性偏差限制。作者用阵列式siRNA敲低与靶向bulk转录组测序构建HiMAP-seq图谱HiGPA，覆盖29,449个转录组和9,286个基因敲低。获得8,119个基因的高置信扰动特征，重建人类基因调控网络，发现ZNF816激活CD274，并将Gz识别为可成药靶点。该图谱还可作为AI虚拟细胞模型基准，提升预测与跨情境泛化。"
+source: biorxiv
+selection_source: fresh_fetch
+figures_json: "[{\"url\": \"assets/figures/biorxiv/biorxiv-10-64898-2026-12-07-771289-v1/fig-001.webp\", \"caption\": \"\", \"page\": 7, \"index\": 1, \"width\": 1270, \"height\": 1513}, {\"url\": \"assets/figures/biorxiv/biorxiv-10-64898-2026-12-07-771289-v1/fig-002.webp\", \"caption\": \"\", \"page\": 10, \"index\": 2, \"width\": 1270, \"height\": 1132}, {\"url\": \"assets/figures/biorxiv/biorxiv-10-64898-2026-12-07-771289-v1/fig-003.webp\", \"caption\": \"\", \"page\": 13, \"index\": 3, \"width\": 1269, \"height\": 1584}, {\"url\": \"assets/figures/biorxiv/biorxiv-10-64898-2026-12-07-771289-v1/fig-004.webp\", \"caption\": \"\", \"page\": 17, \"index\": 4, \"width\": 1271, \"height\": 1599}, {\"url\": \"assets/figures/biorxiv/biorxiv-10-64898-2026-12-07-771289-v1/fig-005.webp\", \"caption\": \"\", \"page\": 20, \"index\": 5, \"width\": 1269, \"height\": 923}, {\"url\": \"assets/figures/biorxiv/biorxiv-10-64898-2026-12-07-771289-v1/fig-006.webp\", \"caption\": \"\", \"page\": 23, \"index\": 6, \"width\": 1233, \"height\": 1360}, {\"url\": \"assets/figures/biorxiv/biorxiv-10-64898-2026-12-07-771289-v1/fig-007.webp\", \"caption\": \"\", \"page\": 49, \"index\": 7, \"width\": 893, \"height\": 377}, {\"url\": \"assets/figures/biorxiv/biorxiv-10-64898-2026-12-07-771289-v1/fig-008.webp\", \"caption\": \"\", \"page\": 50, \"index\": 8, \"width\": 1271, \"height\": 913}, {\"url\": \"assets/figures/biorxiv/biorxiv-10-64898-2026-12-07-771289-v1/fig-009.webp\", \"caption\": \"\", \"page\": 51, \"index\": 9, \"width\": 1268, \"height\": 574}, {\"url\": \"assets/figures/biorxiv/biorxiv-10-64898-2026-12-07-771289-v1/fig-010.webp\", \"caption\": \"\", \"page\": 52, \"index\": 10, \"width\": 1267, \"height\": 1539}, {\"url\": \"assets/figures/biorxiv/biorxiv-10-64898-2026-12-07-771289-v1/fig-011.webp\", \"caption\": \"\", \"page\": 53, \"index\": 11, \"width\": 1269, \"height\": 1550}, {\"url\": \"assets/figures/biorxiv/biorxiv-10-64898-2026-12-07-771289-v1/fig-012.webp\", \"caption\": \"\", \"page\": 54, \"index\": 12, \"width\": 1175, \"height\": 1060}, {\"url\": \"assets/figures/biorxiv/biorxiv-10-64898-2026-12-07-771289-v1/fig-013.webp\", \"caption\": \"\", \"page\": 55, \"index\": 13, \"width\": 915, \"height\": 1024}]"
+motivation: 单细胞CRISPRi功能图谱受基因表达丢失和细胞适应性偏差影响，亟需更稳健、覆盖更广的扰动数据资源。
+method: 采用阵列式siRNA敲低结合靶向bulk转录组测序，构建HiMAP-seq遗传扰动图谱HiGPA，并对大规模扰动样本进行系统分析。
+result: "生成29,449个转录组、9,286个基因敲低数据，获得8,119个高置信扰动特征；重建调控网络，发现ZNF816直接激活CD274，并注释未知基因通路。"
+conclusion: HiGPA提供高信息量人类基因调控资源，支持治疗靶点发现，并作为AI虚拟细胞模型基准提升预测准确性和跨情境泛化能力。
+---
+
+## 摘要
+尽管将单细胞转录组测序与混合CRISPR干扰相结合已改变了功能图谱绘制，但其仍受限于基因丢失和适应度偏倚。为此，我们利用阵列式siRNA敲低和靶向批量转录组分析克服了这些限制，生成了HiMAP-seq遗传扰动图谱（HiGPA），涵盖来自9,286个基因敲低的29,449个转录组，为多达8,119个受扰动基因提供了稳健的特征谱，其规模和置信度均前所未有。利用这一阵列式、批量且密集的数据集，我们重建了全局人类基因调控网络，鉴定ZNF816为CD274（PD-L1）的直接转录激活因子，并为未表征基因分配了通路水平注释。此外，对遗传与化学扰动的整合分析鉴定出G蛋白亚基Gz为新的可成药靶点。关键的是，HiGPA为人工智能虚拟细胞模型提供了可靠基准，提高了其预测准确性和跨情境泛化能力。总之，HiGPA为解码人类基因调控和加速治疗发现提供了信息丰富的资源。
+
+## Abstract
+Although combining single-cell transcriptome sequencing with pooled CRISPR interference has transformed functional mapping, it remains constrained by dropouts and fitness bias. Here, we overcome these limitations using arrayed siRNA knockdown and targeted bulk transcriptome profiling to generate the HiMAP-seq Genetic Perturbation Atlas (HiGPA), encompassing 29,449 transcriptomes from 9,286 gene knockdowns, yielding robust signatures for an unprecedented and confident set of 8,119 perturbed genes. Using this arrayed, bulk and dense dataset, we reconstruct global human gene regulatory networks, identify ZNF816 as a direct transcriptional activator of CD274 (PD-L1), and assign pathway-level annotations to uncharacterized genes. Furthermore, integrative analysis of genetic and chemical perturbations identifies the G protein subunit Gz as a new druggable target. Crucially, HiGPA provides a solid benchmark for Artificial Intelligence Virtual Cell models, improving their predictive accuracy and cross-context generalizability. Collectively, HiGPA offers an information-rich resource for decoding human gene regulation and accelerating therapeutic discovery.
