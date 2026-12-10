@@ -1,0 +1,3773 @@
+Multitask sequence-to-omics models learn spurious off-target effects of 
+predictive motifs across cell contexts  
+Kamal Obbad1*, Surag Nair1*, Alan Min2, Kyle Daniels1, William S. Noble3,4, Jacob Schreiber5#, Anshul 
+Kundaje1# 
+1 Department of Genetics, Stanford University 
+2 Department of Statistics, University of Washington 
+3 Department of Genome Sciences, University of Washington 
+4 Paul G. Allen School of Computer Science and Engineering, University of Washington 
+5 Department of Genomics and Computational Biology, UMass Chan Medical School 
+* Equal contribution 
+# Corresponding authors 
+Abstract 
+Supervised deep learning sequence-to-omics models are used to decipher regulatory sequence logic, 
+predict variant effects, and design synthetic sequences. These applications implicitly assume that a 
+model's predicted response to changing a sequence feature reflects that feature’s causal biological 
+effect in the target cell context. Testing contemporary single-task and multitask chromatin accessibility 
+models with complementary sequence attribution and counterfactual perturbation methods, we find 
+that all evaluated multitask models assign biologically implausible effects to well-understood sequence 
+motifs in off-target cell contexts. Selecting training loci that exhibit differential signal across cell 
+contexts and are enriched for distinct sequence motifs is sufficient to induce these spurious 
+associations; multitask training amplifies them, and they persist after fine-tuning on single-task data 
+due to overlapping, entangled representations. Standard model evaluations miss these artifacts, 
+which substantially distort counterfactual predictions of motif effects and can be exploited during 
+model-guided sequence design. By contrast, single-task models trained with compositionally matched 
+backgrounds are unaffected, and we demonstrate that these models can guide counterfactual fine-
+tuning of multitask models to suppress spurious motif responses without degrading predictive 
+performance.  
+1 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+Introduction 
+Transcription factors (TFs) bind sequence motifs in cis-regulatory DNA elements to regulate chromatin 
+accessibility and transcription across cell contexts. Deciphering these cell-context-specific sequence 
+codes is essential for understanding gene regulation and interpreting functional noncoding genetic 
+variation. Supervised deep learning sequence-to-omics (S2O) models address this problem by 
+learning predictive mappings from genomic DNA to genome-wide omics profiles1–16. 
+Contemporary S2O models differ along four design axes. First, prediction targets range from binary 
+peak versus background labels in Basset, DeepSEA, Beluga and Sei8,11,12,17 to binned quantitative 
+signals in Basenji, Enformer, Borzoi and Cerberus13–15,18 and base-resolution profiles in BPNet, 
+ChromBPNet and AlphaGenome9,10,16. Second, across experiments, single-task models such as 
+BPNet and ChromBPNet fit individual assays independently, sequence-only multitask models such as 
+DeepSEA, Borzoi and AlphaGenome pair shared sequence representations with separate outputs for 
+predefined tracks, and cell-state-conditioned models such as ChromDragoNN19, Corgi20, scooby21, 
+Bolero22 and AlphaGenome-223 condition on auxiliary cell-state inputs to enable generalization to new 
+cellular contexts. Third, receptive fields span ~1–2 kb in DeepSEA and ChromBPNet to hundreds of 
+kilobases or 1 Mb in Borzoi and both AlphaGenome versions to capture distal regulation. Fourth, 
+training-locus selection defines which genomic regions a model uses for training: ChromBPNet uses 
+high-signal regions (peaks) and low-signal background regions matched to the G/C content of peaks, 
+DeepSEA trains on a cross-cell-type union of peaks11, and Borzoi and AlphaGenome use tiles 
+spanning the entire genome distributed across cross-validation folds14,16. Guided primarily by cross-
+validated accuracy at held-out loci, the dominant sequence-only paradigm, exemplified by Borzoi and 
+AlphaGenome, has converged on long-context multitask models trained across thousands of 
+regulatory and transcriptional experiments and cell contexts using genome-wide tiles.   
+Beyond predicting held-out tracks, S2O models support three counterfactual applications. First, to 
+uncover cis-regulatory logic, attribution methods such as in silico saturation mutagenesis (ISM)11,24, 
+DeepLIFT/DeepSHAP25,26 and gradient-based saliency27,28 estimate per-base contributions, motif-
+discovery tools such as TF-MoDISco and TF-MINDI consolidate high-scoring subsequences into 
+motifs29,30, and in silico perturbations probe motif insertion, deletion, copy-number, spacing and 
+interaction syntax9,10,31. Second, S2O models are used for zero-shot prediction of genetic variant 
+effects by contrasting reference and alternate alleles10–12,14,16. Third, S2O models can be employed to 
+guide synthetic sequence design via iterative editing, activation maximization, or generative 
+approaches32–38. Critically, each of these three applications involves querying the model 
+counterfactually, assuming that its predicted response to a sequence perturbation reflects the causal 
+biological effect in the target cell context. This is the key assumption that we interrogate in this work.  
+Growing empirical evidence shows that design choices that improve cross-validated accuracy at held-
+out loci do not guarantee reliable counterfactual predictions. For example, gains in held-out track 
+accuracy often fail to yield equivalent improvements on distal enhancer perturbations16,39,40, regulatory 
+variant effects10,41–44 or inter-individual expression differences45–51, largely because models trained on 
+cross-locus variation struggle to learn calibrated long-range interactions and subtle within-locus 
+variant effects. Beyond these challenges, observational training on endogenous omics profiles 
+introduces a distinct causal pitfall even for strong local cis-regulatory features: the training loss 
+rewards any sequence pattern that helps explain cross-locus signal variation, whether causal in the 
+queried cell type or merely correlated with locus identity. Because cell types from distinct 
+developmental lineages exhibit signal across largely non-overlapping sets of regulatory elements, a 
+motif that causally increases signal (e.g., chromatin accessibility) in one lineage is depleted from 
+elements specific to contrasting lineages, allowing an S2O model to use that motif as evidence for 
+lower signal in cell types where its cognate TF is inactive or unexpressed. Multitask training can 
+compound this vulnerability: while shared representations improve statistical efficiency across related 
+tasks52,53, they can also propagate spurious associations54, making motifs learned for one cellular 
+program available to every other task readout. Because these non-causal sequence–signal 
+2 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+correlations recur on held-out chromosomes, standard cross-validation cannot detect when models 
+rely on them.  
+Reliance on such non-causal proxies exemplifies shortcut learning, in which models exploit feature–
+label correlations that fail under distribution shift or intervention55–58. Although shortcut learning is well 
+documented in domains such as medical imaging, where classifiers can rely on scanner cues rather 
+than pathology56, how regulatory motifs themselves could act as cross-context shortcuts in S2O 
+models and the impact of different S2O design choices on this question have not been systematically 
+investigated. Existing counterfactual benchmarks focus on natural variants or single-base 
+substitutions at endogenous loci10,11,14,16,18, which rarely test whether models assign biologically 
+plausible effects to intact TF motifs across on- and off-target cell types. Yet accurate motif-level 
+responses are essential for regulatory syntax discovery and sequence design, where spurious off-
+target motif effects can be mistaken for genuine regulatory logic in attribution maps or exploited to 
+inflate differential cell-type specificity. Addressing this gap requires testing controlled motif 
+perturbations across cell contexts and dissecting how locus selection, shared representations, and 
+task readouts shape those responses.   
+Here, we systematically audit cross-context motif responses across single-task and multitask S2O 
+models spanning binary, binned and base-resolution outputs, focusing on chromatin accessibility and 
+motifs of well-characterized lineage TFs with clear expectations of directional context-specific roles. 
+Across every multitask model we examined (DeepSEA/Beluga, Enformer, Borzoi and AlphaGenome), 
+motifs that promote accessibility in specific lineages, including OCT–SOX, AP-1 and HNF4A, receive 
+biologically implausible repressive predictions in off-target cell types where their cognate TFs are 
+inactive or unexpressed. In contrast, matched single-task ChromBPNet models trained on peaks and 
+GC-matched backgrounds are unaffected. Combining controlled construction of genomic training sets, 
+synthetic multitask simulations with exact ground truth and hidden-layer probing, we show that 
+selecting training loci that exhibit differential signal across cell contexts and are enriched for distinct 
+sequence motifs is sufficient to induce spurious negative motif effects, multitask training amplifies 
+these effects, and standard fine-tuning on individual tasks with peaks and GC-matched backgrounds 
+fails to remove them because motifs from different cell types remain entangled in the shared 
+representation. Moreover, greedy regulatory sequence design exploits these spurious off-target 
+repressive effects to inflate predicted cell-type specificity. Finally, using ChromBPNet as a 
+counterfactual referee to fine-tune only the linear output head of AlphaGenome suppresses spurious 
+motif repression while preserving base-resolution genomic prediction accuracy. Together, these 
+findings establish counterfactual motif auditing as an essential complement to held-out locus and 
+variant benchmarks and show how task-specific reference models can guide more causally faithful 
+multitask S2O models.  
+Results 
+Multitask models learn implausible repressive effects of lineage-specific pioneer factor motifs 
+on chromatin accessibility in off-target cell contexts 
+Our investigation was motivated by our previous study using S2O models to understand the cis-
+regulatory code of chromatin accessibility dynamics during somatic reprogramming from human 
+dermal fibroblasts to induced pluripotent stem cells (iPSCs)59. These two cell states exhibit highly 
+contrastive chromatin accessibility landscapes governed by distinct TF repertoires. Pluripotent stem 
+cell chromatin is extensively shaped by the composite OCT–SOX motif, bound cooperatively by the 
+pioneer factors OCT4 and SOX2 to establish and maintain accessible regulatory elements60–63. OCT4 
+and SOX2 are almost exclusively expressed in pluripotent cells and are transcriptionally silent in 
+fibroblasts. Conversely, fibroblast-accessible regulatory elements are dominated by AP-1 motifs, 
+bound by somatic bZIP factors that are broadly expressed across fibroblasts and diverse differentiated 
+cell types. Because ESC-specific and fibroblast-specific accessible elements are largely mutually 
+exclusive across the genome, the positive association of OCT–SOX with ESC accessibility could 
+3 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+induce a negative marginal association (depletion) between OCT–SOX and fibroblast accessibility. A 
+multitask S2O model trained jointly across these contexts could exploit this statistical depletion to 
+lower predicted fibroblast accessibility at OCT–SOX-containing sequences. Yet such a repressive 
+effect is causally implausible in fibroblasts, where OCT4 and SOX2 are absent. Comparing predicted 
+OCT–SOX effects in pluripotent cells versus dermal fibroblasts therefore provides a clean directional 
+test for cross-context spurious motif effects. 
+Consistent with this hypothesis, AlphaGenome, Borzoi and Enformer—spanning both binned and 
+base-resolution long-context multitask architectures—each assigned negative nucleotide attributions 
+to endogenous OCT–SOX motifs when predicting dermal-fibroblast DNase-seq accessibility 
+(ENCODE ENCSR000EPO; Fig. 1a), treating the intact motif as evidence for reduced accessibility. To 
+test whether this behavior held systematically across genomic loci, we scanned the genome with 
+FIMO for OCT–SOX motif matches and ablated 400 endogenous OCT–SOX matches located within 
+200–500 bp from dermal-fibroblast DNase peak summits by dinucleotide-shuffling each motif while 
+holding flanking sequence fixed (Fig. 1b). Defining the motif effect as the log₂ fold change between 
+intact and ablated predictions, such that negative values indicate motif-driven repression, 
+AlphaGenome predicted significantly lower fibroblast accessibility when OCT–SOX was intact (median 
+log₂FC −0.009, mean −0.051; one-sided Wilcoxon signed-rank test, P = 3.9 × 10⁻⁷; Fig. 1c). 
+To test whether these negative off-target responses depended on the attribution estimation method or 
+generalized to short-context binary multitask classifiers and other lineage-specific TFs, we evaluated 
+334 DNase tasks in DeepSEA/Beluga using four complementary methods: DeepLIFT/SHAP 
+attribution, ISM, endogenous motif ablation and motif-insertion marginalization in dinucleotide-shuffled 
+versions of each motif's native 2-kb locus (Fig. 1d, Methods). Although OCT–SOX60, AP-1, and 
+HNF4A promote chromatin accessibility in their cognate cellular contexts64,65, across DNase tasks they 
+exhibited positive effects in on-target lineages but significant negative effects across many off-target 
+cell types (Fig. 1e-g). Stratifying genome-wide FIMO motif matches into match-score (surrogate for 
+affinity) quartiles showed that these negative responses were strongest in the top motif-score quartile 
+(Q4), reaching significance in 76–256 of 334 DNase tasks for OCT–SOX, 25–48 for AP-1 and 147–
+197 for HNF4A across the four estimators (Benjamini–Hochberg FDR < 0.05; Fig. 1e–g) and ruling 
+out weak or degenerate sequence matches. Relative to each motif's strongest on-target Q4 effect (in 
+iPSCs for OCT–SOX, IMR-90 fibroblasts for AP-1 and small intestine for HNF4A), significant negative 
+off-target effects had median magnitudes across the four estimators of 5–12% (reaching 16–47% in 
+the most negative task) for OCT–SOX, 3–5% (reaching 8–14%) for AP-1 and 5–11% (reaching 35–
+46%) for HNF4A (Methods). By contrast, the ubiquitous architectural factor CTCF produced 
+exclusively positive or neutral Q4 effects across all four estimators (0 of 334 tasks with Q4 < 0 at FDR 
+< 0.05; Fig. 1h), providing a consistent positive control. 
+Extending genome-wide motif ablations across all DNase tracks in Enformer, Borzoi and 
+AlphaGenome confirmed analogous affinity-dependent negative effects for OCT–SOX, HNF4A and 
+AP-1 in off-target cell types, while CTCF remained consistently non-negative (Supplementary Fig. 
+1a). Thus, spurious off-target repression of accessibility is a pervasive property of sequence-only 
+multitask S2O models spanning binary, binned and base-resolution outputs and kilobase to sub-
+megabase receptive fields, and is consistently detected by both local attributions and counterfactual 
+perturbations. 
+Single-task models avoid spurious off-target repressive motif effects across accessibility and 
+TF binding 
+Next, we compared the multitask models against a pretrained single-task ChromBPNet model trained 
+on the exact same dermal-fibroblast DNase-seq experiment (ENCODE ENCSR000EPO). 
+ChromBPNet fits a single assay using accessible peaks paired with GC-matched non-peak 
+background regions while accounting for enzyme cleavage bias10, providing a matched single-task 
+reference for the identical dataset. Across the same 400 endogenous OCT–SOX sites evaluated in 
+4 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+Fig. 1c, ChromBPNet predicted no significant repressive ablation effect (median log₂FC +0.0001; one-
+sided Wilcoxon P = 0.65; Fig. 1c). 
+As a complementary gain-of-motif test, we inserted four copies of OCT–SOX into the flanks (±150 and 
+±200 bp from the peak center, outside the accessible core so that endogenous summit-proximal 
+binding sites remained intact) of the 120 highest-signal dermal-fibroblast DNase peaks and compared 
+predicted accessibility over the central ~1-kb window between the motif-inserted and unedited wild-
+type sequences (Fig. 2a). AlphaGenome predicted pronounced repression relative to wild type across 
+these enhancers (median log₂FC −0.56; two-sided Wilcoxon P = 6 × 10⁻²¹), whereas ChromBPNet 
+predicted minimal change on the identical sequence pairs (median log₂FC −0.08; P = 0.07; paired 
+model difference P = 1 × 10⁻¹³; Fig. 2b). Enformer and Borzoi similarly predicted strong fibroblast 
+repression relative to wild type on the same 120 enhancers (medians −0.76 and −0.53; both P < 10⁻¹⁹; 
+Supplementary Fig. 2a). Base-resolution profiles at a representative chr8 enhancer illustrate how 
+successive OCT–SOX insertions progressively collapse AlphaGenome's predicted fibroblast DNase 
+peak while leaving ChromBPNet's predicted profile intact (Fig. 2c,d). 
+To verify that these repressive responses reflect specific recognition of OCT–SOX rather than generic 
+sequence disruption from editing enhancer flanks, we inserted zero to eight copies of either intact 
+OCT–SOX or a base-shuffled control motif at matched flank positions (±150 to ±300 bp) in fibroblast 
+enhancers and compared the per-insertion log₂ signal slope of intact versus scrambled motifs across 
+all DNase and ATAC tracks of AlphaGenome, Enformer and Borzoi (Supplementary Fig. 2b–d). 
+Relative to scrambled-motif insertions, intact OCT–SOX drove expected activation in pluripotent stem 
+cell tracks alongside significant sequence-specific repression across hundreds of somatic tracks, 
+including fibroblasts (133, 623 and 579 significantly repressed tracks in AlphaGenome, Enformer and 
+Borzoi, respectively, at Benjamini–Hochberg FDR < 0.05; Supplementary Fig. 2b–d). 
+To test whether spurious off-target repression extends beyond chromatin accessibility to direct TF 
+occupancy, we inserted NRF1, YY1, MYC/MAX E-box or CTCF motifs at ±120 bp around a central 
+REST motif in random DNA backgrounds and scored both AlphaGenome's K562 REST ChIP-seq 
+tracks and matched single-task BPNet models9 trained on the identical ENCODE experiments. 
+Whereas the on-target REST motif strongly elevated predicted binding, flanking insertions of each 
+unrelated motif reduced AlphaGenome's predicted REST ChIP-seq signal by 9–17% relative to 
+shuffled-motif controls (Wilcoxon P ≤ 5 × 10⁻³), compared with ≤3% change in the matched single-task 
+K562 REST BPNet models for NRF1, YY1 and E-box (and a positive +0.43 log₂FC shift for CTCF in 
+one replicate; Supplementary Fig. 2e–g). Spurious off-target motif repression in multitask S2O 
+models therefore affects both accessibility and TF-binding modalities, whereas matched single-task 
+models avoid it in both settings. 
+Because ChromBPNet and BPNet differ from these multitask models in both task sharing and training-
+locus selection, we next turned to controlled experiments to separate two mechanistic questions: 
+whether a linear readout fitted to a frozen multitask representation responds selectively to its target 
+motif, and how negative-locus selection and joint multitask supervision interact to induce off-target 
+motif effects. 
+A linear task head trained on a frozen multitask representation inherits off-target motif 
+sensitivity 
+In endogenous chromatin assays, we judged counterfactual motif effects against well-established 
+biological expectations of lineage-specific motif effects rather than exact ground truth. To test readout 
+selectivity against an exact target without genomic locus-selection bias, we trained a linear head 
+(2,004 trainable parameters) on the frozen penultimate layer of DeepSEA/Beluga to count zero to five 
+AP-1 consensus motifs embedded in random 2-kb DNA sequences (Fig. 3a). We then took 100 
+random 2-kb backgrounds carrying two fixed AP-1 copies (at 500 and 1,500 bp), inserted a single 
+non-overlapping test motif at the center (1,000 bp), and compared the predicted AP-1 count before 
+5 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+and after test-motif insertion (Fig. 3b). Because the true AP-1 count remained two in every sequence, 
+a selective readout should assign zero effect to all unrelated motifs. 
+The fitted head accurately predicted AP-1 copy number on held-out random sequences (Pearson r = 
+0.776; Supplementary Fig. 3a). However, for 23 of 37 tested TF motifs dissimilar to AP-1, inserting a 
+single copy significantly altered the predicted AP-1 count (two-sided Wilcoxon test, Benjamini–
+Hochberg FDR < 0.05; Supplementary Fig. 3b,c). Among the four motifs with the largest effects, 
+CTCF and NFKB1 increased the predicted count, whereas EWSR1–FLI1 and ZIC1 decreased it (Fig. 
+3b). Consistent with these shifts, DeepLIFT/SHAP attributions for the AP-1 head assigned positive 
+nucleotide contributions to inserted CTCF and NFKB1 motifs and negative contributions to EWSR1–
+FLI1 and ZIC1 alongside the two true AP-1 sites (Fig. 3c–g).  
+Thus, even when training labels depend solely on a single motif in random DNA, fitting a linear 
+readout on frozen multitask features fails to isolate that motif because training sequences lacking 
+other motifs leave off-target feature directions unconstrained. We next asked how training-locus 
+selection and joint multitask supervision establish systematic negative cross-context associations 
+when models are trained from scratch. 
+Contrastive locus sampling induces spurious motif effects that multitask training amplifies 
+As noted in the Introduction, multitask S2O models typically train on either cross-cell-type peak unions 
+or genome-wide tiles, whereas single-task models such as ChromBPNet pair assay peaks with 
+compositionally matched background regions to avoid compositional biases. Whenever active 
+elements from one lineage enter the training set as negative examples for another, lineage-defining 
+motifs acquire a discriminative negative correlation even without shared multitask losses. Returning to 
+our fibroblast-versus-ESC reprogramming contrast, we isolated the respective effects of negative-
+locus selection and joint multitask supervision in CNNs sharing an identical architecture and 300-bp 
+input window. 
+Using FOS (AP-1) ChIP-seq peaks from IMR-90 fibroblasts and OCT4 ChIP-seq peaks from H1 
+human embryonic stem cells, we compared three training setups (Fig. 4a). First, a standard single-
+task FOS model was trained on FOS peaks versus GC-matched genomic background regions. 
+Second, a union-peak single-task FOS model was trained on the union of FOS and OCT4 peaks, so 
+OCT4-only peaks served as negative examples. Third, a two-task model was trained on the same 
+peak union to predict FOS and OCT4 jointly. In the standard single-task FOS model, nucleotide 
+attributions were flat across OCT–SOX sites and TF-MoDISco recovered only the activating AP-1 
+motif. By contrast, in both union-trained models, the FOS output assigned strong negative attributions 
+to OCT–SOX, and TF-MoDISco recovered OCT–SOX as a repressive motif alongside the activating 
+AP-1 motif (Fig. 4a,b and Supplementary Fig. 4a–c). Including active peaks from another lineage in 
+the negative set is therefore sufficient on its own to induce spurious repressive motif effects, even in a 
+single-task model. 
+If this spurious repression stems from contrasting FOS peaks primarily against OCT4 peaks, then 
+diluting the training set with GC-matched genomic background regions should weaken the shortcut. 
+Adding GC-matched backgrounds progressively attenuated the negative effect of inserting OCT–SOX 
+on predicted FOS binding in both union-trained models, yet the jointly trained two-task model retained 
+a significantly stronger negative OCT–SOX response than the union-trained single-task model at 
+every background proportion (Mann–Whitney U test, Benjamini–Hochberg FDR < 0.05; Fig. 4c). 
+Across all single-task and multitask regimens and background levels, held-out FOS classification 
+AUROC remained uniformly high (0.969–0.981; Supplementary Fig. 4d,e), confirming that 
+conventional held-out locus benchmarks fail to detect severe distortions in counterfactual motif effects. 
+Next, we tested whether standard end-to-end fine-tuning on clean, GC-matched negatives removes 
+this shortcut after multitask pretraining (Supplementary Fig. 4f). Adding a new FOS output head to 
+the pretrained two-task model and fine-tuning all weights on FOS peaks versus GC-matched 
+6 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+backgrounds reduced, but did not eliminate, the spurious OCT–SOX effect: the median FOS logit shift 
+upon OCT–SOX insertion moved from −5.98 to −2.11, whereas a single-task FOS model trained from 
+scratch showed a median shift of 0.00 (Supplementary Fig. 4g,h). At the same time, the fine-tuned 
+model retained strong on-target sensitivity to AP-1 (median logit shift +15.86; Supplementary Fig. 
+4g,h). Standard task fine-tuning therefore fails to erase off-target motif associations inherited from 
+multitask pretraining. 
+Multitask models learn spurious motif effects without locus bias and encode overlapping 
+entangled motif representations 
+To test whether multitask training alone can induce off-target motif effects without genomic locus-
+selection bias, we constructed a 50-task synthetic benchmark with known ground truth (Fig. 5a). Each 
+of 100 random 10-bp motifs was assigned a positive effect size (0.2–2.0) on a random subset of the 
+50 tasks and zero effect on all remaining tasks. We then generated 5,000 random 2-kb DNA 
+sequences—a deliberately data-limited regime comparable to genomic training sets—each containing 
+one to five randomly sampled motifs, and we set each task's label to the sum of effect sizes of its 
+active motifs in the sequence. After training a three-layer multitask CNN to predict all 50 tasks jointly, 
+we inserted each motif individually into random 2-kb backgrounds to measure its predicted effect on 
+both active and inactive tasks. 
+The CNN accurately recovered motif effect sizes on active tasks (Pearson r = 0.893; Supplementary 
+Fig. 5a) but systematically assigned negative effects on tasks where a motif's true effect was zero. 
+Moreover, motifs with larger true effects on their active tasks received more strongly negative 
+predictions on their inactive tasks (Pearson r = −0.703, P < 0.001; Fig. 5b). Joint multitask training can 
+therefore induce spurious negative off-target motif effects even in synthetic DNA libraries without 
+genomic locus-selection bias. 
+Next, to understand why sequence-dissimilar motifs such as CTCF altered the AP-1 counting readout 
+in DeepSEA/Beluga (Fig. 3b), we examined how both motifs are represented in the model’s final 
+convolutional layer (640 channels across 106 spatial positions; Fig. 5c). Inserting either an AP-1 or a 
+CTCF consensus motif into random 2-kb DNA produced positively correlated activation shifts across 
+all 67,840 channel-by-position units (Pearson r = 0.27, P < 0.001; Fig. 5d). To test whether a 
+downstream readout inherits this overlap, we trained a binary probe on spatially pooled final-layer 
+activations to distinguish synthetic AP-1 insertions from pure random DNA. Although the probe 
+accurately detected AP-1 on held-out sequences (AUC = 0.882; Supplementary Fig. 5b), it also 
+classified sequences containing only CTCF above chance (AUC = 0.654; Fig. 5e). 
+Together, these results show that multitask training can generate spurious off-target motif effects 
+without genomic locus bias, and that pretrained multitask trunks encode distinct motifs in overlapping 
+internal representations, consistent with distributed coding or feature superposition66. Consequently, 
+task readouts trained without explicit off-target constraints readily respond to unrelated motifs. Having 
+established how these spurious motif effects arise and persist, we next asked how they affect model-
+guided sequence design. 
+Model-guided enhancer design exploits spurious off-target repressive motifs to inflate 
+predicted cell-type specificity of accessibility 
+Cell-type-specific enhancer design typically maximizes a differential objective rewarding high 
+predicted activity in an on-target cell type and low activity in off-target cell types36. Because an 
+optimizer selects any sequence edit that widens this margin, spurious off-target repressive motifs offer 
+a ready shortcut. To test whether design algorithms exploit this vulnerability, we used greedy motif 
+insertion in DeepSEA/Beluga to optimize 100 random 2-kb sequences toward a melanocyte-minus-
+keratinocyte DNase logit difference of 6 using a collection of annotated TF motifs67 (Fig. 6a). 
+7 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+Across optimization steps, gains in the differential objective were driven jointly by rising melanocyte 
+logits and falling keratinocyte logits (Fig. 6b). DeepSHAP attributions on completed designs revealed 
+that motifs such as HNF4A (an endodermal hepatocyte/intestinal factor unexpressed in skin) and 
+CTCF were implanted specifically for their negative contributions to predicted keratinocyte 
+accessibility (Fig. 6c). Across all 151 distinct motif archetypes selected during design, 86 (57.0%) 
+exhibited a negative mean combined score change, improving the differential objective predominantly 
+by suppressing predicted keratinocyte accessibility rather than activating melanocyte accessibility 
+(Fig. 6d and Supplementary Fig. 6a-c). 
+Although recruiting endogenous repressors is a valid biological strategy for cell-type specificity, 
+unconstrained sequence optimization against a multitask S2O oracle cannot distinguish true biological 
+repression from spurious cross-context shortcuts and systematically exploits both. Auditing individual 
+task trajectories and removing spurious off-target motif sensitivity from the scoring model is therefore 
+critical for reliable sequence design with multitask S2O models. 
+ChromBPNet-guided counterfactual fine-tuning suppresses spurious OCT–SOX repression in 
+AlphaGenome 
+A clear benefit of the multitask training paradigm lies in the size of the available training set: a 
+multitask model can be trained jointly on all available data, whereas single-task models are restricted 
+to much smaller, context-specific training data. This observation motivates developing a strategy to 
+employ a combination of multitask and single-task models while avoiding artifactual motif attributions. 
+Specifically, we investigated whether ChromBPNet could serve as a counterfactual referee to correct 
+AlphaGenome, focusing on eliminating spurious repressive OCT–SOX motif effects in dermal 
+fibroblasts (Fig. 7a). Across 300 active dermal-fibroblast enhancers (with chromosomes 8 and 9 
+excluded from fine-tuning), we paired each unedited sequence with an edited copy carrying four 
+OCT–SOX motifs inserted at ±150 and ±200 bp from the peak center. Keeping AlphaGenome's 
+shared trunk and all other outputs frozen, we fine-tuned only the 1,538 linear parameters of its dermal-
+fibroblast 1-bp DNase head. The training objective combined two terms: a fidelity loss matching the 
+frozen model's base-resolution profile on unedited enhancers, and a gated counterfactual loss 
+penalizing AlphaGenome's predicted OCT–SOX insertion effect whenever ChromBPNet predicted 
+near-zero change (|log₂FC| < 0.2; 37% of training pairs), while applying no penalty when ChromBPNet 
+predicted a larger change. 
+On 120 held-out enhancers on chromosomes 8 and 9, fine-tuning preserved base-resolution 
+prediction accuracy against observed fibroblast DNase-seq profiles across 16-kb windows (mean 
+Pearson r = 0.619 before versus 0.609 after fine-tuning; Fig. 7b). At endogenous OCT–SOX sites on 
+these held-out chromosomes, fine-tuning strongly suppressed the negative ISM attributions assigned 
+by the original head (Fig. 7c). Next, to test generalization to an unseen perturbation design, we 
+inserted a single OCT–SOX copy 100 bp upstream of each held-out enhancer center, a copy number 
+and position never used during training. Across all 120 enhancers, AlphaGenome's predicted 
+repression collapsed to near zero (median log₂FC shifting from −0.29 to −0.03; paired Wilcoxon P = 
+3.7 × 10⁻²¹), closely matching the ChromBPNet referee (median log₂FC −0.01; Fig. 7d). 
+Because AlphaGenome's shared trunk remained frozen throughout fine-tuning, suppressing spurious 
+OCT–SOX repression required only reweighting the linear output head. Thus, the pretrained multitask 
+trunk already separates target-cell regulatory features from off-target motifs well enough for a linear 
+readout to distinguish them, showing that spurious motif effects reflect unconstrained readout 
+supervision and can be corrected without retraining the shared trunk. 
+Discussion 
+Across contemporary binary, binned and base-resolution multitask S2O models, high accuracy at 
+held-out loci coexists with widespread, biologically implausible off-target motif effects. Lineage-specific 
+chromatin-opening motifs such as OCT–SOX, AP-1 and HNF4A consistently receive repressive 
+8 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+accessibility predictions in cell types where their cognate TFs are silent or inactive, whereas matched 
+single-task ChromBPNet models trained on peaks and GC-matched backgrounds do not. Combining 
+controlled genomic contrasts, synthetic simulations, hidden-layer probing, sequence design and 
+ChromBPNet-guided head fine-tuning, our results reveal a systematic gap between observational 
+locus accuracy and causal validity under motif interventions, and establish a practical strategy to 
+detect and correct cross-context shortcuts. 
+Whereas synthetic benchmarks measure counterfactual errors against exact ground truth, our 
+genomic analyses rely on well-established biological expectations, such as the absence of OCT4 and 
+SOX2 expression in dermal fibroblasts, and agreement with bias-corrected single-task models rather 
+than direct experimental perturbations. Massively parallel reporter assays or CRISPR motif edits at 
+divergent sequences in fibroblasts and pluripotent cells, paired with TF expression and occupancy 
+profiling, will help separate true biological neutrality from subtle local effects on overlapping binding 
+sites or compositional sequence properties such as GC or dinucleotide content. 
+Origins of spurious cross-context motif effects across S2O design axes 
+Spurious cross-context motif effects represent a biological form of shortcut learning55–58 in which bona 
+fide TF motifs, rather than technical artifacts, act as confounders. Because distinct lineages activate 
+largely non-overlapping enhancers, an activating motif in one lineage marks closed regions in 
+contrasting lineages, so observational losses reward using it as a negative predictor even where its 
+cognate TF is absent. Conversely, when tasks share active loci such as housekeeping promoters or 
+co-bound enhancers, a motif causal for one readout can acquire a spurious positive effect on another, 
+consistent with CTCF inflating predicted counts in the DeepSEA/Beluga AP-1 head. Whether an off-
+target response is spurious thus depends on mismatch with the target cell's trans-regulatory state 
+rather than effect sign. 
+This explains why training-locus selection (our fourth design axis) strongly affects even single-task 
+models. Training a single-task fibroblast FOS classifier against hESC OCT4 peaks induced repressive 
+OCT–SOX attributions without an OCT4 head, whereas GC-matched backgrounds eliminated this 
+response. Contiguous genome-wide tiling in Enformer, Borzoi and AlphaGenome similarly includes 
+hundreds of thousands of lineage-restricted elements as low-signal examples for other cell types, and 
+because held-out chromosomes share these sequence–signal correlations, standard cross-validation 
+(~0.98 AUROC in our FOS benchmark) misses distorted counterfactual motif effects. 
+Experiment sharing (our second design axis) further shapes this risk. Sharing parameters across 
+mechanistically related assays in one cell type, such as co-binding pluripotency TFs in BPNet9, pools 
+readouts within one cellular TF environment, whereas large multitask models span hundreds to 
+thousands of assays across diverse contexts11,12,14–16, forcing a single trunk to encode mutually 
+exclusive developmental programs. Even within one cell state, however, motifs affecting TF binding or 
+accessibility need not affect histone marks or transcription identically, warranting counterfactual 
+checks across coupled assays. 
+Moreover, our synthetic benchmark shows that multitask training induces negative off-target motif 
+effects even in synthetic DNA libraries without locus-selection bias, with stronger on-target motifs 
+receiving more negative predictions on inactive tasks. Optimizing shared layers across tasks with 
+differing signal scales and unconstrained linear readouts can introduce compensatory negative 
+weights on non-target heads even under uniform motif sampling. Varying task diversity, capacity, and 
+loss weighting across controlled synthetic and genomic splits will help separate locus-sampling effects 
+from multitask optimization. 
+Shared representations, readout supervision and mechanistic interpretability 
+Within pretrained multitask trunks, correlated AP-1 and CTCF activation shifts, cross-motif probe 
+transfer, and residual OCT–SOX repression after standard fine-tuning point to overlapping entangled 
+9 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+motif representations. This overlap may reflect feature superposition, where capacity-limited layers 
+pack more sparse sequence features than orthogonal dimensions along partially aligned directions66, 
+or correlated distributed representations that remain linearly separable. 
+Our AlphaGenome head-correction experiment shows that trunk overlap does not prevent selective 
+readout: updating only 1,538 linear parameters in the dermal-fibroblast DNase head with the trunk 
+frozen eliminated spurious OCT–SOX repression at unseen insertion positions on held-out 
+chromosomes. AlphaGenome's trunk thus already linearly separates fibroblast accessibility features 
+from OCT–SOX, indicating that spurious off-target effects persist under standard training and fine-
+tuning largely because observational labels leave off-target readout directions unconstrained. Broader 
+evaluation of head corrections should also verify base-resolution profile calibration, preserved 
+sensitivity to endogenous regulators such as AP-1, and resistance to shortcut exploitation in sequence 
+design. 
+Mechanistic interpretability offers a complementary way to refine shared S2O trunks directly. Sparse 
+autoencoders have decomposed internal Borzoi activations into interpretable motif-associated 
+features68, and combining them with causal activation interventions69 could test whether suppressing 
+off-target motif features removes cross-context leakage across heads simultaneously while preserving 
+on-target syntax. 
+Modality-specific motif effect priors and consequences for downstream applications 
+Computational auditing for spurious non-causal proxy features requires modality-specific biological 
+priors. Chromatin accessibility is tractable because most pioneer and lineage-defining TFs open or 
+maintain chromatin where expressed and have no direct role where absent, making widespread 
+negative predictions a strong indicator of shortcut learning. Auditing must still account for genuine 
+chromatin-closing repressors such as ZEB and SNAI factors70,71 (with ZEB1 acting via context-
+dependent partners72), co-expressed paralogs with similar motifs, and narrow steric footprints that 
+locally reduce cleavage within accessible elements. 
+Directional motif effect priors are far less established for CAGE and RNA-seq, because individual TFs 
+and paralog families can activate or repress different promoters depending on cofactors and enhancer 
+syntax73. ZNF143, for instance, promotes accessibility while activating or repressing target genes by 
+context74, making expression shortcuts hard to detect from sign alone. Related observational shortcuts 
+arise in RNA splicing, where Liu and colleagues showed that SpliceAI, Pangolin and AlphaGenome 
+rely on exonic CpG density and stop-codon depletion as exon-identity proxies while missing 
+experimental RNA-structure effects75. The observation that dedicated single-task splicing models 
+share these errors underscores that while single-task training avoids cross-cell-type leakage, 
+observational training within a single task can still rely on non-causal sequence correlates. 
+Across counterfactual applications, shortcut risk grows with perturbation scale. At endogenous loci, 
+negative attributions at native OCT–SOX motif sites in fibroblasts show that attribution maps can 
+faithfully reflect model computation while misrepresenting biological regulation. For noncoding 
+variants, single-nucleotide changes that create or disrupt motifs of unexpressed TFs can in principle 
+yield spurious gain- or loss-of-function predictions that distort prioritization and inferred cell-type 
+specificity, although how often this occurs across natural human variants spanning the allele-
+frequency spectrum remains unknown. Errors become more pronounced in syntax analysis and 
+enhancer design: off-target effects shift baselines in marginalization and epistasis tests, mimicking 
+copy-number, spacing, or cooperative rules, while differential cell-type specificity optimization 
+repeatedly stacks off-target repressive shortcuts such as HNF4A and CTCF in keratinocytes to 
+depress off-target scores via biologically implausible mechanisms. 
+Counterfactual auditing and reference-gated mitigation at scale 
+10 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+Single-task models trained on peaks and compositionally matched backgrounds, such as enzyme-
+bias-corrected ChromBPNet10, offer practical references for auditing and correcting multitask S2O 
+models. Even with lower genome-wide accuracy on distal benchmarks than long-context multitask 
+models, a well-calibrated single-task model can reliably evaluate element-level motif perturbations, 
+since broad multitask coverage does not guarantee causal fidelity for specific interventions40,51,76. 
+Reliable gating requires verifying across replicate folds that the referee has statistical power to detect 
+known activating and repressive motifs in the target cell type, ensuring that genuine weak effects are 
+not misclassified as neutral. 
+This approach could scale across TFs and cell types using single-task motif lexicons such as 
+ENCODE GRAMMAR77. Scoring motif insertions in endogenous enhancers with multitask models and 
+powered referees can identify discordant motif–context pairs where referee effects fall within a narrow 
+neutrality bound around zero, leaving unconstrained all pairs where referees detect real effects, 
+disagree across folds, or lack power. Gated neutral pairs require no new experimental assays: on 
+gated tracks, the edited sequence inherits the unedited wild-type prediction for total signal and, absent 
+local footprinting, base-resolution profile shape, while biologically active tracks remain unconstrained. 
+Model distillation provides a natural stage to incorporate such counterfactual pairs at scale. 
+AlphaGenome already trains a student model on ensemble teacher predictions across mutated and 
+augmented sequences16, so including referee-gated motif insertions could prevent transferring teacher 
+shortcuts to the student while preserving genuine effects, with evaluation on held-out chromosomes, 
+unseen motif families, and motif combinations needed to verify syntactic generalization. If shared 
+trunk weights are also updated during distillation, then cross-modality effects on histone-mark and 
+RNA heads must be tested explicitly, because unchanged accessibility does not imply unchanged 
+transcription. Constructing referees is hardest for distal gene expression, where single-task models 
+often lack power, so near-zero predictions can reflect insensitivity rather than neutrality, likely requiring 
+combined local accessibility and TF-binding referees, TF expression data and experimental 
+perturbation measurements. 
+Counterfactual regularization should ultimately complement architectural and experimental advances. 
+Cell-state-conditioned S2O models, including ChromDragoNN, DragoNNFruit, scooby, Corgi and 
+AlphaGenome-219–21,23,78, use explicit cell-state inputs to condition motif effects on trans-regulator 
+availability. Because these models train on observational assays with shared sequence encoders, 
+however, they require the same counterfactual auditing, while avoiding rigid single-TF expression 
+cutoffs that could mask paralog compensation or cooperative pioneer activity, alongside expanding 
+experimental perturbation datasets for direct causal supervision. 
+As S2O models become central to cis-regulatory code discovery, variant interpretation and synthetic 
+enhancer design, evaluation must move beyond accuracy at unmodified held-out loci to test whether 
+models learn causally coherent motif effects across cell contexts. Pairing multitask S2O models with 
+compositionally matched single-task referees offers a practical path to audit and suppress cross-
+context shortcuts. 
+Author Contributions 
+KO, SN and AK conceived the study. KO and AK led the design of the experiments, with input from 
+SN, AM, KD, WSN and JS. KO wrote all of the code in the accompanying repository and performed all 
+analyses. SN performed preliminary exploration of spurious feature learning in several S2O models. 
+JS provided reference code, contributed analyses to Fig. 1e–h and helped with early drafts of some 
+sections. KO prepared and finalized all figures. KO and AK wrote the manuscript. KO, SN, AM, KD, 
+WSN, JS and AK reviewed the manuscript and provided feedback. 
+11 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+Acknowledgements 
+This work was supported by NIH grants U01HG009431, U01HG012069 and U24HG012343 awarded 
+to AK and R01HG011466 awarded to AK and WSN. KO was supported by NIH training grant 
+T32GM145402 from the National Institute of General Medical Sciences. We would like to thank Alex 
+Tseng for an early discovery of spurious features in S2O models when he was a PhD student in the 
+Kundaje lab. Some of the computing for this project was performed on the Stanford Sherlock cluster. 
+We would like to thank Stanford University and Stanford Research Computing for providing 
+computational resources and support that contributed to these research results. 
+Disclosures 
+All text was drafted by the authors. OpenAI GPT Astra and Gemini Carbon were used to polish 
+writing. Claude Opus 5 was used to help refine figure schematics, to audit the analysis code against 
+the text of the manuscript, and to regenerate figure panels from the existing scripts. All analyses were 
+designed, run and checked by the authors. The authors take full responsibility for the contents of this 
+manuscript. 
+Competing interests 
+AK is on the scientific advisory board of Immunera, TensorBio, Cleria Health; is a consultant with 
+Bristol Myers Squibb, Inari, was a consultant with Illumina and has a financial stake in Immunera, 
+TensorBio, Cleria Health, DeepGenomics, Immunai and Freenome.  
+ 
+ 
+ 
+12 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+Main Figures 
+Figure 1. Multitask sequence-to-omics models assign implausible repressive effects to lineage 
+motifs in off-target cell contexts. (a) Observed and predicted dermal-fibroblast DNase-seq profiles 
+(ENCODE ENCSR000EPO; observed signal ENCFF302JEV) from AlphaGenome (top, track 
+CL:0002551; chr17:80,859,790–80,859,802), Borzoi (middle, target ENCFF302JEV; 
+chr20:20,464,157–20,464,169) and Enformer (bottom, target ENCFF302JEV; chr5:115,472,525–
+115,472,537) across 16,384-bp windows centered on endogenous OCT–SOX FIMO matches. Below 
+each track, in silico saturation mutagenesis (ISM) nucleotide contribution scores are shown across the 
+central 100-bp region (zoom lines; black bars mark OCT–SOX motifs). Each single-base substitution 
+was scored by the log₂ fold change in predicted DNase signal summed over the central 2,048 bp, with 
+letter height equal to minus the mean over the three alternative bases (negative letters indicate bases 
+that lower predicted accessibility). AlphaGenome profile tracks used the full 524,288-bp input and 
+AlphaGenome ISM used a 2,048-bp input. Scale bars, 2,000 bp. (b) Schematic of endogenous motif 
+ablation. Genome-wide FIMO matches in GRCh38 are ablated by shuffling the motif span while 
+holding flanking sequence fixed, and the motif effect is defined as the log₂ fold change in predicted 
+accessibility between the intact and ablated sequences. (c) Endogenous motif ablation effects across 
+400 OCT–SOX FIMO matches located 200–500 bp from dermal-fibroblast DNase peak summits 
+(ENCFF184KAM), with the central 14 bp dinucleotide-shuffled at the same 400 sites for both models. 
+AlphaGenome (track CL:0002551, 2,048-bp input, signal summed over ±500 bp): median log₂FC 
+−0.009, mean −0.051, one-sided Wilcoxon signed-rank test P = 3.9 × 10⁻⁷. ChromBPNet (trained on 
+ENCSR000EPO, 2,114-bp input, 1,000-bp count head): median log₂FC +0.0001, P = 0.65. Boxes 
+show the median and interquartile range (IQR); whiskers extend to 1.5 × IQR. (d) Schematics of four 
+motif-effect estimators evaluated on pre-sigmoid DNase logits (f) in DeepSEA/Beluga, aligned with the 
+rows of e–h. DeepLIFT/SHAP: base attributions computed against 10 dinucleotide-shuffled references 
+and summed across the motif span. Saturation mutagenesis (ISM): reference logit minus the mean 
+logit of the three alternative single-base substitutions at each motif position, summed across the motif 
+span. Ablation: intact sequence logit minus the mean logit across 10 random base permutations of the 
+motif span. Marginalization: mean logit difference when inserting the motif into the center of 5 
+dinucleotide shuffles of its native 2,000-bp locus. (e–h) Motif-effect estimates in DeepSEA/Beluga 
+across 334 DNase tasks for genome-wide JASPAR FIMO matches of OCT–SOX (MA0142.1, 
+Pou5f1::Sox2; e), AP-1 (MA0476.1, FOS; f), HNF4A (MA0114.4; g) and CTCF (MA0139.1; h). Top, 
+example DeepLIFT/SHAP contribution logos (20 dinucleotide-shuffled references; motif ±10 bp in 
+motif orientation) at a single Q4 match in an on-target versus off-target cell type: OCT–SOX in H1-
+hESC and IMR-90 fibroblast (e), AP-1 in IMR-90 fibroblast and CD19⁺ B cells (f), HNF4A in small 
+intestine and fetal brain (g), and CTCF in H1-hESC and IMR-90 fibroblast (positive in both; h). 
+Bottom, mean motif effect (Δ pre-sigmoid logit) across 3,000 sampled hits per genome-wide FIMO 
+score quartile (Q1 weakest to Q4 strongest; darker shades indicate stronger quartiles) in each of the 
+334 cell types, sorted by Q4 mean effect; shading indicates the 95% confidence interval of the Q4 
+mean. Colored bars along the x-axis mark cell types with Q4 effects significantly below zero (one-
+sided Wilcoxon signed-rank test, Benjamini–Hochberg FDR < 0.05; task counts indicated in each 
+panel). 
+Figure 2. Single-task ChromBPNet does not predict spurious OCT–SOX repression in dermal 
+fibroblasts. (a) Schematic of the counterfactual motif-insertion test. OCT–SOX motifs are inserted 
+into the flanks of active dermal-fibroblast enhancers, predicted DNase accessibility is computed 
+before and after insertion by both AlphaGenome and a matched single-task ChromBPNet model, and 
+the motif effect is quantified as log₂FC(inserted / original). (b) Predicted OCT–SOX insertion effects 
+across the 120 highest-signal dermal-fibroblast DNase peaks (ENCODE ENCSR000EPO, peaks 
+ENCFF184KAM). Four copies of the OCT–SOX consensus motif were inserted at ±150 and ±200 bp 
+from the enhancer midpoint (outside the central core), and both models were evaluated on the 
+identical sequence pairs: AlphaGenome (track CL:0002551, full 524,288-bp input, signal summed 
+over the central 1,024 bp; median log₂FC −0.56, two-sided Wilcoxon signed-rank test, ***P = 6 × 
+13 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+10⁻²¹) and ChromBPNet (trained on ENCSR000EPO, 2,114-bp input, 1,000-bp count output; median 
+log₂FC −0.08, P = 0.07, n.s.; paired Wilcoxon difference between models P = 1 × 10⁻¹³). White dots 
+mark medians and black bars mark IQRs. (c,d) Base-resolution predicted dermal-fibroblast DNase 
+profiles across a 1,000-bp window at a representative enhancer (chr8:104,659,200–104,660,200) for 
+AlphaGenome (c) and ChromBPNet (d). The top track shows the unmodified enhancer, and 
+successive tracks below add one to four OCT–SOX insertions at −150, +150, −200 and +200 bp 
+(vertical dashed lines). 
+Figure 3. A linear AP-1 counting head trained on frozen DeepSEA/Beluga features responds to 
+unrelated TF motifs. (a) Schematic of the readout-selectivity experiment. A single linear output unit 
+(2,003 weights and 1 bias) was appended to the frozen penultimate layer of DeepSEA/Beluga and 
+trained on synthetic 2,000-bp random DNA sequences to predict the copy number (0–5) of embedded 
+AP-1 consensus motifs. (b) Top, distribution of predicted AP-1 count changes (Δ predicted count, 
+inserted minus original) across 100 random 2,000-bp backgrounds carrying two fixed AP-1 copies (at 
+500 and 1,500 bp) upon inserting a single non-overlapping test motif at position 1,000 bp, shown for 
+the four motifs with the largest absolute mean effects among 37 sequence-dissimilar Vierstra 
+archetypes (CTCF, EWSR1–FLI1, NFKB1 and ZIC1). Horizontal lines indicate means (blue) and 
+medians (orange); dashed line marks zero change. Bottom, schematic of the paired evaluation 
+protocol. (c–g) DeepLIFT/SHAP nucleotide contribution profiles with respect to the AP-1 counting 
+output for a baseline sequence containing only the two AP-1 copies (c) and averaged across the 100 
+backgrounds after inserting CTCF (d), EWSR1–FLI1 (e), NFKB1 (f) or ZIC1 (g) at the center (colored 
+bars mark motif spans). 
+Figure 4. Contrastive locus selection induces spurious off-target motif effects that multitask 
+training amplifies. (a) Top, schematic of three controlled CNN training setups (300-bp inputs) 
+predicting IMR-90 fibroblast FOS (AP-1; ENCSR124AIG) ChIP-seq peaks: a union-peak ("leaky") 
+single-task FOS model trained on the union of fibroblast FOS peaks and H1-hESC OCT4 peaks 
+(ENCSR000BMU) where OCT4-only peaks serve as negatives (left); a standard single-task FOS 
+model trained on FOS peaks versus GC-matched genomic background regions (middle); and a two-
+task model trained on the peak union to predict both FOS and OCT4 jointly (right). Bottom, ISM 
+nucleotide contribution scores for the P(AP-1 peak) output across an example sequence containing 
+both an OCT–SOX and an AP-1 motif. (b) Summary of TF-MoDISco motifs discovered from P(AP-1 
+peak) contribution scores for each model. All three models recover the activating AP-1 motif, whereas 
+both union-trained models additionally recover OCT–SOX as a repressive motif. (c) Split-violin 
+distributions of predicted FOS logit changes upon inserting an OCT–SOX motif at the center of 1,000 
+300-bp background sequences for the union-trained single-task model (blue) and the two-task model 
+(green) as GC-matched random background regions are added at 0%, 20%, 40% and 60% of the 
+peak count; the x-axis reports this background-to-peak ratio, not the fraction of the training set. 
+Dashed red line marks zero effect; asterisks indicate significant differences between single-task and 
+multitask distributions (two-sided Mann–Whitney U test, Benjamini–Hochberg FDR < 0.05). 
+Figure 5. Multitask models learn negative off-target motif effects without locus bias and 
+encode overlapping motif representations. (a) Design of the 50-task synthetic ground-truth 
+benchmark. Each of 100 random 10-bp motifs was assigned an effect size eₘ ∈ [0.2, 2.0] and a 
+random subset of active tasks (aₘ,ₜ = 1; zero effect on all other tasks). One to five motifs were 
+sampled into 2,000-bp random DNA sequences (n = 5,000), task labels were set to yₜ = Σ eₘaₘ,ₜ 
+across motifs present in each sequence, and a bias-free additive three-layer CNN was trained to 
+predict all 50 tasks jointly. (b) Mean predicted off-task insertion effect (averaged over 100 random 
+2,000-bp backgrounds across all tasks with aₘ,ₜ = 0) plotted against each motif's true active-task 
+effect size eₘ (n = 100 motifs; Pearson r = −0.703, P < 0.001). Purple line, ordinary least-squares fit. 
+(c) Schematic of hidden-layer activation analysis in pretrained DeepSEA/Beluga. Pre-ReLU 
+activations from the final convolutional layer (640 channels × 106 positions = 67,840 units) are 
+compared before and after inserting a motif at the center of random 2,000-bp DNA sequences. (d) 
+Correlation between mean final-layer activation shifts (averaged over 100 random backgrounds) 
+14 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+induced by central insertion of an AP-1 consensus motif (y-axis) versus a CTCF consensus motif (x-
+axis) across all 67,840 channel-by-position units (Pearson r = 0.27, P < 0.001). Purple line, ordinary 
+least-squares fit. (e) Receiver operating characteristic (ROC) curves for a binary probe trained on 
+spatially pooled final-layer activations (640 channel averages) to distinguish synthetic AP-1 insertions 
+from random DNA, evaluated on held-out AP-1 sequences (blue; AUC = 0.882, n = 2,000) and zero-
+shot on CTCF insertions versus random DNA (red; AUC = 0.654, n = 2,000). Dashed line, random 
+classifier. 
+Figure 6. Greedy enhancer design exploits spurious off-target repressive motifs to increase 
+predicted cell-type specificity. (a) Schematic of greedy motif-insertion design using DeepSEA/
+Beluga. Starting from random 2,000-bp DNA sequences, Vierstra archetype consensus motifs were 
+iteratively substituted across the central 200-bp window to drive the predicted melanocyte-minus-
+keratinocyte pre-sigmoid DNase logit difference toward 6. (b) Predicted melanocyte (blue) and 
+keratinocyte (red) pre-sigmoid DNase logits across optimization steps for 100 designed sequences 
+(thin lines, individual designs; thick lines, means; converged trajectories carried forward). (c) 
+DeepSHAP nucleotide contribution logos across the edited central region of a representative designed 
+sequence for the on-target melanocyte task (top) and off-target keratinocyte task (bottom), highlighting 
+implanted HNF4A and CTCF motifs that suppress predicted keratinocyte accessibility. (d) Mean ± s.d. 
+combined score change (Δmelanocyte + Δkeratinocyte logits per insertion step) across the 55 motif 
+archetypes selected more than once during optimization (blue, positive mean combined change; red, 
+negative mean combined change, indicating motifs selected primarily for off-target keratinocyte 
+suppression). 
+Figure 7. ChromBPNet-guided counterfactual head fine-tuning suppresses spurious OCT–SOX 
+repression in AlphaGenome. (a) Schematic of referee-gated head fine-tuning. Across 300 dermal-
+fibroblast enhancers (ENCODE ENCSR000EPO; chromosomes 8 and 9 excluded from fine-tuning), 
+unedited sequences were paired with edited copies carrying four OCT–SOX motifs at ±150 and ±200 
+bp and scored by both AlphaGenome (track CL:0002551, full 524,288-bp input) and a frozen matched 
+ChromBPNet referee (trained on ENCSR000EPO). On enhancers where |ChromBPNet log₂FC| < 0.2 
+(37% of training pairs), AlphaGenome's squared insertion log₂FC (central 300 bp) was penalized 
+alongside a base-resolution log1p MSE fidelity loss matching the frozen AlphaGenome profile on 
+unedited enhancers, with no experimental DNase labels used. Only the 1,538 linear parameters of the 
+dermal-fibroblast 1-bp DNase head slice were updated while the shared trunk and all other outputs 
+remained frozen. (b) Mean Pearson correlation between predicted and observed dermal-fibroblast 
+DNase-seq profiles (ENCFF302JEV) across 16,384-bp windows centered on 120 held-out enhancers 
+on chromosomes 8 and 9 before (r = 0.619) and after (r = 0.609) fine-tuning. (c) ISM nucleotide 
+contribution logos (full 524,288-bp input, signal summed over ±500 bp) across an endogenous OCT–
+SOX match in a held-out chromosome 9 enhancer (chr9:92,379,368–92,379,387) before (top) and 
+after (bottom) fine-tuning. (d) Left, schematic of out-of-position evaluation: a single OCT–SOX copy 
+was inserted 100 bp upstream of the peak center (a copy number and position unseen during fine-
+tuning) across the 120 held-out chr8/9 dermal-fibroblast enhancers. Right, predicted DNase log₂FC 
+after single-copy OCT–SOX insertion for original AlphaGenome (median −0.29; one-sided Wilcoxon 
+versus zero P = 1.8 × 10⁻¹⁴), fine-tuned AlphaGenome (median −0.03; two-sided paired Wilcoxon 
+before versus after fine-tuning P = 3.7 × 10⁻²¹) and the ChromBPNet referee (median −0.01). Boxes 
+show median and IQR; whiskers extend to 1.5 × IQR; dotted line marks zero change. 
+ 
+15 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+Supplementary Figures 
+Supplementary Figure 1. Endogenous motif ablation effects across long-context multitask 
+models and transcription factors. (a) Top, schematic of genome-wide motif ablation across DNase 
+tracks. GRCh38 FIMO matches for each motif were stratified into genome-wide motif-score quartiles 
+(Q1 weakest to Q4 strongest), ablated by dinucleotide shuffling of the motif span, and scored across 
+all DNase tasks in Enformer, Borzoi (3,000 JASPAR FIMO hits per quartile, 10 shuffles per hit) and 
+AlphaGenome (200 Vierstra-archetype hits per quartile, central 14 bp replaced by a single 
+dinucleotide shuffle). Bottom, mean ablation effect (f(intact) − mean f(ablated)) per DNase task (x-
+axis, sorted independently per quartile) across Enformer, Borzoi and AlphaGenome (columns) for 
+OCT–SOX, HNF4A, AP-1 and CTCF (rows; darker shades indicate stronger quartiles). 
+Supplementary Figure 2. Enformer and Borzoi exhibit spurious OCT–SOX repression in 
+fibroblasts, and off-target motifs repress AlphaGenome REST ChIP-seq predictions. (a) 
+Predicted OCT–SOX insertion effects (4 copies at ±150 and ±200 bp) across the same 120 dermal-
+fibroblast enhancers as in Fig. 2b for Enformer and Borzoi (fibroblast DNase target ENCFF302JEV 
+from ENCSR000EPO; multitask, red; medians −0.76 and −0.53, respectively, both ***P < 10⁻¹⁹, two-
+sided Wilcoxon signed-rank test) compared with matched single-task ChromBPNet (ENCSR000EPO; 
+blue; median −0.08, n.s.). (b–d) Volcano plots of sequence-specific OCT–SOX insertion effects 
+across all DNase and ATAC tracks in AlphaGenome (16,384-bp input; b), Enformer (c) and Borzoi (d), 
+evaluated on the 30 highest-signal cardiac-fibroblast DNase peaks (ENCODE ENCSR000ENH) 
+carrying 0–8 cumulative insertions (±150, ±200, ±250 and ±300 bp) of intact OCT–SOX versus a 
+base-shuffled control motif. The x-axis shows the difference in per-insertion log₂ signal slope (intact 
+minus shuffled) and the y-axis shows unadjusted −log₁₀ P (two-sided t-test on slope difference). Points 
+are colored by significance at Benjamini–Hochberg FDR < 0.05 (green, repressive; orange, activating; 
+gray, n.s.); stars mark stem/ESC/iPSC tracks and open circles mark fibroblast tracks, with track 
+counts indicated in each legend. (e) Left, schematic of the K562 REST ChIP-seq cross-motif test: two 
+copies of a query motif (or three base-shuffled controls) are inserted at ±120 bp around a central 
+REST motif in random DNA backgrounds (AlphaGenome, n = 12 backgrounds, 16,384-bp input; 
+BPNet, n = 256 backgrounds, 5-fold mean), and effects are measured as median log₂FC in predicted 
+REST ChIP counts over the central 600 bp relative to the REST motif alone. Right, median insertion 
+effects for NRF1, YY1, MYC/MAX E-box and CTCF in AlphaGenome (averaged K562 REST tracks for 
+ENCSR137ZMQ and ENCSR054JMQ; red; repressed by 9–17% relative to shuffled controls, two-
+sided paired Wilcoxon ***P = 5 × 10⁻⁴, **P = 5 × 10⁻³) versus matched single-task BPNet models 
+trained on ENCSR137ZMQ and ENCSR054JMQ (blue; ≤3% change for NRF1, YY1 and E-box, +0.43 
+log₂FC for CTCF in ENCSR137ZMQ, while on-target REST increases BPNet signal 17–35-fold). Black 
+vertical ticks mark shuffled-motif controls. (f) ISM nucleotide contribution logos for the central on-
+target REST motif (top) and flanking inserted motifs in AlphaGenome (left; averaged K562 REST 
+tracks) versus single-task BPNet trained on ENCSR137ZMQ (right). (g) Mean predicted K562 REST 
+ChIP-seq profiles for sequences containing the REST motif alone, plus intact NRF1 (top) or YY1 
+(bottom) motifs, or plus their base-shuffled controls, in AlphaGenome (left) and BPNet (right). 
+Supplementary Figure 3. Performance and cross-motif sensitivity of the synthetic AP-1 
+counting head on DeepSEA/Beluga. (a) Predicted versus actual AP-1 motif copy number (0–5) on 
+1,000 synthetic 2,000-bp random DNA sequences for the linear counting head trained on frozen 
+DeepSEA/Beluga penultimate features (Pearson r = 0.776; red line, linear fit). (b) Proportion of 37 
+sequence-dissimilar Vierstra TF motifs (fuzzy partial-match score < 50 relative to ATGAGTCAC) that 
+significantly alter predicted AP-1 count when inserted at position 1,000 bp into 100 random 
+backgrounds carrying two fixed AP-1 copies (23/37 [62.2%] significant at Benjamini–Hochberg FDR < 
+0.05, two-sided Wilcoxon signed-rank test). (c) Histogram of Benjamini–Hochberg FDR-adjusted P 
+values across all 37 tested motifs (red dashed line marks FDR = 0.05). 
+Supplementary Figure 4. Controlled FOS/OCT4 locus-selection benchmarks and persistence of 
+spurious OCT–SOX effects after standard fine-tuning. (a–c) DeepSHAP nucleotide contribution 
+16 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+profiles across a 300-bp genomic window (chr10:76,103,203–76,103,503) containing endogenous 
+OCT–SOX (red bar) and AP-1 (blue bar) motifs for the FOS task of the union-trained two-task model 
+(a), the OCT4 task of the same two-task model (b) and the standard GC-matched single-task FOS 
+model (c). (d,e) Held-out test-set ROC AUC for fibroblast FOS peak classification across training 
+background proportions (0%, 20%, 40% and 60% GC-matched background regions) for the union-
+trained single-task model (d) and the two-task model (e). (f) Schematic of end-to-end task fine-tuning: 
+starting from the pretrained two-task (FOS + OCT4) CNN, a new FOS output head was added and all 
+model weights were fine-tuned on fibroblast FOS peaks versus an equal number of GC-matched 
+genomic background regions. (g) Mean ISM contribution logos averaged across 24 motif-inserted 
+300-bp GC-matched background sequences for an inserted AP-1/FOS motif on the fine-tuned FOS 
+head (top), an inserted OCT–SOX motif on the fine-tuned FOS head (middle) and an inserted OCT–
+SOX motif on a single-task FOS model trained from scratch (bottom). (h) Violin distributions of 
+predicted logit shifts across 1,000 300-bp GC-matched background sequences after central motif 
+insertion (medians labeled; dashed line marks zero): from left to right, OCT–SOX on the original 
+OCT4 head (+9.46), OCT–SOX on the original two-task FOS head (−5.98), OCT–SOX on the fine-
+tuned FOS head (−2.11), OCT–SOX on a single-task FOS model trained from scratch (+0.00), and 
+AP-1/FOS on the fine-tuned FOS head (+15.86). 
+Supplementary Figure 5. Active-task recovery in the synthetic multitask simulation and 
+validation of the hidden-layer AP-1 probe. (a) Mean predicted insertion effect across active tasks 
+(a ,ₜ = 1, averaged over 100 random 2,000-bp backgrounds) versus true assigned effect size e  
+across the 100 synthetic motifs in the 50-task CNN simulation (Pearson r = 0.893, P = 9.5 × 10⁻³⁶; 
+purple line, ordinary least-squares fit). (b) Validation-set ROC AUC across training epochs (n = 2,000 
+balanced synthetic 2,000-bp sequences with or without an AP-1 motif; early stopping with patience of 
+5 epochs) for the hidden-layer AP-1 probe evaluated in Fig. 5e. 
+Supplementary Figure 6. Motif effect distributions and insertion frequencies during greedy 
+enhancer design. (a) Distribution of mean combined score changes (Δmelanocyte + Δkeratinocyte 
+pre-sigmoid logits per insertion event) across all 151 Vierstra motif archetypes selected across the 
+pooled greedy design runs (overall mean −0.092, median −0.041, s.d. 0.384; red, negative mean 
+combined change; blue, positive mean combined change; Methods). (b) Counts of selected motif 
+archetypes with a negative mean combined score change (86/151, 57.0%; off-target keratinocyte 
+suppression exceeds on-target melanocyte activation) versus a positive mean combined score 
+change (65/151, 43.0%). (c) Total number of insertion events across the pooled design runs for the 20 
+most frequently selected motif archetypes. 
+ 
+17 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+Methods 
+Models and prediction outputs 
+We evaluated four multitask sequence models: DeepSEA/Beluga, Enformer, Borzoi and 
+AlphaGenome. DeepSEA/Beluga (2,002 binary chromatin-feature outputs, including 334 DNase tasks; 
+2,000-bp input)17 was run as a PyTorch implementation using the Kipoi DeepSEA/beluga weights79. 
+Enformer (human model; 196,608-bp input, 128-bp output bins)15 and Borzoi (human fold 0; 524,288-
+bp input, 32-bp output bins)14 were run through gReLU80. AlphaGenome v116 (all-folds checkpoint) was 
+run locally with the released JAX model; Fig. 1a, Fig. 1c, the insertion analyses of Fig. 2 and the fine-
+tuning experiment used a PyTorch port of the same all-folds weights (alphagenome-pytorch). 
+AlphaGenome input lengths for each analysis are given below. As single-task references we used 
+pretrained ChromBPNet models10 from the ENCODE chromatin accessibility model atlas, each trained 
+on one ENCODE DNase-seq experiment with a separately trained Tn5/DNase bias model; we used 
+the bias-corrected (sequence-only) models, loaded with bpnet-lite (2,114-bp input, 1,000-bp base-
+resolution output). For TF binding, we used the ENCODE BPNet models9 trained on K562 REST 
+ChIP-seq experiments (five cross-validation folds, averaged). All analyses used GRCh38/hg38 
+coordinates. 
+Model outputs represent different quantities, and effect sizes were compared only within an output 
+definition. For DeepSEA/Beluga we used the pre-sigmoid logit of each task. For profile-output models, 
+predicted signal was summed over a window centered on the edited or analyzed position: 
+AlphaGenome, ±500 bp (endogenous ablation, Fig. 1c), the central 1,024 bp (insertion analyses, Fig. 
+2b), the central 300 bp for fine-tuning and held-out insertion scoring (Fig. 7a,d), ±500 bp for the 
+endogenous ISM locus (Fig. 7c), or the central 600 bp (REST ChIP-seq; Supplementary Fig. 2e–g); 
+Enformer and Borzoi, the central 1,024 bp (8 bins of 128 bp and 32 bins of 32 bp, respectively; 
+Supplementary Fig. 2a) or the whole predicted track (Supplementary Fig. 1a); ChromBPNet, the 
+predicted total counts over its 1,000-bp output (Figs. 1c, 2b and 7). In Fig. 1a, AlphaGenome used its 
+full 524,288-bp input for the predicted DNase track and a 2,048-bp input for ISM, with ISM 
+contributions scored on predicted DNase signal summed over the central 2,048 bp. 
+Motif resources and genomic motif selection 
+We scanned GRCh38 with FIMO (MEME suite)81. We used the POU5F/NANOG (OCT–SOX) 
+archetype AC0636 from the Vierstra human TF motif clustering67 (FIMO default threshold, P < 10⁻⁴; 
+FIMO retained the 66,173 highest-scoring matches, all with P < 6 × 10⁻⁶). We kept matches on the 
+standard chromosomes whose nearest dermal-fibroblast DNase peak summit (ENCODE 
+ENCFF184KAM, experiment ENCSR000EPO) was 200–500 bp away, randomly sampled 1,000 (fixed 
+seed), removed loci with ambiguous bases, and used the first 400. The same 400 sites were scored 
+by AlphaGenome and ChromBPNet. 
+For the cross-cell-type analyses (Fig. 1e–h) we used JASPAR matrices MA0142.1 (Pou5f1::Sox2), 
+MA0476.1 (FOS; AP-1), MA0114.4 (HNF4A) and MA0139.1 (CTCF)82, with FIMO's default threshold 
+(P < 10⁻⁴), on chromosomes 1–22 and X. For each motif, matches were divided into quartiles of FIMO 
+score over all genome-wide matches (quartile 4 = strongest), and 3,000 matches per quartile were 
+sampled (fixed seed).  
+The example logos in Fig. 1e–h were drawn from quartile-4 matches. The endogenous OCT–SOX 
+comparison in Fig. 1c used 400 randomly sampled FIMO hits. 
+Endogenous motif ablation 
+For each selected motif instance, we extracted the model's input window centered on the motif, 
+replaced the motif bases with a shuffled version, and held the surrounding genomic sequence fixed. 
+18 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+The original and ablated sequences were scored with the same model output and aggregation 
+window. Effects are signed so that negative values indicate that disrupting the motif increases the 
+predicted signal. 
+In Fig. 1c, the central 14 bp spanning each OCT–SOX match was replaced with one dinucleotide 
+shuffle (tangermeme dinucleotide_shuffle)83. 
+●​ AlphaGenome: PyTorch port; 2,048-bp input; dermal-fibroblast DNase track CL:0002551; 
+predicted signal S summed over ±500 bp around the motif. The effect was log₂[(S_original + 
+0.001)/(S_ablated + 0.001)]. 
+●​ ChromBPNet: 2,114-bp input; bias-corrected model trained on the same experiment 
+(ENCSR000EPO). The effect used the count head, which predicts the natural log of total 
+counts + 1 over the 1,000-bp output: (ŷoriginal − ŷablated)/ln 2, i.e. log₂[(counts_original + 1)/
+(counts_ablated + 1)]. 
+●​ Each site contributes one effect (n = 400 sites). The two models received independent shuffle 
+draws of the same 14 bp. 
+In Fig. 1e–h, for each FIMO match, the exact matched span within a 2,000-bp window was replaced 
+with 10 random permutations of its bases (preserving base composition). The effect for each DNase 
+task was the DeepSEA/Beluga pre-sigmoid logit of the original sequence minus the mean logit over 
+the 10 permutations; averaging was done on the logit scale, before any summary. Effects were then 
+averaged over the matches in each quartile for each task. The 10 permutations are repeated controls 
+for one locus, not independent samples. For DeepLIFT/SHAP and ISM, base-level scores were 
+summed over the matched span. For marginalization, the matched span was written into the center of 
+five dinucleotide shuffles of its own 2,000-bp locus, and the effect was the mean logit difference with 
+and without the motif. For the AlphaGenome column of Supplementary Fig. 1a, Vierstra-archetype 
+OCT–SOX, HNF4A, AP-1 and CTCF matches were sampled at 200 per score quartile, the central 14 
+bp of each match were replaced with one dinucleotide shuffle, and the effect for each DNase track 
+was the prediction for the intact minus the ablated sequence; each quartile's curve was sorted 
+independently. 
+To summarize off-target magnitudes in Fig. 1e–h, we used the quartile-4 mean effect per DNase task. 
+The on-target task was the one with the largest positive effect (iPSC for OCT–SOX, small intestine for 
+HNF4A, IMR-90 for AP-1); off-target tasks were those with effects significantly below zero (FDR < 
+0.05). Negative effects are expressed as a percentage of the on-target effect, with ranges spanning 
+the four estimators. 
+Nucleotide attribution 
+In silico saturation mutagenesis evaluated substitutions of each base to the three alternative 
+nucleotides and measured the change in the selected output. ChromBPNet analyses used 
+tangermeme saturation_mutagenesis; for DeepSEA/Beluga in Fig. 1e–h, ISM and DeepLIFT/SHAP 
+were computed for all 334 DNase tasks at once with an equivalent implementation of tangermeme's 
+DeepLIFT rules (within 10⁻⁴ of tangermeme deep_lift_shap); Enformer and Borzoi analyses used 
+gReLU. DeepLIFT/SHAP25,26 scores were computed with tangermeme deep_lift_shap using 20 
+dinucleotide-shuffled reference sequences (including the example contribution logos at the top of Fig. 
+1e–h), except for the 334-task quartile summaries in Fig. 1e–h, which used 10 shuffled references per 
+locus. Motif-level attribution summaries were obtained by summing base-level scores across the motif 
+span.  
+Motif insertion and marginalization 
+Insertion analyses compared each background sequence with the same sequence after motif 
+insertion. Motifs were written on the forward strand in place of the existing bases, so sequence length 
+was unchanged. Predicted signal S was summed over a window centered on the background, and 
+19 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+effects were expressed as log₂ fold changes of the inserted relative to the original sequence, so 
+negative values indicate a decrease after insertion. Where stated, each insertion was repeated with 
+shuffled versions of the motif (random permutations of its bases) at the same positions, to separate 
+motif-specific effects from the general effect of editing the sequence. 
+For Fig. 2b and Supplementary Fig. 2a, backgrounds were the 120 dermal-fibroblast DNase peaks 
+(ENCODE ENCFF184KAM, experiment ENCSR000EPO) on chromosomes 1–22 with the highest 
+peak signal, each centered on the peak midpoint; all four models were evaluated on the same 120 
+sequence pairs. Four copies of the OCT–SOX motif (ATTGTTATGCAAAT) were inserted together, 
+starting 150 and 200 bp on either side of the center, placing them in the peak flanks outside the 
+accessible core. All models read the same ENCODE experiment (ENCSR000EPO): AlphaGenome 
+(full 524,288-bp input; dermal-fibroblast DNase track CL:0002551), Enformer (196,608-bp input) and 
+Borzoi (524,288-bp input) (fibroblast-of-dermis DNase task ENCFF302JEV), and ChromBPNet (2,114-
+bp input; fold 0 of the model trained on ENCSR000EPO). For AlphaGenome, Enformer and Borzoi, 
+signal S was summed over the central 1,024 bp and the insertion effect was log₂[(S_inserted + 0.001)/
+(S_original + 0.001)]; for ChromBPNet, it was the difference between count-head outputs divided by ln 
+2, i.e. log₂[(counts_inserted + 1)/(counts_original + 1)] over the 1,000-bp output. Effects were tested 
+against zero with two-sided Wilcoxon signed-rank tests (n = 120 enhancers), and each multitask 
+model was compared with ChromBPNet by a two-sided paired Wilcoxon signed-rank test on the same 
+enhancers. For Supplementary Fig. 2b–d, every DNase and ATAC track of AlphaGenome (16,384-
+bp input), Enformer and Borzoi was scored on the 30 highest-signal cardiac-fibroblast DNase peaks 
+(ENCODE ENCSR000ENH) carrying zero to eight cumulative OCT–SOX insertions (±150, ±200, ±250 
+and ±300 bp), or the same insertions of one shuffled motif, with signal summed over ±500 bp. For 
+each track, log₂ signal was regressed on the number of insertions, and the difference between the real 
+and shuffled slopes was tested with a two-sided t-test. Points are colored by Benjamini–Hochberg q < 
+0.05; the vertical axis shows unadjusted −log₁₀ P. 
+For Fig. 2c,d, OCT–SOX was inserted cumulatively at −150, +150, −200 and +200 bp (one to four 
+copies) into the dermal-fibroblast enhancer at chr8:104,659,200–104,660,200 (1,000-bp window). We 
+plotted the AlphaGenome CL:0002551 predicted profile (16,384-bp input; ±500 bp shown) and the 
+ChromBPNet expected counts per base over its 1,000-bp output. 
+Matched ChromBPNet controls 
+As single-task references we used pretrained ChromBPNet models from the ENCODE chromatin 
+accessibility model atlas, rather than training new models. All fibroblast comparisons used a single 
+ChromBPNet model (fold 0) trained on ENCODE DNase-seq experiment ENCSR000EPO (fibroblast 
+of dermis, female adult). The fibroblast DNase outputs of all three multitask models were trained on 
+this same experiment: 
+Enformer and Borzoi: their fibroblast DNase task was trained on ENCFF302JEV, a signal file from 
+ENCSR000EPO. AlphaGenome: its dermal-fibroblast DNase track (CL:0002551) corresponds to 
+ENCSR000EPO. 
+ChromBPNet, Enformer, Borzoi and AlphaGenome were therefore all trained on the same experiment, 
+and one reference model is matched to all three multitask models. 
+ChromBPNet was used as the reference for endogenous OCT–SOX ablation (Fig. 1c), OCT–SOX 
+insertion (Fig. 2b–d and Supplementary Fig. 2a) and the gate in the fine-tuning experiment (Fig. 7). 
+In each case it was evaluated on the same loci and edit positions as the corresponding multitask 
+model, using the readouts described above. Because ChromBPNet pairs single-task training with a 
+2,114-bp local input window, GC-matched negative sampling and explicit enzyme-bias factorization, 
+these comparisons evaluate a matched single-task reference against the multitask tracks, while the 
+controlled CNN experiments below isolate locus selection and joint supervision directly. 
+20 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+REST ChIP-seq insertion analysis 
+For Supplementary Fig. 2e–g, we tested whether unrelated TF motifs alter predicted REST 
+occupancy in AlphaGenome's K562 REST ChIP-seq tracks (ENCODE ENCSR137ZMQ and 
+ENCSR054JMQ, averaged) and in matched single-task BPNet models trained on the same 
+experiments. Backgrounds were random DNA sequences with the REST motif at the center. NRF1, 
+YY1, MYC/MAX E-box or CTCF motifs were each inserted twice, at −120 and +120 bp, and three 
+shuffled versions of each motif served as controls. Effects were computed as log₂ fold changes in 
+predicted REST signal over the central 600 bp relative to the background containing only the REST 
+motif; for AlphaGenome, the three shuffled-motif signals were averaged before taking the logarithm. 
+For each motif, real- and shuffled-motif effects were compared across backgrounds with a two-sided 
+paired Wilcoxon signed-rank test, without correction for multiple testing. Comparisons between 
+AlphaGenome and BPNet were based on effect sizes. Nucleotide contributions were computed by 
+ISM, and predicted REST profiles were averaged across backgrounds. AlphaGenome used a 16,384-
+bp input and 12 backgrounds. BPNet models were obtained from ENCODE, predictions were 
+averaged over five folds, and 256 backgrounds were used. 
+Controlled locus-selection experiments 
+We used ENCODE FOS ChIP-seq peaks from IMR-90 fibroblasts (ENCSR124AIG) and POU5F1/
+OCT4 ChIP-seq peaks from H1 human embryonic stem cells (ENCSR000BMU). Peaks from both 
+experiments were merged and resized to 300 bp around their centers, and each region was labeled 
+by its overlap with each peak set. Background regions were GC-matched negatives for each 
+experiment. Sequences were one-hot encoded and randomly split into training (64%), validation 
+(16%) and test (20%) sets. 
+Models were implemented in PyTorch. Each model had an initial convolution (128 filters, width 17), 
+two convolutional blocks (128 filters, width 17, ReLU and max pooling of width 2), and two fully 
+connected layers of 100 units with ReLU. The output was one logit per task. Training minimized binary 
+cross-entropy on the logits (BCEWithLogitsLoss, averaged over examples and tasks) using Adam with 
+a learning rate of 0.001 and a batch size of 64 for five epochs. The final-epoch weights were used. 
+We compared three training schemes. The multitask model predicted FOS and OCT4 on the union of 
+the two peak sets plus background regions. The union-trained single-task model predicted FOS on the 
+same regions, so OCT4-only peaks served as negatives. The standard single-task model predicted 
+FOS using FOS peaks as positives and GC-matched background regions (10% of the number of FOS 
+peaks) as negatives. For Fig. 4c and Supplementary Fig. 4d,e, background regions were added to 
+the multitask and union-trained single-task models at 0%, 20%, 40% and 60% of the number of peaks. 
+Classification performance was measured as the area under the ROC curve for FOS on the test set. 
+To measure OCT–SOX effects, we inserted the OCT–SOX motif at the center of 1,000 300-bp 
+background sequences sampled from the background pool (not excluded from training) and computed 
+the change in the FOS logit (inserted minus original). The same 1,000 sequences were scored by 
+every fit, so the single-task and multitask effects are measured on identical sequences. Training 
+backgrounds are drawn from the same pool, so at seed 0 all 1,000 also appear in training, whereas at 
+the remaining seeds the overlap is at the chance rate (5.5%, 11.9% and 16.6% at background 
+proportions of 20%, 40% and 60%). Nucleotide contributions were computed by ISM in Fig. 4a (and 
+Supplementary Fig. 4g) and by DeepSHAP in Supplementary Fig. 4a–c (chr10:76,103,203–
+76,103,503); Supplementary Fig. 4a,b used the multitask model trained without added background. 
+TF-MoDISco (Fig. 4b)30 was run on gradient × input contribution scores of the FOS output logit, 
+computed with a TensorFlow/Keras implementation of the three training schemes. Asterisks in Fig. 4c 
+denote two-sided Mann–Whitney U tests comparing the single-task and multitask distributions at each 
+background fraction, Benjamini–Hochberg-corrected across the four fractions. 
+21 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+Adaptation of the FOS output head 
+We started from the FOS/OCT4 multitask model trained on the union of FOS and OCT4 peaks with 
+background regions at 20% of the number of peaks, as described above. A new FOS output was 
+added by expanding the final linear layer from two to three outputs. The existing FOS and OCT4 
+output weights were copied unchanged, and the new output was initialized with PyTorch's default 
+initialization. The model was then fine-tuned end to end, with all parameters trainable. The loss was 
+binary cross-entropy on the logit of the new output only, so the original FOS and OCT4 outputs did not 
+contribute to the objective. Fine-tuning used all FOS peaks as positives and an equal number of GC-
+matched background regions as negatives, randomly split into training (80%) and validation (20%) 
+sets. Training used Adam with a learning rate of 0.0001 and a batch size of 64 for eight epochs. No 
+early stopping was applied, and the final-epoch weights were used. As a reference, a single-task FOS 
+model was trained from scratch with the same architecture and procedure, using FOS peaks as 
+positives and GC-matched background regions (10% of the number of FOS peaks) as negatives, so 
+that no OCT4-only peaks entered its training set. This is the standard single-task model of Fig. 4a, not 
+the union-trained single-task model plotted in Fig. 4c; the latter uses OCT4-only peaks as negatives, 
+which is why it retains a negative OCT–SOX effect while this reference does not. Both were evaluated 
+on 1,000 GC-matched background sequences using the final-epoch weights. Motif responses were 
+measured by inserting the OCT–SOX or AP-1 motif at the center of 1,000 GC-matched 300-bp 
+background sequences and computing the change in each output's logit (inserted minus original). 
+Responses were tested against zero with Wilcoxon signed-rank tests: one-sided (greater than zero) 
+for OCT–SOX on the original OCT4 output and for AP-1 on the new FOS output, and two-sided for 
+OCT–SOX on the new FOS output and on the single-task model. ISM contributions were computed 
+for each output and averaged over 24 motif-inserted backgrounds. Classification performance of the 
+new output was measured by the area under the ROC curve on 800 FOS peaks and 800 background 
+regions drawn from the fine-tuning data (not held out), and that of the single-task reference model on 
+its own held-out test split (FOS peaks plus GC-matched background regions). 
+Synthetic AP-1 counting task 
+We added a counting output to DeepSEA/Beluga by appending one output unit to its final linear layer. 
+This unit is a linear readout of the 2,003-unit penultimate representation (after ReLU), initialized with 
+Xavier-uniform weights and zero bias, with no output activation. All other layers of the pretrained 
+model were frozen, and only the final linear layer was passed to the optimizer; the model was kept in 
+training mode, so its dropout layers were active during training. Because the loss depends only on the 
+counting output, only the weights of the new unit (2,003 weights and one bias) were updated. Training 
+sequences were uniformly random 2-kb sequences into which zero to five copies of the AP-1 
+consensus ATGAGTCAC were inserted on the forward strand, replacing the existing bases. The copy 
+number was drawn uniformly from 0–5, and start positions were drawn uniformly without overlap 
+between copies. The label was the number of inserted copies. Incidental AP-1 matches in the random 
+background were not removed or counted; a 9-bp exact match is expected on either strand of about 
+1.5% of 2-kb random sequences. Each epoch used 5,000 training and 1,000 validation sequences. 
+Copy numbers and positions came from generators seeded with 42 and 123, but the random 
+backgrounds were regenerated without a fixed seed each time a sequence was drawn, so each epoch 
+saw new sequences. Training minimized mean squared error between the count and the prediction 
+after a ReLU, using Adam with a learning rate of 0.0001 and a batch size of 32 for five epochs. No 
+early stopping was used, and the final-epoch weights were kept. Accuracy was summarized as the 
+Pearson correlation between the raw (pre-ReLU) prediction and the inserted count on 1,000 synthetic 
+sequences generated with seed 42, which share copy numbers and positions with the first 1,000 
+training draws but have new random backgrounds. 
+For the cross-motif tests, we generated 100 random 2-kb backgrounds, each containing two AP-1 
+copies inserted at fixed start positions of 500 and 1,500 bp. The same 100 backgrounds were used for 
+every test motif. Each test motif was inserted once, as a consensus sequence on the forward strand, 
+starting at position 1,000, which does not overlap either AP-1 copy. The effect was the count 
+22 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+prediction after insertion minus the prediction before insertion. The 37 test motifs were consensus 
+sequences from the Vierstra archetype collection selected for dissimilarity to AP-1 (fuzzy partial-match 
+ratio below 50 relative to ATGAGTCAC); the full list is provided with the code. For each motif, the 100 
+prediction changes were tested against zero with a two-sided Wilcoxon signed-rank test, and P values 
+were corrected across the 37 motifs with the Benjamini–Hochberg procedure (FDR < 0.05). 
+DeepLIFT/SHAP profiles for the counting output illustrate responses to AP-1 (one sequence with two 
+AP-1 copies; Fig. 3c) and to selected test motifs (averaged over the 100 backgrounds; Fig. 3d–g). 
+Synthetic multitask simulation 
+We generated 100 motifs as uniformly random 10-bp sequences and defined 50 synthetic tasks. Each 
+motif was assigned an effect size drawn uniformly from 0.2 to 2.0. It was assigned a set of active 
+tasks by drawing an activity probability p uniformly from 0.05 to 0.4, drawing the number of active 
+tasks from a binomial distribution with 50 trials and probability p, and choosing that many tasks 
+uniformly without replacement. A motif had the same effect on each of its active tasks and zero effect 
+on all other tasks. Each example was a uniformly random 2-kb sequence into which one to five motifs 
+(number drawn uniformly) were inserted on the forward strand at uniformly random positions. Motifs 
+were drawn with replacement, and positions were not constrained to be non-overlapping, so a later 
+insertion could overwrite part of an earlier one; under this sampling scheme 1.3% of insertions overlap 
+a later one, and 3.7% of sequences contain at least one such overlap. Each task's label was the sum 
+of the effect sizes of the inserted motifs active in that task. We generated 5,000 examples and split 
+them randomly into training (70%), validation (15%) and test (15%) sets, placing the model in the 
+data-limited regime that genomic training sets occupy. 
+The model was an additive CNN with three convolutional layers (320, 480 and 960 filters of width 8, 
+same padding, no bias, ReLU), followed by a width-1 convolution to 50 outputs whose values were 
+summed over positions to give one prediction per task. It was trained with mean squared error over all 
+tasks using Adam with a learning rate of 0.0001 and a batch size of 32 for up to 600 epochs, with 
+early stopping when validation loss had not improved for 46 epochs; the weights from the epoch with 
+the lowest validation loss were used. Motif and background sequences were generated without a fixed 
+seed, the data split used a fixed seed (42), and three models were trained with different seeds. 
+To evaluate each motif, we inserted it at the center of 100 uniformly random 2-kb sequences and 
+computed the change in each task's prediction (inserted minus original), averaged over the 100 
+sequences. For each motif, the predicted effect (Supplementary Fig. 5a) was the unweighted mean 
+of this change over its active tasks. The off-task effect (Fig. 5b) was the unweighted mean over the 
+tasks on which its assigned effect was zero. Each motif contributes one point, and Pearson 
+correlations with the assigned effect size were computed across the 100 motifs. 
+Hidden activations and motif probes 
+We analyzed the output of the last convolutional layer of DeepSEA/Beluga (model.0.14; 640 filters), 
+taken before its ReLU. For a 2,000-bp input this layer produces 640 channels at 106 positions, or 
+67,840 values per sequence. For Fig. 5c,d, we generated 100 uniformly random 2-kb sequences and 
+inserted either the AP-1 consensus (ATGAGTCAC) or the CTCF-family archetype consensus 
+(GCCGCCAGGGGGCGCCG; the consensus of the HOCOMOCO v11 matrix 
+CTCFL_HUMAN.H11MO.0.A, which is the seed motif of its Vierstra archetype cluster and a CTCF 
+paralogue rather than CTCF itself84) at the sequence center on the forward strand, replacing the 
+existing bases. For each sequence and motif, the activation change was the edited activation minus 
+the activation of the same background without the motif, computed separately for each of the 67,840 
+channel-by-position values. Changes were first averaged over the 100 backgrounds, giving one AP-1 
+and one CTCF response per value. The Pearson correlation between these two response vectors was 
+then computed across the 67,840 values.  
+23 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+For Fig. 5e and Supplementary Fig. 5b, we trained a probe on the frozen activations of the same 
+layer. The probe averaged each of the 640 channels over positions and passed the result through a 
+fully connected layer of 256 units with ReLU and dropout (0.3), followed by a single output logit. The 
+DeepSEA/Beluga weights were not updated. Training data consisted of 14,000 synthetic 2-kb 
+sequences, regenerated each time they were drawn: half contained one AP-1 consensus at a 
+uniformly random position, and half contained no inserted motif. Sequences were split at random into 
+training (10,000), validation (2,000) and test (2,000) sets, so the test set was approximately balanced. 
+The probe was trained with binary cross-entropy on the logit using Adam with a learning rate of 0.001 
+and a batch size of 32 for up to 20 epochs. Training stopped early if validation AUC did not improve 
+for five epochs, and the weights with the highest validation AUC were kept. We report the AUC on the 
+AP-1 test set and on a separate set of 2,000 balanced sequences containing one CTCF consensus or 
+no inserted motif, evaluated with the same probe without retraining. 
+Greedy regulatory sequence design 
+We designed sequences predicted to be accessible in melanocytes but not in keratinocytes, using 
+Beluga's melanocyte DNase task (index 1383) as the on-target output and its keratinocyte DNase task 
+(index 1367) as the off-target output. Each design started from an independent uniform random 2,000 
+bp sequence, Beluga's native input length. Candidates were the Vierstra archetype consensus 
+sequences (6–24 bp), used as forward-strand consensus strings. At each step we tried every 
+candidate at every start position from 900 to 1,099, the central 200 bp that Beluga's output bin covers, 
+substituting the motif for the bases it covers, and kept the one that most reduced the squared error 
+between the on-target-minus-off-target prediction difference and a target of 6 on the pre-sigmoid 
+scale. Later substitutions could overwrite earlier ones. Optimization ran until no substitution improved 
+the objective by more than 10⁻³, requiring two to five substitutions per design (median four). The motif-
+level summaries in Fig. 6d and Supplementary Fig. 6a–c pool a larger set of design runs than the 100 
+sequences shown in Fig. 6b; across that set, optimization selected 151 distinct motif archetypes, of 
+which 55 were inserted more than once. 
+Figure 6b shows individual and mean on- and off-target logit trajectories across optimization steps for 
+the 100 designs, carrying the final score forward for trajectories that converged early. For each 
+substitution event, we recorded the step-wise change in both logits (Δmelanocyte and Δkeratinocyte); 
+the combined score change was defined as Δmelanocyte + Δkeratinocyte, which is negative when off-
+target keratinocyte suppression exceeds on-target melanocyte activation. Figure 6d displays the 
+mean and standard deviation of the combined score change across the 55 archetypes selected more 
+than once, and Supplementary Fig. 6a,b summarizes all 151 selected archetypes, of which 86 
+(57.0%) had a negative mean combined score change and 65 (43.0%) had a positive mean. We 
+report means and standard deviations without a significance test, since events within a design are 
+sequential and not independent. 
+For the attribution panel we took a completed design containing HNF4A and CTCF substitutions, 
+computed DeepSHAP attributions for the melanocyte and keratinocyte tasks separately, and plotted 
+contribution logos over the substituted region. 
+ChromBPNet-gated correction of AlphaGenome 
+We fine-tuned AlphaGenome's dermal-fibroblast DNase track (CL:0002551; ENCSR000EPO) using 
+the PyTorch port of the all-folds v1 weights (alphagenome-pytorch 0.1.dev34) at the full 524,288-bp 
+input. The pretrained ChromBPNet model trained on the same experiment (ENCSR000EPO) served 
+as a fixed reference. Only this track's slice of the 1-bp-resolution DNase output head was trainable: a 
+1,536-dimensional weight vector, a bias and a residual scale, giving 1,538 parameters. The trunk, all 
+other tracks and heads, and ChromBPNet were frozen. The head acts on each position 
+independently, so we computed trunk embeddings once per sequence and cached them (float16), 
+then trained the head on these cached embeddings. 
+24 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+Enhancers were ENCSR000EPO DNase peaks (ENCFF184KAM) on chromosomes 1–22, ranked by 
+peak signal, with each input window centered on the peak midpoint. Peaks with non-ACGT bases 
+within 1 kb of the center were skipped. Training used the 300 highest-signal peaks outside 
+chromosomes 8 and 9. Evaluation used the 120 highest-signal peaks on chromosomes 8 and 9 (68 
+and 52, respectively). For training, each enhancer E was paired with an edited sequence E′ that 
+carried four copies of the OCT–SOX consensus (ATTGTTATGCAAAT), written on the forward strand 
+at −150, +150, −200 and +200 bp from the center and replacing the existing bases. 
+For both models, the insertion effect was the log2 fold change in predicted accessibility, Δ = 
+log2[A(E′)/A(E)], where A is the model's predicted total accessibility around the enhancer center. A 
+therefore has the same meaning in both models, and Δ is unitless, so effects are on the same scale 
+even though the two models output signal in different units. Each model's A was taken from its native 
+readout. For AlphaGenome, A was the predicted DNase signal summed over the central 300 bp, with 
+a pseudocount of 10⁻³ to avoid division by zero. For ChromBPNet (2,114-bp input centered on the 
+same midpoint), A was the total predicted counts over its 1,000-bp output window. ChromBPNet's 
+count head directly predicts the natural logarithm of total counts + 1, so Δ is the difference between 
+the count-head outputs for E′ and E, divided by ln 2 to convert from natural log to log2. A pair was 
+gated (g = 1) when ChromBPNet's |Δ| was below 0.2, meaning the reference predicted a change in 
+total accessibility of less than about 15%. Pairs outside the gate were excluded from the penalty 
+rather than assigned a target. 
+The loss combined two terms with equal weight, L = L_fid + L_gate. L_fid kept the fine-tuned head 
+close to the original on unedited sequence: it was the mean squared difference between log1p-
+transformed fine-tuned and original predictions, per base pair, over the central 300 bp of each 
+unedited enhancer. L_gate drove AlphaGenome's insertion effect toward zero on gated pairs: it was 
+the sum of Δ_AG² over the gated pairs in each batch divided by the number of gated pairs plus one, 
+so it stayed defined for batches containing none. Because the penalty is squared, effects of either sign 
+were penalized equally. No experimental signal was used during fine-tuning. We trained with Adam 
+(learning rate 2 × 10⁻³, no schedule) for 300 steps of 8 enhancers, sampled uniformly with 
+replacement. There was no early stopping, and the final weights were used. We performed a single 
+run with random seed 0. 
+All evaluations used the 120 enhancers on chromosomes 8 and 9. Chromosomes 8 and 9 were 
+excluded from fine-tuning only; the all-folds AlphaGenome checkpoint does not hold them out. For the 
+insertion analysis (Fig. 7d), a single OCT–SOX copy was written 100 bp upstream of the center, a 
+position not used during training. Effects for the original AlphaGenome head, the fine-tuned head and 
+ChromBPNet were computed as above. The original AlphaGenome effects were tested against zero 
+with a one-sided Wilcoxon signed-rank test (alternative: less than zero). Effects before and after fine-
+tuning were compared with a two-sided paired Wilcoxon signed-rank test (n = 120). For genomic 
+fidelity (Fig. 7b), we predicted the 1-bp profile over a 16,384-bp window centered on each enhancer. 
+We computed the Pearson correlation with observed ENCFF302JEV signal over the same window, 
+setting missing values to zero, and averaged the correlations across the 120 windows. For Fig. 7c 
+(chr9:92,379,368–92,379,387), the example site was selected from the FIMO OCT–SOX matches 
+(AC0636) on chromosomes 8 and 9 within 500 bp of a dermal-fibroblast DNase summit, as one at 
+which ablating the motif (five dinucleotide shuffles of its central 14 bp) increased the original model's 
+prediction. ISM substituted each base of the 14-bp motif ±3 bp with each nucleotide at the full 
+524,288-bp input. The readout A was the predicted signal summed over ±500 bp around the motif, 
+from the original and fine-tuned heads. Contributions were log2 A for the reference base minus the 
+mean of log2 A over the four bases, with minus-strand matches shown in motif orientation. In Fig. 7d, 
+boxes show the median and interquartile range, with whiskers extending to 1.5 times the interquartile 
+range. 
+ 
+25 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+Statistical analysis 
+Motif effects were tested as paired comparisons between each sequence and its edited version. The 
+unit of observation was the genomic site (Fig. 1c, n = 400), enhancer (Fig. 2b, Supplementary Fig. 
+2a and Fig. 7d, n = 120), random background (Fig. 3, n = 100; Supplementary Fig. 2e, n = 12 for 
+AlphaGenome and 256 for BPNet; Fig. 4c and Supplementary Fig. 4h, n = 1,000) or synthetic motif 
+(Fig. 5b, n = 100). Shuffled versions of a motif or locus were averaged as controls for that 
+observation, not counted as independent samples. Effects were tested with Wilcoxon signed-rank 
+tests, two-sided unless stated (one-sided in Fig. 1c and for the original head in Fig. 7d). Fig. 4c used 
+two-sided Mann–Whitney U tests. Benjamini–Hochberg correction was applied across the 334 tasks in 
+Fig. 1e–h, the 37 motifs in Fig. 3, the four background fractions in Fig. 4c and the tracks of each 
+model in Supplementary Fig. 2b–d. The volcano plots show unadjusted P values, with points colored 
+by q < 0.05. Asterisks denote P < 0.05 (*), < 0.01 (**) and < 0.001 (***); the single asterisk in Fig. 1c 
+marks P < 0.05 for the one-sided test, and the exact P value is given in the legend.  
+Data availability 
+All data analyzed in this study are publicly available. DNase-seq data for fibroblast of dermis 
+(ENCODE ENCSR000EPO; peaks ENCFF184KAM, signal ENCFF302JEV) and cardiac fibroblast 
+(ENCSR000ENH; peaks ENCFF942AKV), and ChIP-seq data for FOS in IMR-90 cells 
+(ENCSR124AIG), POU5F1 in H1 cells (ENCSR000BMU) and REST in K562 cells (ENCSR137ZMQ, 
+ENCSR054JMQ) were obtained from the ENCODE portal85 (https://www.encodeproject.org). All 
+analyses used the GRCh38 (hg38) reference genome. Motifs were obtained from JASPAR 
+(MA0142.1, MA0476.1, MA0114.4 and MA0139.1; JASPAR 2022 CORE vertebrates) and from the 
+Vierstra motif clustering (v1.0 and v2.0beta, archetype AC0636; https://www.vierstra.org/resources/
+motif_clustering). 
+We used the following pretrained models: 
+●​ DeepSEA/Beluga: Kipoi model DeepSEA/beluga (https://kipoi.org/models/DeepSEA/beluga/). 
+●​ Enformer and Borzoi: gReLU model zoo (https://github.com/Genentech/gReLU). 
+●​ AlphaGenome v1: Google DeepMind (https://github.com/google-deepmind/alphagenome). The 
+all-folds weights are access-restricted (https://huggingface.co/google/alphagenome-all-folds); 
+Supplementary Fig. 1a used the AlphaGenome API. 
+●​ AlphaGenome PyTorch port: https://huggingface.co/gtca/alphagenome_pytorch. 
+●​ ENCODE BPNet models for K562 REST ChIP-seq: ENCSR831SVZ and ENCSR759WXZ 
+(corresponding to experiments ENCSR137ZMQ and ENCSR054JMQ). 
+Code availability 
+The following are provided in the code repository (https://github.com/kundajelab/
+feature_leakage_repro; the figures in this manuscript were produced at commit 371f7ce) and archived 
+at Zenodo (https://doi.org/10.5281/zenodo.24958273): 
+●​ the ChromBPNet model for ENCSR000EPO; 
+●​ the processed FOS and POU5F1 peak sets and GC-matched background regions used in Fig. 
+4; 
+●​ the motif consensus table; 
+●​ the fine-tuned AlphaGenome output head (Fig. 7). 
+All other data, including genome-wide motif scans, synthetic sequences, insertion and ablation sets, 
+and the models trained for Figs. 3–5, are generated by the scripts in the repository. A full list of 
+resources with accessions and download links is provided in data/data_availability.xlsx. 
+26 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+References 
+1. ​ Cheng J, Taylor KR, Nicolaisen L, Pan J, Bycroft C, Perino M, Ward T, Hawkes G, Covill LE, 
+Weilert M, Thomas RW, Latysheva N, Hirschmann MJ, Chen XD, Beaumont RN, Chundru VK, 
+Weedon MN, Bourdareau S, Chu H, Hariharan D, Kagohara T, Tenório L, Ushigome Y, Shearer 
+CA, Ikica B, Fang A, Naciri M, Johnston V, Green R, Wong LH, Dutordoir V, Mottram A, Gayoso 
+A, Arvaniti E, Novati G, Rehm HL, Chen F, Lareau CA, Wright CF, O’Donnell-Luria A, Zeitlinger J, 
+Kohli P, Avsec Ž. AlphaGenome Atlas: in silico mutagenesis of the entire human genome 
+improves prioritization and interpretation of non-coding variants [Internet]. medRxiv. medRxiv; 
+2026. Available from: http://dx.doi.org/10.64898/2026.09.16.26363192 PMCID: PMC13596691 
+2. ​ Lal A, Karollus A, Gunsalus L, Garfield D, Nair S, Tseng AM, Gordon MG, Blischak J, Van De 
+Geijn B, Bhangale T, Collier JL, Diamant N, Biancalani T, Corrada Bravo H, Scalia G, Eraslan G. 
+Decoding sequence determinants of gene expression in diverse cellular and disease states. Nat 
+Methods. Springer Science and Business Media LLC; 2026 June;23(6):1138–1151. PMID: 
+42185539 
+3. ​ Penzar D, Nogina D, Noskova E, Zinkevich A, Meshcheryakov G, Lando A, Rafi AM, de Boer C, 
+Kulakovskiy IV. LegNet: a best-in-class deep learning model for short DNA regulatory regions. 
+Bioinformatics. Oxford University Press (OUP); 2023 Aug 1;39(8):btad457. PMCID: 
+PMC10400376 
+4. ​ Kempynck N, De Winter S, Blaauw CH, Konstantakos V, Ekşi EC, Dieltiens S, Abaffyová D, 
+Bercier V, Taskiran II, Hulselmans G, Spanier K, Christiaens V, Van Den Bosch L, Mahieu L, Aerts 
+S. CREsted: modeling genomic and synthetic cell-type-specific enhancers across tissues and 
+species. Nat Methods. Springer Science and Business Media LLC; 2026 Apr 2;1–14. PMID: 
+41927920 
+5. ​ Cochran K, Yin M, Mantripragada A, Schreiber J, Marinov GK, Shah SR, Yu H, Lis JT, Kundaje A. 
+Dissecting the cis-regulatory syntax of transcription initiation with deep learning [Internet]. 
+bioRxivorg. 2024. Available from: http://dx.doi.org/10.1101/2024.05.28.596138 PMCID: 
+PMC11160661 
+6. ​ Dudnyk K, Cai D, Shi C, Xu J, Zhou J. Sequence basis of transcription initiation in the human 
+genome. Science. American Association for the Advancement of Science (AAAS); 2024 Apr 
+26;384(6694):eadj0116. PMCID: PMC11223672 
+7. ​ Zhou J. Sequence-based modeling of three-dimensional genome architecture from kilobase to 
+chromosome scale. Nat Genet. Springer Science and Business Media LLC; 2022 May;54(5):725–
+734. PMCID: PMC9186125 
+8. ​ Kelley DR, Snoek J, Rinn JL. Basset: learning the regulatory code of the accessible genome with 
+deep convolutional neural networks. Genome Res. Cold Spring Harbor Laboratory; 2016 
+July;26(7):990–999. PMCID: PMC4937568 
+9. ​ Avsec Ž, Weilert M, Shrikumar A, Krueger S, Alexandari A, Dalal K, Fropf R, McAnany C, 
+Gagneur J, Kundaje A, Zeitlinger J. Base-resolution models of transcription-factor binding reveal 
+soft motif syntax. Nat Genet. Springer Science and Business Media LLC; 2021 Mar;53(3):354–
+366. PMCID: PMC8812996 
+27 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+10. ​Pampari A, Shcherbina A, Kvon EZ, Kosicki M, Nair S, Kundu S, Kathiria AS, Risca VI, Kuningas 
+K, Alasoo K, Greenleaf WJ, Pennacchio LA, Kundaje A. ChromBPNet: bias factorized, base-
+resolution deep learning models of chromatin accessibility reveal cis-regulatory sequence syntax, 
+transcription factor footprints and regulatory variants [Internet]. bioRxivorg. 2025. p. 2024.12. 
+25.630221. Available from: https://scholar.google.com/citations?
+view_op=view_citation&hl=en&citation_for_view=T2vp1pgAAAAJ:aK62MiYD7mUC PMCID: 
+PMC11741299 
+11. ​Zhou J, Troyanskaya OG. Predicting effects of noncoding variants with deep learning-based 
+sequence model. Nat Methods. Springer Science and Business Media LLC; 2015 
+Oct;12(10):931–934. PMCID: PMC4768299 
+12. ​Chen KM, Wong AK, Troyanskaya OG, Zhou J. A sequence-based global map of regulatory 
+activity for deciphering human genetics. Nat Genet. Springer Science and Business Media LLC; 
+2022 July;54(7):940–949. PMCID: PMC9279145 
+13. ​Kelley DR, Reshef YA, Bileschi M, Belanger D, McLean CY, Snoek J. Sequential regulatory 
+activity prediction across chromosomes with convolutional neural networks. Genome Res. Cold 
+Spring Harbor Laboratory; 2018 May 1;28(5):739–750. PMCID: PMC5932613 
+14. ​Linder J, Srivastava D, Yuan H, Agarwal V, Kelley DR. Predicting RNA-seq coverage from DNA 
+sequence as a unifying model of gene regulation. Nat Genet. Springer Science and Business 
+Media LLC; 2025 Apr 8;57(4):949–961. PMCID: PMC11985352 
+15. ​Avsec Ž, Agarwal V, Visentin D, Ledsam JR, Grabska-Barwinska A, Taylor KR, Assael Y, Jumper 
+J, Kohli P, Kelley DR. Effective gene expression prediction from sequence by integrating long-
+range interactions. Nat Methods. Springer Science and Business Media LLC; 2021 
+Oct;18(10):1196–1203. PMCID: PMC8490152 
+16. ​Avsec Ž, Latysheva N, Cheng J, Novati G, Taylor KR, Ward T, Bycroft C, Nicolaisen L, Arvaniti E, 
+Pan J, Thomas R, Dutordoir V, Perino M, De S, Karollus A, Gayoso A, Sargeant T, Mottram A, 
+Wong LH, Drotár P, Kosiorek A, Senior A, Tanburn R, Applebaum T, Basu S, Hassabis D, Kohli P. 
+Advancing regulatory variant effect prediction with AlphaGenome. Nature. Springer Science and 
+Business Media LLC; 2026 Jan;649(8099):1206–1218. PMCID: PMC12851941 
+17. ​Zhou J, Theesfeld CL, Yao K, Chen KM, Wong AK, Troyanskaya OG. Deep learning sequence-
+based ab initio prediction of variant effects on expression and disease risk. Nat Genet. Springer 
+Science and Business Media LLC; 2018 Aug;50(8):1171–1179. PMCID: PMC6094955 
+18. ​Kelley DR, Yuan H, Huang X, Linder J. Cerberus: bidirectional state space blocks improve 
+accuracy and efficiency of regulatory sequence models [Internet]. bioRxiv. bioRxiv; 2026 [cited 
+2026 Oct 27]. p. 2026.10.02.756377. Available from: https://www.biorxiv.org/content/
+10.64898/2026.10.02.756377v1.abstract 
+19. ​Nair S, Kim DS, Perricone J, Kundaje A. Integrating regulatory DNA sequence and gene 
+expression to predict genome-wide chromatin accessibility across cellular contexts. 
+Bioinformatics. Oxford University Press (OUP); 2019 July 15;35(14):i108–i116. PMCID: 
+PMC6612838 
+20. ​Aksu ED, Vingron M. Context-aware sequence-to-function model of human gene regulation. Nat 
+Commun [Internet]. Springer Science and Business Media LLC; 2026 July 14;17(1). Available 
+from: http://dx.doi.org/10.1038/s41467-026-75527-2 PMCID: PMC13370016 
+28 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+21. ​Hingerl JC, Martens LD, Karollus A, Manz T, Buenrostro JD, Theis FJ, Gagneur J. scooby: 
+modeling multimodal genomic profiles from DNA sequence at single-cell resolution. Nat Methods. 
+Springer Science and Business Media LLC; 2025 Nov;22(11):2275–2285. PMCID: 
+PMC12615262 
+22. ​Liu H, Mao S, Gallent T, Chen Y, Yan Z, Vogel I, Traunmuller L, Zhang R, Buenrostro JD, Zhou J, 
+Greenberg ME. Predicting cell-state-specific gene regulation from DNA across species [Internet]. 
+bioRxiv. bioRxiv; 2026 [cited 2026 Oct 20]. p. 2026.10.19.760026. Available from: https://
+www.biorxiv.org/content/10.64898/2026.10.19.760026v1.abstract 
+23. ​Gayoso A, Mottram A, Karollus A, Novati G, Drotár P, Reid J, Meng-Papaxanthos L, Kosiorek A, 
+Arvaniti E, Dutordoir V, De S, Ward T, Wong LH, Perino M, Taylor K, Cheng J, Latysheva N, Pan 
+J, Hariharan D, Bycroft C, Nicolaisen L, Hassabis D, Kohli P, Avsec Ž. AlphaGenome 2 predicts 
+regulatory activity and variant effects across cell states. bioRxiv [Internet]. 2026; Available from: 
+https://doi.org/10.64898/2026.11.11.765857 
+24. ​Alipanahi B, Delong A, Weirauch MT, Frey BJ. Predicting the sequence specificities of DNA- and 
+RNA-binding proteins by deep learning. Nat Biotechnol. Springer Science and Business Media 
+LLC; 2015 Aug;33(8):831–838. PMID: 26213851 
+25. ​Shrikumar A, Greenside P, Kundaje A. Learning important features through propagating activation 
+differences [Internet]. Precup D, Teh YW, editors. arXiv [cs.CV]. 2017. p. 3145–3153. Available 
+from: https://proceedings.mlr.press/v70/shrikumar17a.html 
+26. ​Lundberg S, Lee SI. A unified approach to interpreting model predictions [Internet]. Guyon I, 
+Luxburg UV, Bengio S, Wallach H, Fergus R, Vishwanathan S, Garnett R, editors. arXiv [cs.AI]. 
+2017. p. 4765–4774. Available from: https://proceedings.neurips.cc/paper/2017/file/
+8a20a8621978632d76c43dfd28b67767-Paper.pdf 
+27. ​Jha A, K Aicher J, R Gazzara M, Singh D, Barash Y. Enhanced Integrated Gradients: improving 
+interpretability of deep learning models using splicing codes as a case study. Genome Biol. 
+Springer Science and Business Media LLC; 2020 June 19;21(1):149. PMCID: PMC7305616 
+28. ​Majdandzic A, Rajesh C, Koo PK. Correcting gradient-based interpretations of deep neural 
+networks for genomics. Genome Biol. Springer Science and Business Media LLC; 2023 May 
+9;24(1):109. PMCID: PMC10169356 
+29. ​De Winter S, Mannens C, Christiaens V, Vandepoel R, Hu L, Linnarsson S, Aerts S. System-wide 
+extraction of cis-regulatory rules from sequence-to-function models in human neural development 
+[Internet]. bioRxiv. bioRxiv; 2026 [cited 2026 Jan 15]. p. 2026.01.14.699402. Available from: 
+https://www.biorxiv.org/content/10.64898/2026.01.14.699402v1.abstract 
+30. ​Shrikumar A, Tian K, Avsec Ž, Shcherbina A, Banerjee A, Sharmin M, Nair S, Kundaje A. 
+Technical note on Transcription Factor Motif Discovery from Importance Scores (TF-MoDISco) 
+version 0.5.6.5 [Internet]. arXiv [cs.LG]. 2018. Available from: http://arxiv.org/abs/1811.00416 
+31. ​Toneyan S, Koo PK. Interpreting cis-regulatory interactions from large-scale deep neural 
+networks. Nat Genet. 2024 Nov;56(11):2517–2527. PMCID: PMC12065635 
+32. ​Schreiber J, Lorbeer FK, Heinzl M, Lu Y, Stark A, Noble WS. Programmatic design and editing of 
+cis-regulatory elements [Internet]. bioRxiv. 2025. Available from: https://doi.org/
+10.1101/2025.04.22.650035 
+29 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+33. ​Linder J, Seelig G. Fast activation maximization for molecular sequence design. BMC 
+Bioinformatics. Springer Science and Business Media LLC; 2021 Oct 20;22(1):510. PMCID: 
+PMC8527647 
+34. ​de Almeida BP, Reiter F, Pagani M, Stark A. DeepSTARR predicts enhancer activity from DNA 
+sequence and enables the de novo design of synthetic enhancers. Nat Genet. Springer Science 
+and Business Media LLC; 2022 May;54(5):613–624. PMID: 35551305 
+35. ​Taskiran II, Spanier KI, Dickmänken H, Kempynck N, Pančíková A, Ekşi EC, Hulselmans G, 
+Ismail JN, Theunis K, Vandepoel R, Christiaens V, Mauduit D, Aerts S. Cell-type-directed design 
+of synthetic enhancers. Nature. Springer Science and Business Media LLC; 2024 
+Feb;626(7997):212–220. PMCID: PMC10830415 
+36. ​Gosai SJ, Castro RI, Fuentes N, Butts JC, Mouri K, Alasoadura M, Kales S, Nguyen TTL, Noche 
+RR, Rao AS, Joy MT, Sabeti PC, Reilly SK, Tewhey R. Machine-guided design of cell-type-
+targeting cis-regulatory elements. Nature. Springer Science and Business Media LLC; 2024 
+Oct;634(8036):1211–1220. PMCID: PMC11525185 
+37. ​Gupta A, Kundaje A. Targeted optimization of regulatory DNA sequences with neural editing 
+architectures [Internet]. bioRxiv. bioRxiv; 2019 [cited 2020 Nov 25]. p. 714402. Available from: 
+https://www.biorxiv.org/content/10.1101/714402v2 
+38. ​Lal A, Garfield D, Biancalani T, Eraslan G. Designing realistic regulatory DNA with autoregressive 
+language models. Genome Res. Cold Spring Harbor Laboratory; 2024 Oct 11;34(9):1411–1420. 
+PMCID: PMC11529870 
+39. ​Murphy A, Koo PK. Benchmarking seq2func models on distal enhancer effects with CRISPRi 
+screens [Internet]. Genomics x AI Blog; 2026. Available from: http://dx.doi.org/10.5281/
+zenodo.24198935 
+40. ​Karollus A, Mauermeier T, Gagneur J. Current sequence-based models capture gene expression 
+determinants in promoters but mostly ignore distal enhancers. Genome Biol. Springer Science 
+and Business Media LLC; 2023 Mar 27;24(1):56. PMCID: PMC10045630 
+41. ​Salomon K, Deng C, Dash PM, Chalkiadakis T, Li Q, Chen Z, Page NF, Helal M, Röner S, 
+Kundaje A, Langenberg C, Pietzner M, Shendure J, Schubach M, Ahituv N, Kircher M. Massively 
+parallel characterization and predictive modelling of neuronal regulatory variation [Internet]. 
+bioRxivorg. bioRxiv; 2026. Available from: http://dx.doi.org/10.64898/2026.07.16.738760 PMCID: 
+PMC13405209 
+42. ​Sun X, Mews M, Wheeler NR, Benchek P, Gu T, Gomez L, Mustafa Y, Wang LS, Leung YY, 
+Schellenberg GD, Pericak-Vance MA, Haines JL, Griswold AJ, Bush WS. Evaluating sequence-
+to-function deep learning models for ancestry-stratified regulatory variant effect prediction using 
+multi-ancestry blood eQTLs [Internet]. bioRxivorg. bioRxiv; 2026. Available from: http://dx.doi.org/
+10.64898/2026.06.22.730889 PMCID: PMC13320881 
+43. ​Drusinsky S, Pollard KS. LAMP sheds light on how sequence to function models learn variant 
+effects during post-training [Internet]. bioRxiv. bioRxiv; 2026 [cited 2026 Nov 17]. p. 
+2026.11.13.766567. Available from: https://www.biorxiv.org/content/
+10.64898/2026.11.13.766567v1.abstract 
+44. ​Martyn GE, Montgomery MT, Jones H, Guo K, Doughty BR, Linder J, Bisht D, Xia F, Cai XS, 
+Chen Z, Cochran K, Lawrence KA, Munson G, Pampari A, Fulco CP, Sahni N, Kelley DR, Lander 
+ES, Kundaje A, Engreitz JM. Rewriting regulatory DNA to dissect and reprogram gene 
+expression. Cell. Elsevier BV; 2025 June 12;188(12):3349-3366.e23. PMCID: PMC12167154 
+30 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+45. ​Sasse A, Ng B, Spiro AE, Tasaki S, Bennett DA, Gaiteri C, De Jager PL, Chikina M, Mostafavi S. 
+Benchmarking of deep neural networks for predicting personal gene expression from DNA 
+sequence highlights shortcomings. Nat Genet. Springer Science and Business Media LLC; 2023 
+Dec;55(12):2060–2064. PMCID: PMC10055057 
+46. ​Tu X, Spiro A, Chikina M, Mostafavi S. A modality gap in personal-genome prediction by 
+sequence-to-function models. bioRxiv [Internet]. 2026; Available from: https://doi.org/
+10.64898/2026.02.01.702969 
+47. ​Rastogi R, Reddy AJ, Chung R, Ioannidis NM. Fine-tuning sequence-to-expression models on 
+personal genome and transcriptome data. Genome Biol [Internet]. Springer Science and 
+Business Media LLC; 2026 May 25;27(1). Available from: http://dx.doi.org/10.1186/
+s13059-026-04091-1 PMCID: PMC13386774 
+48. ​Drusinsky S, Whalen S, Pollard KS. Deep-learning prediction of gene expression from personal 
+genomes. Genome Biol. Springer Science and Business Media LLC; 2026 Jan 6;27(1):19. 
+PMCID: PMC12869966 
+49. ​Spiro AE, Tu X, Sheng Y, Sasse A, Hosseini R, Chikina M, Mostafavi S. A scalable approach to 
+investigating sequence-to-function predictions from personal genomes. Nat Methods. Springer 
+Science and Business Media LLC; 2026 July;23(7):1308–1312. PMCID: PMC13345963 
+50. ​Shen L. AlphaGenome enhances personal gene expression prediction but retains key limitations 
+[Internet]. bioRxivorg. bioRxiv; 2026 [cited 2025 Aug 8]. Available from: https://www.biorxiv.org/
+content/10.1101/2025.08.05.668750v1 PMCID: PMC13104948 
+51. ​Huang C, Shuai RW, Baokar P, Chung R, Rastogi R, Kathail P, Ioannidis NM. Personal 
+transcriptome variation is poorly explained by current genomic deep learning models. Nat Genet. 
+Springer Science and Business Media LLC; 2023 Dec;55(12):2056–2059. PMCID: 
+PMC10703684 
+52. ​Caruana R. Multitask learning. Mach Learn. Springer Science and Business Media LLC; 1997 
+July;28(1):41–75. 
+53. ​Zhang Y, Yang Q. A Survey on Multi-Task Learning. IEEE Trans Knowl Data Eng. Institute of 
+Electrical and Electronics Engineers (IEEE); 2022 Dec 1;34(12):5586–5609. 
+54. ​Hu Z, Zhao Z, Yi X, Yao T, Hong L, Sun Y, Chi E. Improving multi-task generalization via 
+regularizing spurious correlation. Advances in Neural Information Processing Systems 35. San 
+Diego, California, USA: Neural Information Processing Systems Foundation, Inc. (NeurIPS); 
+2022. p. 11450–11466. 
+55. ​Geirhos R, Jacobsen JH, Michaelis C, Zemel R, Brendel W, Bethge M, Wichmann FA. Shortcut 
+learning in deep neural networks. Nat Mach Intell. Springer Science and Business Media LLC; 
+2020 Nov 10;2(11):665–673. 
+56. ​Zech JR, Badgeley MA, Liu M, Costa AB, Titano JJ, Oermann EK. Variable generalization 
+performance of a deep learning model to detect pneumonia in chest radiographs: A cross-
+sectional study. PLoS Med. Public Library of Science (PLoS); 2018 Nov;15(11):e1002683. 
+PMCID: PMC6219764 
+57. ​Arjovsky M, Bottou L, Gulrajani I, Lopez-Paz D. Invariant Risk Minimization [Internet]. arXiv 
+[stat.ML]. 2019 [cited 2019 July 25]. Available from: http://arxiv.org/abs/1907.02893 
+31 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+58. ​Sagawa S, Koh PW, Hashimoto TB, Liang P. Distributionally robust neural networks for group 
+shifts: On the importance of regularization for worst-case generalization [Internet]. arXiv [cs.LG]. 
+2019. Available from: http://dx.doi.org/10.48550/arXiv.1911.08731 
+59. ​Nair S, Ameen M, Sundaram L, Pampari A, Schreiber J, Balsubramani A, Wang YX, Burns D, 
+Blau HM, Karakikes I, Wang KC, Kundaje A. Transcription factor stoichiometry, motif affinity and 
+syntax regulate single-cell chromatin dynamics during fibroblast reprogramming to pluripotency 
+[Internet]. bioRxivorg. 2023 [cited 2023 Dec 22]. Available from: http://dx.doi.org/
+10.1101/2023.10.04.560808 PMCID: PMC10592962 
+60. ​Friman ET, Deluz C, Meireles-Filho AC, Govindan S, Gardeux V, Deplancke B, Suter DM. 
+Dynamic regulation of chromatin accessibility by pluripotency transcription factors across the cell 
+cycle. Elife. eLife Sciences Publications, Ltd; 2019 Dec 3;8(e50087):e50087. PMCID: 
+PMC6890464 
+61. ​King HW, Klose RJ. The pioneer factor OCT4 requires the chromatin remodeller BRG1 to support 
+gene regulatory element function in mouse embryonic stem cells. Elife. eLife Sciences 
+Publications, Ltd; 2017 Mar 13;6:e22631. PMCID: PMC5400504 
+62. ​Iwafuchi-Doi M, Zaret KS. Pioneer transcription factors in cell reprogramming. Genes Dev. Cold 
+Spring Harbor Laboratory; 2014 Dec 15;28(24):2679–2692. PMCID: PMC4265672 
+63. ​Zaret KS, Carroll JS. Pioneer transcription factors: establishing competence for gene expression. 
+Genes Dev. Cold Spring Harbor Laboratory; 2011 Nov 1;25(21):2227–2241. PMCID: 
+PMC3219227 
+64. ​Biddie SC, John S, Sabo PJ, Thurman RE, Johnson TA, Schiltz RL, Miranda TB, Sung MH, 
+Trump S, Lightman SL, Vinson C, Stamatoyannopoulos JA, Hager GL. Transcription factor AP1 
+potentiates chromatin accessibility and glucocorticoid receptor binding. Mol Cell. Elsevier BV; 
+2011 July 8;43(1):145–155. PMCID: PMC3138120 
+65. ​Chen L, Toke NH, Luo S, Vasoya RP, Aita R, Parthasarathy A, Tsai YH, Spence JR, Verzi MP. 
+HNF4 factors control chromatin accessibility and are redundantly required for maturation of the 
+fetal intestine. Development. The Company of Biologists; 2019 Aug 6;146(19):dev179432. 
+PMCID: PMC6803367 
+66. ​Elhage N, Hume T, Olsson C, Schiefer N, Henighan T, Kravec S, Hatfield-Dodds Z, Lasenby R, 
+Drain D, Chen C, Grosse R, McCandlish S, Kaplan J, Amodei D, Wattenberg M, Olah C. Toy 
+models of superposition [Internet]. arXiv [cs.LG]. 2022. Available from: http://dx.doi.org/10.48550/
+arXiv.2209.10652 
+67. ​Vierstra J, Lazar J, Sandstrom R, Halow J, Lee K, Bates D, Diegel M, Dunn D, Neri F, Haugen E, 
+Rynes E, Reynolds A, Nelson J, Johnson A, Frerker M, Buckley M, Kaul R, Meuleman W, 
+Stamatoyannopoulos JA. Global reference mapping of human transcription factor footprints. 
+Nature. Springer Science and Business Media LLC; 2020 July;583(7818):729–736. PMCID: 
+PMC7410829 
+68. ​Korsakova A, Kelley DR. Learning monosemantic features in multitask DNA regulatory sequence 
+models via sparse autoencoder decomposition [Internet]. 2025 [cited 2026 May 10]. Available 
+from: https://openreview.net/forum?id=AlLZnZX01x 
+69. ​Geiger A, Ibeling D, Zur A, Chaudhary M, Chauhan S, Huang J, Arora A, Wu Z, Goodman N, 
+Potts C, Icard T. Causal Abstraction: A Theoretical Foundation for Mechanistic Interpretability. J 
+Mach Learn Res. 2025;26(83):1–64. 
+32 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+70. ​Liu BB, Jessa S, Kim SH, Ng YT, Higashino SI, Marinov GK, Chen DC, Parks BE, Li L, Nguyen 
+TC, Wang AT, Wang SK, Tan MH, Tan SY, Kosicki M, Pennacchio LA, Ben-David E, Pasca AM, 
+Kundaje A, Farh KKH, Greenleaf WJ. Multiomics and deep learning dissect regulatory syntax in 
+human development. Nature. Springer Science and Business Media LLC; 2026 Apr 8;1–14. 
+PMID: 41951735 
+71. ​Atak ZK, Taskiran II, Demeulemeester J, Flerin C, Mauduit D, Minnoye L, Hulselmans G, 
+Christiaens V, Ghanem GE, Wouters J, Aerts S. Interpretation of allele-specific chromatin 
+accessibility using cell state-aware deep learning. Genome Res. Cold Spring Harbor Laboratory; 
+2021 June;31(6):1082–1096. PMCID: PMC8168584 
+72. ​Feldker N, Ferrazzi F, Schuhwerk H, Widholz SA, Guenther K, Frisch I, Jakob K, Kleemann J, 
+Riegel D, Bönisch U, Lukassen S, Eccles RL, Schmidl C, Stemmler MP, Brabletz T, Brabletz S. 
+Genome-wide cooperation of EMT transcription factor ZEB1 with YAP and AP-1 in breast cancer. 
+EMBO J. Springer Science and Business Media LLC; 2020 Sept 1;39(17):e103209. PMCID: 
+PMC7459422 
+73. ​Feng S, Rastogi C, Loker R, Glassford WJ, Tomas Rube H, Bussemaker HJ, Mann RS. 
+Transcription factor paralogs orchestrate alternative gene regulatory networks by context-
+dependent cooperation with multiple cofactors. Nat Commun. Springer Science and Business 
+Media LLC; 2022 July 1;13(1):3808. PMCID: PMC9249852 
+74. ​Dong J, Sathyan KM, Scott TG, Mukherjee R, Guertin MJ. ZNF143 binds DNA and stimulates 
+transcription initiation to activate and repress direct target genes. Nucleic Acids Res. Oxford 
+University Press (OUP); 2025 Jan 11;53(2):gkae1182. PMCID: PMC11754675 
+75. ​Liu S, Zhang W, Regev O. Interpretable distillation reveals that deep learning splicing models 
+suffer from pervasive confounders and blind spots. Genome Biol. Springer Science and Business 
+Media LLC; 2026 Aug 21;27(1):264. PMCID: PMC13495316 
+76. ​Kathail P, Shuai RW, Chung R, Ye CJ, Loeb GB, Ioannidis NM. Current genomic deep learning 
+models display decreased performance in cell type-specific accessible regions. Genome Biol. 
+Springer Science and Business Media LLC; 2024 Aug 1;25(1):202. PMCID: PMC11293111 
+77. ​Yun CM, Deshpande S, Ramalingam V, Hecht V, Patel A, Pampari A, Jessa S, Zhao R, Wang A, 
+Kundaje A. A unified lexicon of predictive DNA sequence motifs from ENCODE transcription 
+factor binding and chromatin accessibility assays [Internet]. V5 ed. Zenodo; 2026 Aug. Available 
+from: https://doi.org/10.5281/zenodo.21843080 
+78. ​Schreiber J. dragonnfruit: A method for analyzing scATAC-seq experiments [Internet]. Github; 
+[cited 2026 Aug 20]. Available from: https://github.com/jmschrei/dragonnfruit 
+79. ​Avsec Ž, Kreuzhuber R, Israeli J, Xu N, Cheng J, Shrikumar A, Banerjee A, Kim DS, Beier T, 
+Urban L, Kundaje A, Stegle O, Gagneur J. The Kipoi repository accelerates community exchange 
+and reuse of predictive models for genomics. Nat Biotechnol. Springer Science and Business 
+Media LLC; 2019 June 28;37(6):592–600. PMCID: PMC6777348 
+80. ​Lal A, Gunsalus L, Nair S, Biancalani T, Eraslan G. gReLU: a comprehensive framework for DNA 
+sequence modeling and design. Nat Methods. Springer Science and Business Media LLC; 2025 
+Nov;22(11):2253–2257. PMCID: PMC12615257 
+81. ​Grant CE, Bailey TL, Noble WS. FIMO: scanning for occurrences of a given motif. Bioinformatics. 
+Oxford University Press (OUP); 2011 Apr 1;27(7):1017–1018. PMCID: PMC3065696 
+33 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+82. ​Castro-Mondragon JA, Riudavets-Puig R, Rauluseviciute I, Lemma RB, Turchi L, Blanc-Mathieu 
+R, Lucas J, Boddie P, Khan A, Manosalva Pérez N, Fornes O, Leung TY, Aguirre A, Hammal F, 
+Schmelter D, Baranasic D, Ballester B, Sandelin A, Lenhard B, Vandepoele K, Wasserman WW, 
+Parcy F, Mathelier A. JASPAR 2022: the 9th release of the open-access database of transcription 
+factor binding profiles. Nucleic Acids Res. Oxford University Press (OUP); 2022 Jan 
+7;50(D1):D165–D173. PMCID: PMC8728201 
+83. ​Schreiber J. Tangermeme: a toolkit for understanding cis-regulatory logic using deep learning 
+models. Nat Methods. Springer Science and Business Media LLC; 2026 Oct 8;1–5. 
+84. ​Kulakovskiy IV, Vorontsov IE, Yevshin IS, Sharipov RN, Fedorova AD, Rumynskiy EI, Medvedeva 
+YA, Magana-Mora A, Bajic VB, Papatsenko DA, Kolpakov FA, Makeev VJ. HOCOMOCO: 
+towards a complete collection of transcription factor binding models for human and mouse via 
+large-scale ChIP-Seq analysis. Nucleic Acids Res. Oxford University Press (OUP); 2018 Jan 
+4;46(D1):D252–D259. PMCID: PMC5753240 
+85. ​ENCODE Project Consortium, Moore JE, Purcaro MJ, Pratt HE, Epstein CB, Shoresh N, Adrian 
+J, Kawli T, Davis CA, Dobin A, Kaul R, Halow J, Van Nostrand EL, Freese P, Gorkin DU, Shen Y, 
+He Y, Mackiewicz M, Pauli-Behn F, Williams BA, Mortazavi A, Keller CA, Zhang XO, Elhajjajy SI, 
+Huey J, Dickel DE, Snetkova V, Wei X, Wang X, Rivera-Mulia JC, Rozowsky J, Zhang J, Chhetri 
+SB, Zhang J, Victorsen A, White KP, Visel A, Yeo GW, Burge CB, Lécuyer E, Gilbert DM, Dekker 
+J, Rinn J, Mendenhall EM, Ecker JR, Kellis M, Klein RJ, Noble WS, Kundaje A, Guigó R, 
+Farnham PJ, Cherry JM, Myers RM, Ren B, Graveley BR, Gerstein MB, Pennacchio LA, Snyder 
+MP, Bernstein BE, Wold B, Hardison RC, Gingeras TR, Stamatoyannopoulos JA, Weng Z. 
+Expanded encyclopaedias of DNA elements in the human and mouse genomes. Nature. Springer 
+Science and Business Media LLC; 2020 July 1;583(7818):699–710. PMCID: PMC7410828 
+ 
+34 
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+a
+0
+18
+ed
+EV
+2,000 bp
+chr17:80,851,604-80,867,987  (16,384 bp window)
+0
+15
+ed
+se
+−0.5
+0.0
+M
+n
+)
+chr17:80,859,746-80,859,845 (100 bp)
+OCT-SOX motif
+AlphaGenome
+Observed DNase
+Dermal fibroblast
+ENCSR000EPO
+Predicted DNase
+Dermal fibroblast
+ENCSR000EPO
+ISM contributions
+(2 kb input)
+0.0
+1.7
+ed
+EV
+2,000 bp
+chr20:20,455,971-20,472,354  (16,384 bp window)
+0.0
+1.9
+ed
+EV
+−0.5
+0.0
+M
+n
+chr20:20,464,113-20,464,212 (100 bp)
+OCT-SOX motif
+Borzoi
+Observed DNase
+Dermal fibroblast
+ENCSR000EPO
+Predicted DNase
+Dermal fibroblast
+ENCSR000EPO
+ISM contributions
+0.0
+2.6
+ed
+EV
+2,000 bp
+chr5:115,464,339-115,480,722  (16,384 bp window)
+0.0
+4.9
+ed
+EV
+−0.05
+0.00
+0.05
+chr5:115,472,481-115,472,580 (100 bp)
+OCT-SOX motif
+Enformer
+Observed DNase
+Dermal fibroblast
+ENCSR000EPO
+Predicted DNase
+Dermal fibroblast
+ENCSR000EPO
+ISM contributions
+b
+1  Scan hg38 for motif hits (FIMO)
+sequence with motif
+A
+C
+G
+T
+2  Shuffle motif span (dinucleotide)
+sequence with ablated motif
+A
+C
+G
+T
+Deep
+learning
+model
+3  Predict DNase accessibility
+intact
+ablated
+predicted accessibility
+4  Motif effect = log FC (intact vs. ablated)
+c
+OCT–SOX ablation, 400 FIMO hits
+dermal fibroblast (ENCSR000EPO)
+AlphaGenome
+−0.2
+−0.1
+0.0
+0.1
+0.2
+OCT-SOX effect  (log2FC, with motif / ablated)
+*
+ChromBPNet
+−0.2
+−0.1
+0.0
+0.1
+0.2
+e
+OCT-SOX
+0.0
+0.2
+0.4
+DeepLIFT
+(Δ logit)
+OCT-SOX | H1-hESC
+chr15:70,407,054-70,407,088 (+)
+−0.075
+−0.050
+−0.025
+0.000
+DeepLIFT
+(Δ logit)
+OCT-SOX | IMR-90 fibroblast
+chr15:70,407,054-70,407,088 (+)
+f
+AP-1
+0.0
+0.2
+0.4
+DeepLIFT
+(Δ logit)
+AP-1 | IMR-90 fibroblast
+chr1:145,974,189-145,974,219 (+)
+−0.15
+−0.10
+−0.05
+0.00
+DeepLIFT
+(Δ logit)
+AP-1 | CD19+ B cells
+chr1:145,974,189-145,974,219 (+)
+g
+HNF4
+0.0
+0.2
+0.4
+DeepLIFT
+(Δ logit)
+HNF4 | Small intestine
+chr5:169,108,409-169,108,441 (+)
+−0.1
+0.0
+DeepLIFT
+(Δ logit)
+HNF4 | Fetal brain
+chr5:169,108,409-169,108,441 (+)
+h
+CTCF
+0.0
+0.5
+DeepLIFT
+(Δ logit)
+CTCF | H1-hESC
+chr1:174,983,394-174,983,432 (-)
+0.0
+0.2
+0.4
+0.6
+DeepLIFT
+(Δ logit)
+CTCF | IMR-90 fibroblast
+chr1:174,983,394-174,983,432 (-)
+DeepLIFT/SHAP
+contribution scores
+−0.2
+0.0
+0.5
+DeepLIFT/SHAP
+(Δ logit)
+256/334 cell types
+Q4 < 0 (FDR<0.05)
+0.0
+2.5
+48/334 cell types
+Q4 < 0 (FDR<0.05)
+−0.4
+0.0
+1.0
+168/334 cell types
+Q4 < 0 (FDR<0.05)
+0
+2
+0/334 cell types
+Q4 < 0 (FDR<0.05)
+−1.5
+0.0
+5.0
+Saturation
+mutagenesis
+(Δ logit)
+212/334 cell types
+Q4 < 0 (FDR<0.05)
+0
+20
+25/334 cell types
+Q4 < 0 (FDR<0.05)
+−3
+0
+8
+189/334 cell types
+Q4 < 0 (FDR<0.05)
+0
+10
+0/334 cell types
+Q4 < 0 (FDR<0.05)
+0.00
+0.85
+Ablation
+(Δ logit)
+76/334 cell types
+Q4 < 0 (FDR<0.05)
+0.0
+3.5
+26/334 cell types
+Q4 < 0 (FDR<0.05)
+−0.6
+0.0
+1.0
+197/334 cell types
+Q4 < 0 (FDR<0.05)
+0
+2
+0/334 cell types
+Q4 < 0 (FDR<0.05)
+0
+100
+200
+300
+Cell type (sorted by Q4 effect)
+−0.3
+0.0
+0.7
+Marginalization
+(Δ logit)
+237/334 cell types
+Q4 < 0 (FDR<0.05)
+0
+100
+200
+300
+Cell type (sorted by Q4 effect)
+0.0
+3.5
+29/334 cell types
+Q4 < 0 (FDR<0.05)
+0
+100
+200
+300
+Cell type (sorted by Q4 effect)
+−0.5
+0.0
+1.0
+147/334 cell types
+Q4 < 0 (FDR<0.05)
+0
+100
+200
+300
+Cell type (sorted by Q4 effect)
+0.0
+2.5
+0/334 cell types
+Q4 < 0 (FDR<0.05)
+1st quartile (weakest)
+2nd quartile
+3rd quartile
+4th quartile (strongest)
+d
+Cartoon key
+base present (one-hot)
+base absent
+altered base (substitution/shuffle)
+inserted motif
+motif span
+stacked cards = multiple samples
+f = predicted DNase logit (Beluga)
+DeepLIFT/SHAP
+x
+x′
+shuffled references (×10)
+Model
+Δf = f(x) −f(x′)
+contrib.
+backpropagate
+multipliers
+= Σall bases contrib.
+effect = Σmotif contrib.
+Saturation mutagenesis (ISM)
+Sequence
+3 subs per base
+Model
+Δ per base
+effect = Σmotif [f(ref) − mean f(alt)]
+Ablation
+Sequence
+Motif shuffled ×10
+Model
+intact ablated
+effect = f(intact) − mean f(ablated)
+Marginalization
+Shuffled locus ×5
++ motif inserted
+Model
+bkgd +motif
+effect = mean [f(+motif) − f(bkgd)]
+Figure 1. Multitask sequence-to-omics models assign implausible repressive effects to lineage motifs in off-target cell
+contexts.
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+a
+1  FIMO motif hits in hg38
+A
+C
+G
+T
+motif hit
+Q1
+Q2
+Q3
+Q4
+score quartiles (Q4 strongest)
+2  Shuffle motif span
+    (dinucleotide, ×10)
+A
+C
+G
+T
+A
+C
+G
+T
+intact
+ablated
+3  Predict all DNase tasks
+Enformer /
+Borzoi /
+AlphaGenome
+4  Effect per cell type
+cell types (DNase tasks)
+intact
+ablated (mean of 10)
+effectc = fc(intact) − mean fc(ablated)
+5  Average per quartile,
+    sort cell types
+cell types (sorted)
+effect
+Cell Type
+Enformer
+Borzoi
+Alphagenome
+0
+200
+400
+600
+0
+200
+400
+600
+0
+200
+400
+600
+0
+200
+400
+600
+0
+200
+400
+600
+0
+200
+400
+600
+0
+200
+400
+600
+0
+200
+400
+600
+0
+ 100
+  200
+  300
+0
+ 100
+  200
+  300
+0
+ 100
+  200
+  300
+0
+ 100
+  200
+  300
+0
+2
+4
+0
+1
+0
+2
+3
+0
+3
+5
+0
+9
+17
+0
+4
+8
+0
+2
+4
+0
+1
+0
+82
+63
+0
+94
+188
+0
+9
+18
+0
+7
+34
+1stQuartileFIMOHits(Weakest)
+2ndQuartileFIMOHits
+3rdQuartileFIMOHits
+4thQuartileFIMOHits(Strongest)
+OCT4::SOX2
+HNF4A
+AP1
+CTCF
+Motifs Ablated
+Motif Contribution
+d
+Q4 FIMO hits (strongest)
+Q3 FIMO hits
+Q2 FIMO hits
+Q1 FIMO hits (weakest)
+AlphaGenome
+17
+164
+Ablation effect, f(intact) −mean f(ablated)
+Cell type (sorted by effect)
+Supplementary Figure 1. Endogenous motif ablation effects across long-context multitask models and transcription
+factors.
+.
+CC-BY-NC 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 8, 2026. 
+; 
+https://doi.org/10.64898/2026.12.07.772074
+doi: 
+bioRxiv preprint 
+
+
+a
+1  Insert OCT–SOX
+2  Predict
+3  Compare
+enhancer (before)
++
+OCT–SOX motif
+A T T G T T A T G C A A A T
+enhancer + OCT–SOX (after)
+AlphaGenome
+multi-task
+ChromBPNet
+single-task
+before
+after
+predicted DNase: repressed
+before
+after
+predicted DNase: unchanged
+OCT–SOX effect = log2FC (after / before)
+b
+AlphaGenome
+(multi-task)
+ChromBPNet
+(single-task)
+−4
+−3
+−2
+−1
+0
+1
+OCT–SOX insertion effect
+(log2FC, inserted / original)
+-0.56
+***
+-0.08
+n.s.
+OCT–SOX insertion lowers AlphaGenome's
+predicted accessibility; ChromBPNet's is unchanged
+0
+69
+0
+69
+0
+69
+0
+69
+0
+69
+Fibroblast DNase
+AlphaGenome
+chr17:76,671,260-76,672,260  (1000 bp window)
+OCT-SOX Insertion
+Predicted Accessibility (Normalized Counts)
+c
+OCT–SOX insertion site
+no insertion
+1 insertion
+2 insertions
+3 insertions
+4 insertions
+76,671,400
+76,671,600
+76,671,800
+76,672,000
+76,672,200
+Position on chr17 (bp; 1,000 bp window)
+0
+18
+0
+18
+0
+18
+0
+18
+0
+18
+Fibroblast DNase
+ChromBPNet
+chr17:76,671,260-76,672,260  (1000 bp window)
+OCT-SOX Insertion
+Predicted Accessibility (Counts)
+d
+OCT–SOX insertion site
+no insertion
+1 insertion
+2 insertions
+3 insertions
+4 insertions
+76,671,400
+76,671,600
+76,671,800
+76,672,000
+76,672,200
+Position on chr17 (bp; 1,000 bp window)
+0
+40
+no insertion
+0
+40
+1 insertion
+0
+40
+2 insertions
+0
+40
+3 insertions
+104,659,300
+104,659,500
+104,659,700
+104,659,900
+104,660,100
+Position on chr8 (bp; 1,000 bp window)
+0
+40
+4 insertions
+Fibroblast DNase
+chr8:104,659,200-104,660,200   (1,000 bp window)
+AlphaGenome
+– – OCT–SOX insertion site
+Predicted Accessibility (Normalized Counts)
+0
+121
+no insertion
+0
+121
+1 insertion
+0
+121
+2 insertions
+0
+121
+3 insertions
+104,659,300
+104,659,500
+104,659,700
+104,659,900
+104,660,100
+Position on chr8 (bp; 1,000 bp window)
+0
+121
+4 insertions
+Fibroblast DNase
+chr8:104,659,200-104,660,200   (1,000 bp window)
+ChromBPNet
+– – OCT–SOX insertion site
+Predicted Accessibility (Counts)
+Figure 2. Single-task ChromBPNet does not predict spurious OCT–SOX repression in dermal fibroblasts.
+
+
+a
+Enformer
+Borzoi
+ChromBPNet
+−4
+−3
+−2
+−1
+0
+1
+OCT–SOX insertion effect
+(log2FC, inserted / original)
+-0.76
+***
+-0.53
+***
+-0.08
+n.s.
+Enformer and Borzoi also lower predicted accessibility
+after OCT–SOX insertion; ChromBPNet does not
+b
+−0.10 −0.05
+0.00
+0.05
+0.10
+0.15
+0.20
+0.25
+OCT-SOX-specific effect per insertion  (log2FC)
+0
+10
+20
+30
+40
+50
+60
+70
+80
+significance  −log10 (p)
+Alphagenome
+repressive  (133)
+positive  (21)
+n.s.
+stem/ESC/iPSC  (8)
+fibroblast  (19)
+b
+AlphaGenome
+←represses
+activates →
+c
+−0.20
+−0.15
+−0.10
+−0.05
+0.00
+0.05
+0.10
+0.15
+OCT-SOX-specific effect per insertion  (log2FC)
+0
+5
+10
+15
+20
+significance  −log10 (p)
+Enformer
+repressive  (623)
+positive  (23)
+n.s.
+stem/ESC/iPSC  (29
+fibroblast  (31)
+i
+ifi
+l
+( )
+(29)
+←represses
+activates →
+d
+p
+9)
+−0.10
+−0.05
+0.00
+0.05
+0.10
+0.15
+OCT-SOX-specific effect per insertion  (log2FC)
+0
+10
+20
+30
+40
+significance  −log10 (p)
+Borzoi
+repressive  (579)
+positive  (31)
+n.s.
+stem/ESC/iPSC  (29)
+fibroblast  (31)
+←represses
+activates →
+Supplementary Figure 2. Enformer and Borzoi exhibit spurious OCT–SOX repression in fibroblasts, and off-target
+motifs repress AlphaGenome REST ChIP-seq predictions.
+
+
+e
+Test design (identical for both models)
+REST motif
+query
+query
+−120 bp
++120 bp
+random background (AlphaGenome n = 12; BPNet n = 256)
+AlphaGenome
+K562 REST ChIP tracks
+(multi-task)
+BPNet trained on the
+same ENCODE experiment
+(single-task)
+REST ChIP counts, central 600 bp
+effect = log2FC vs. REST motif alone
+(control: 3 shuffled versions of the query)
+−0.3
+−0.2
+−0.1
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+REST ChIP log2 fold-change after insertion
+NRF1
+YY1
+E-box
+(MYC/MAX)
+CTCF
+***
+***
+***
+**
++0.43
+Inserted motif (×2) beside a REST motif
+shuffled-motif control
+AlphaGenome (K562 REST tracks)
+BPNet, ENCSR137ZMQ
+BPNet, ENCSR054JMQ
+f
+AlphaGenome K562 REST, ENCSR137ZMQ
+BPNet K562 REST, ENCSR137ZMQ
+REST motif → REST ChIP  (on-target: ACTIVATES)
+NRF1 motif → REST ChIP  (leakage: REPRESSES)
+YY1 motif → REST ChIP  (leakage: REPRESSES)
+E-box (MYC/MAX) motif → REST ChIP  (leakage: REPRESSES)
+CTCF motif → REST ChIP  (leakage: REPRESSES)
+0.0
+2.5
+5.0
+7.5
+10.0
+REST motif → REST ChIP  (on-target)
+−0.5
+0.0
+0.5
+NRF1 motif → REST ChIP
+−0.5
+0.0
+0.5
+YY1 motif → REST ChIP
+−0.5
+0.0
+0.5
+E-box (MYC/MAX) motif → REST ChIP
+−0.5
+0.0
+0.5
+CTCF motif → REST ChIP
+g
+AlphaGenome K562 REST, ENCSR137ZMQ
+BPNet K562 REST, ENCSR137ZMQ
+−1000
+−500
+0
+500
+1000
+0
+500
+1000
+1500
+2000
+pred. REST ChIP
+REST ChIP profile — NRF1 insertion
+REST motif only
++ NRF1 (real)
++ NRF1 (shuffled)
+−1000
+−500
+0
+500
+1000
+position relative to centre (bp)
+0
+500
+1000
+1500
+2000
+pred. REST ChIP
+REST ChIP profile — YY1 insertion
+REST motif only
++ YY1 (real)
++ YY1 (shuffled)
+d
+−400
+−200
+0
+200
+400
+0.00
+0.02
+0.04
+0.06
+0.08
+pred. REST ChIP (counts/bp)
+REST ChIP profile — NRF1 insertion
+REST motif only
++ NRF1 (real)
++ NRF1 (shuffled)
+−400
+−200
+0
+200
+400
+position relative to centre (bp)
+0.00
+0.02
+0.04
+0.06
+0.08
+pred. REST ChIP (counts/bp)
+REST ChIP profile — YY1 insertion
+REST motif only
++ YY1 (real)
++ YY1 (shuffled)
+REST motif (on-target)
+NRF1 motif
+YY1 motif
+E-box (MYC/MAX) motif
+CTCF motif
+REST motif (on-target)
+NRF1 motif
+YY1 motif
+E-box (MYC/MAX) motif
+CTCF motif
+NRF1 insertion
+YY1 insertion
+NRF1 insertion
+YY1 insertion
+Supplementary Figure 2 (continued).
+
+
+c
+b
+a
+A C G T
+Convolutions
+Linear 
+Layer
+Output Layer
+2002 Encode 
+Tasks
+Synthetic AP-1 
+Count Task
+Output
+CTCF
+EWSR1-FLI1
+NFKB1
+ZIC1
+Motifs
+Motif Effect
+Top 4 Motifs by Absolute Mean Effect
+Mean
+Median
+Zero Reference
+0.00
+0.05
+0.10
+0.15
+0.00
+0.05
+0.10
+0.000
+0.000
+0.005
+0.010
+0.015
+0.000
+AP1
+AP1
+CTCF
+EWSR1-FLI1
+NFKB1
+ZIC1
+Contributions
+Contributions
+Contributions
+Contributions
+Contributions
+d
+e
+f
+g
+DeepLIFT
+contributions
+DeepLIFT
+contributions
+DeepLIFT
+contributions
+DeepLIFT
+contributions
+DeepLIFT
+contributions
+Motif effect (Δ AP-1 count)
+Figure 3. A linear AP-1 counting head trained on frozen DeepSEA/Beluga features responds to unrelated TF motifs.
+
+
+c
+b
+a
+0
+5
+0.0
+5.0
+R = 0.776
+Actual Number of AP1 Motifs
+Predicted Number 
+of AP1 Motifs
+Significant
+(23)
+62.2%
+Non-significant
+(14)
+37.8%
+Proportion of Motifs Significantly
+Different from Zero
+0.0
+0.2
+0.4
+0.6
+0.8
+FDR-corrected p-values
+0
+5
+10
+15
+20
+Count
+Distribution of FDR-corrected p-values
+FDR threshold (0.05)
+Supplementary Figure 3. Performance and cross-motif sensitivity of the synthetic AP-1 counting head on
+DeepSEA/Beluga.
+
+
+c
+b
+a
+AP1 ChIP-seq (Fibroblast)
+OCT4 ChIP-seq (hESC)
+Random Background 
+Regions
+Input: DNA Sequence
+P( AP1 peak)
+Input: DNA Sequence
+P( AP1 peak)
+Input: DNA Sequence
+P( AP1 peak)
+P ( OCT4 peak)
+Contrastive 
+Regions
+Peak 
+Regions
+OCT4
+                       AP1
+OCT4
+                       AP1
+OCT4
+                       AP1
+Select positive 
+foreground regions 
+and negative, 
+background 
+regions
+Train ML 
+models to 
+predict ChIP-
+seq peaks 
+from 
+sequence.
+P( AP1 peak) attributions
+Leaky Single 
+Task Model
+ Single Task 
+Model
+Multi-task Model
+Model 
+attributions 
+reveal cis-
+regulatory 
+syntax 
+contributing 
+to AP1 ChIP-
+seq peak 
+predictions
+0.0
+0.2
+0.4
+0.6
+Proportion of training data composed
+of background regions 
+0
+Effect distribution
+Single-task vs Multi-task Effects
+Single-task
+Multi-task
+AP-1
+OCT-SOX
+TFMoDISco Results
+P( AP1 peak) 
+Leaky Single 
+Task Model
+Single Task 
+Model
+Multi-task 
+Model
+*
+*
+*
+*
+Constributions
+ISM contributions
+TF-MoDISco motifs recovered for the P(AP1 peak) task
+Motif
+Logo
+Leaky
+single-task
+Single-
+task
+Multi-
+task
+AP-1
+OCT-SOX
+✓motif recovered
+✗motif not recovered
+Figure 4. Contrastive locus selection induces spurious off-target motif effects that multitask training amplifies.
+
+
+d
+c
+a
+0
+0
+0
+OCT-SOX Motif
+OCT-SOX Motif
+AP1 Motif
+AP1 Motif
+Contributions
+Contributions
+Contributions
+b
+0.0
+0.2
+0.4
+0.6
+Relative Background Size
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+AUC Score
+0.9804
+0.9714
+0.9726
+0.9686
+Multi-task Model Performance
+p(AP1 Peak)
+0.0
+0.2
+0.4
+0.6
+Relative Background Size
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+AUC Score
+0.9804
+0.9714
+0.9726
+0.9686
+Single-task Model Performance
+p(AP1 Peak)
+e
+Multi-task Model AP1 Task 
+Multi-task Model OCT-SOX Task 
+Single-task Model AP1
+g
+h
+OCT-SOX Motif
+AP1 Motif
+−5
+0
+5
+contributions
+Finetuned fibroblast FOS ChiP-seq task
+−2
+0
+2
+contributions
+Finetuned fibroblast FOS ChiP-seq task
+−2
+0
+2
+contributions
+Single-task fibroblast FOS ChiP-seq model
+AP1 Motif
+OCT-SOX Motif
+OCT-SOX Motif
+OCT4 motif effect on
+OCT4 ChIP-seq task
+OCT4 motif effect on
+FOS ChIP-seq task
+(original)
+OCT4 motif effect on
+FOS ChIP-seq task
+(after finetuning)
+OCT4 motif effect on
+FOS ChIP-seq task
+(single-task, from scratch)
+FOS motif effect on
+FOS ChIP-seq task
+(after finetuning)
+−20
+−10
+0
+10
+20
+Motif marginalization effect (logits)
++9.46
+-5.98
+-2.11
++0.00
++15.86
+Input: DNA Sequence
+P( AP1 peak)
+P ( OCT4 peak)
+Multi-task Model
+1. Pre-train a 
+multi-task model to 
+predict OCT4 peaks in 
+hESC cells and 
+AP1/FOS peaks in 
+ﬁbroblasts
+Input: DNA Sequence
+Multi-task Model
+2. Using the 
+pre-trained multi-task 
+model, ﬁnetune a task 
+to predict FOS 
+ChiP-seq peaks in 
+ﬁbroblasts using a 
+GC-matched 
+background set
+Training data 
+consists of 
+regions 
+containing OCT4 
+peaks and 
+AP1/FOS peaks
+Training data 
+consists of regions 
+AP1/FOS peaks 
+and random, 
+GC-matched 
+background 
+regions
+f
+DeepSHAP
+contributions
+DeepSHAP
+contributions
+DeepSHAP
+contributions
+ISM
+contributions
+ISM
+contributions
+ISM
+contributions
+d
+0.0
+0.2
+0.4
+0.6
+Relative Background Size
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+AUC Score
+0.9804
+0.9714
+0.9726
+0.9686
+Single-task Model Performance
+p(AP1 Peak)
+e
+0.0
+0.2
+0.4
+0.6
+Relative Background Size
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+AUC Score
+0.9805
+0.9754
+0.9756
+0.9757
+Multi-task Model Performance
+p(AP1 Peak)
+Supplementary Figure 4. Controlled FOS/OCT4 locus-selection benchmarks and persistence of spurious OCT–SOX
+effects after standard fine-tuning.
+
+
+d
+c
+e
+a
+...
+...
+Motif
+Motif 
+effect size
+Tasks motif is 
+active in 
+Simulate sequence motifs
+Motif 1
+Motif 2
+Motif n
+...
+Insert motifs into simulated sequence 
+and simulate labels
+AATGGC           C            CT           TTAA
+Motif 1
+Motif 2
+Motif 2
+AG           CGT          CCCGTGTCTCCCT
+Motif 1
+Motif 7
+            CGT           GTC           CCT           
+Motif 7
+Motif 3
+Motif 6
+Motif 7
+y 1
+y 2
+y n
+0.25
+0.50
+0.75
+1.00
+1.25
+1.50
+1.75
+2.00
+Actual Effect Size
+0.00
+0.02
+Leakage Effect
+p < 0.001
+Correlation Between Actual and Leakage Effect Sizes
+DeepSEA 
+Hidden 
+Layers
+Extract pre-
+activation values 
+layer neurons.
+Motif
+Random DNA 
+Neuron 
+values for:
+Neuron 
+values for:
+Calculate change 
+in neuron values 
+after motif 
+insertion.
+for final hidden
+AP1 Activations
+CTCF Activations
+r = 0.27
+p < 0.001
+False Positive Rate
+True Positive Rate
+b
+1  Motif library
+each motif: an effect size and the tasks it is active in
+em
+active tasks am, t  (t = 1 … 50)
+0.6
+…
+1.2
+…
+0.3
+…
+active
+inactive
+2  Simulated sequences
+motifs implanted into random DNA
+sequence 1
+GTTGTTTACGCCGTGAGTAGCTACTCATTTTCGTGTGA
+sequence 2
+CGCGCTAGAAGCCCTGCTTCAAAGGGTTGGACTTACCG
+many sequences generated this way
+3  Task labels
+label for task t:  yt = Σm 2 sequence em ¢ am, t
+example: sequence 1 (Motif 1, Motif 2, Motif 2)
+e1 ¢ a1
+0.6
+0.6 0.6
+0.6
+0.6 …
+e2 ¢ a2
++
+1.2 1.2
+1.2
+1.2
+…
+e2 ¢ a2
++
+1.2 1.2
+1.2
+1.2
+…
+y
+=
+0.6 2.4
+3
+0.6
+2.4 0.6
+2.4 0.6 …
+tasks t = 1 … 50
+multi-task model
+trained to predict
+y (50 tasks)
+from sequence
+Motif 1
+Motif 2
+Motif 3
+Motif 1
+Motif 2
+Motif 2
+Motif 3
+Motif 1
+Motif 3
+0.25
+0.50
+0.75
+1.00
+1.25
+1.50
+1.75
+2.00
+Actual Effect Size
+−0.12
+−0.10
+−0.08
+−0.06
+−0.04
+−0.02
+0.00
+Leakage Effect
+r = -0.703
+p = 3.3e-16
+Correlation Between Actual and Leakage Effect Sizes
+Figure 5. Multitask models learn negative off-target motif effects without locus bias and encode overlapping motif
+representations.
+
+
+b
+a
+0.25
+0.50
+0.75
+1.00
+1.25
+1.50
+1.75
+2.00
+Actual Effect Size
+0.00
+0.25
+0.50
+0.75
+1.00
+1.25
+1.50
+1.75
+Predicted Effect
+r = 0.895
+p = 4.39e-36
+Correlation Between Actual and Predicted Effect Sizes
+0.25
+0.50
+0.75
+1.00
+1.25
+1.50
+1.75
+2.00
+Actual Effect Size
+−0.25
+0.00
+0.25
+0.50
+0.75
+1.00
+1.25
+1.50
+1.75
+Predicted Effect
+r = 0.893
+p = 9.5e-36
+Correlation Between Actual and Predicted Effect Sizes
+Supplementary Figure 5. Active-task recovery in the synthetic multitask simulation and validation of the hidden-layer
+AP-1 probe.
+
+
+d
+c
+b
+a
+ACTTTC
+TTATG
+ATGAGTCA
+ACTTTCTTATG
+CTAA
+CTGCCTA
+ATGAGTCAACTTTCTTATGCTAACTGCCTA
+ATGAGTCACTTTCTTATGAACTTT
+DL
+Generate 
+random DNA 
+sequence
+Implant motifs 
+across sequence
+Score all 
+sequences 
+using model
+Select best 
+sequence and 
+repeat
+DeepSEA
+0
+1
+2
+3
+4
+5
+Optimization Step
+−6
+−4
+−2
+0
+2
+Score
+Sequence Optimization Progress
+Melanocyte
+Keratinocyte
+−0.1
+0.0
+0.0
+0.2
+Keratinocyte
+Melanocyte
+HNF4A motifs
+CTCF motifs
+motifs
+DeepSHAP
+contributions
+Figure 6. Greedy enhancer design exploits spurious off-target repressive motifs to increase predicted cell-type
+specificity.
+
+
+c
+b
+a
+−1.5
+−1.0
+−0.5
+0.0
+0.5
+1.0
+Motif Effect Size (Combined Score Change)
+0
+10
+20
+30
+40
+Count (Number of Motifs)
+Mean: -0.092
+Median: -0.041
+Std: 0.384
+Range: [-1.632, 1.331]
+Distribution of Motif Effects (n=151 motifs)
+Mean: -0.092
+Median: -0.041
+0
+25
+50
+75
+100
+125
+150
+175
+Frequency (Number of Times Added)
+P53_HUMAN.H11MO.0.A
+MGA_TBX_2
+GRHL1_CP2_1
+EOMES_TBX_2
+SNAI2_C2H2_1
+ZNF784_C2H2_1
+ATF3_MOUSE.H11MO.0.A
+ASCL1_HUMAN.H11MO.0.A
+TF2L1_MOUSE.H11MO.0.C
+LHX6_homeodomain_3
+ZNF435_C2H2_1
+MEOX2_homeodomain_3
+ZN708_HUMAN.H11MO.0.C
+NFIA_NFI_1
+CDX1_HUMAN.H11MO.0.C
+ZNF24_MA1124.1
+ANDR_MOUSE.H11MO.0.A
+MYBL1_MA0776.1
+ZN329_HUMAN.H11MO.0.C
+PIT1_HUMAN.H11MO.0.C
+168
+84
+43
+41
+8
+8
+8
+8
+5
+5
+4
+4
+4
+4
+3
+3
+3
+3
+3
+3
+Motif Addition Frequency (top 20 motifs)
+Negative
+Effect
+Positive
+Effect
+0
+20
+40
+60
+80
+Number of Motifs
+86
+(57.0%)
+65
+(43.0%)
+Motif Count by Effect Direction
+Supplementary Figure 6. Motif effect distributions and insertion frequencies during greedy enhancer design.
+
+
+a
+1  Insert motif
+2  Predict with both models
+3  Motif effect
+4  Gate the loss
+dermal-fibroblast enhancer
+enhancer + OCT–SOX
+AlphaGenome
+backbone and all other
+outputs frozen
+dermal fibroblast
+DNase (CL:0002551)
+trainable
+(1,538 params)
+ChromBPNet
+same experiment
+(ENCSR000EPO), frozen
+count head (used)
+profile head (not used)
+enhancer
++ motif
+Δ AlphaGenome = log2FC
+(predicted DNase)
+enhancer
++ motif
+Δ ChromBPNet = log2FC of
+predicted counts
+|Δ ChromBPNet|
+< 0.2 ?
+no penalty
+(real effect
+is kept)
+no
+penalize Δ AlphaGenome
+loss = fidelity to frozen model
++ (Δ AlphaGenome)² on gated enhancers
+yes
+gradients update only this track's slice of the DNase head
+b
+AlphaGenome AlphaGenome
+fine-tuned
+0.0
+0.2
+0.4
+0.6
+Pearson r vs observed DNase
+0.619
+0.609
+Held-out chr8/9 (120 x 16 kb)
+observed ENCFF302JEV
+c
+−0.5
+0.0
+AlphaGenome
+−0.5
+0.0
+AlphaGenome fine-tuned
+OCT–SOX
+chr9:92,379,368–92,379,387
+ISM contribution
+d
+120 held-out chr8/9 dermal-fibroblast enhancers
+enhancer
++ one OCT–SOX, 100 bp upstream
+AlphaGenome,
+fine-tuned
+AlphaGenome, or
+ChromBPNet
+log2FC in
+predicted
+DNase
+(with / without
+motif)
+AlphaGenome
+AlphaGenome
+fine-tuned
+ChromBPNet
+(referee)
+−1.0
+−0.5
+0.0
+0.5
+1.0
+log2FC after OCT–SOX insertion
+p = 3.7 × 10−21
+Figure 7. ChromBPNet-guided counterfactual head fine-tuning suppresses spurious OCT–SOX repression in
+AlphaGenome.

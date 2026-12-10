@@ -1,0 +1,1121 @@
+PREPRINT SUBMITTED TO IEEE TRANSACTIONS ON COMPUTATIONAL BIOLOGY AND BIOINFORMATICS
+1
+A Generative Model for Synthesizing Single-Cell Proteomic Datasets
+for Dynamic Modeling of Cell Signaling Pathways
+Carolina Albuquerque Massena Ribeiro, Cristiano Gabriel de Souza Campos, and Marcelo da Silva Reis
+This work has been submitted to the IEEE for possible publication. If
+copyright is transferred, access to this version may be affected.
+Abstract—Motivation: Biological processes are dynamic and
+time-resolved cellular proﬁling is essential for understanding
+changes in cell states, signaling pathways and regulatory mech-
+anisms during differentiation, stimulus response, and disease
+progression. While time-series gene expression data provide
+rich insights into these dynamics, the scarcity of comprehensive
+protein-level perturbation data limits systems-level modeling.
+In particular, single-cell proteomic measurements are often
+destructive and constrained in depth and coverage, hindering
+temporal reconstruction and the availability of longitudinal
+ground-truth datasets for robust algorithm evaluation. Results:
+We introduce a reusable pipeline for generating synthetic single-
+cell proteomic (scProteomic) datasets from ODE-based biochem-
+ical models. The pipeline provides modular components for
+simulating signaling dynamics through numerical integration,
+enabling controlled variability across cell lines and treatments
+through randomized initial conditions and parameters. Using
+four ODE-based signaling models (EGFR, IL-6, Insulin, and
+MAPK), we generated benchmark datasets whose global statisti-
+cal properties, including mean, standard deviation, coefﬁcient
+of variation, skewness, and kurtosis, closely matched those
+of the DREAM experimental dataset, with low Kolmogorov–
+Smirnov statistics (generally ≤0.2) and moderate Wasserstein
+distances (0.2–0.6). Evaluation was performed using Ridge re-
+gression and Random Forest models under static, temporal,
+and generalization settings, including unseen cell lines and
+treatment conditions. The synthetic datasets produced prediction
+tasks of comparable or greater difﬁculty than the DREAM
+dataset, with RMSE values ranging from 0.79 to 0.99 across
+models. Comparison against known ground-truth trajectories
+demonstrates the utility of the framework for simulating re-
+alistic scProteomic time series and systematically benchmark-
+ing modeling strategies. Availability and Implementation: The
+pipeline is freely available at https://github.com/cristiano-campos/
+scProteomics-GenerativeModel_app/releases/tag/v1.0.0. Contact:
+c184298@dac.unicamp.br, msreis@unicamp.br.
+Index Terms—Transcriptomics, Proteomic, Single-cell pro-
+teomic (scProteomic), Computational systems and network bi-
+ology, Time Series, Ordinary Differential Equation (ODE).
+KEY MESSAGES
+• We introduce a modular, reusable pipeline for generating
+synthetic single-cell proteomic datasets from ODE-based
+biochemical models, enabling controlled simulation of
+signaling dynamics with known ground-truth trajectories
+across multiple cell lines and treatment conditions.
+• Synthetic datasets generated from four signaling models
+(EGFR, IL-6, Insulin, and MAPK) closely reproduce the
+The authors are with the Laboratório de Inteligência Artiﬁcial (recod.ai),
+Universidade Estadual de Campinas (UNICAMP), ZIP 13083-970, Brazil.
+Corresponding
+authors:
+Carolina
+Albuquerque
+Massena
+Ribeiro
+(e-
+mail:
+c184298@dac.unicamp.br)
+and
+Marcelo
+da
+Silva
+Reis
+(e-mail:
+msreis@unicamp.br).
+global statistical properties of the DREAM experimental
+dataset, with Kolmogorov–Smirnov statistics ≤0.2 and
+Wasserstein distances between 0.2 and 0.6, while allow-
+ing tuneable levels of biological and technical variability.
+• Benchmarking with Ridge and Random Forest regression
+models demonstrates that the synthetic datasets yield pre-
+diction tasks of comparable difﬁculty to real experimental
+data, supporting their use as ﬂexible and reproducible
+testbeds for evaluating single-cell proteomics modeling
+strategies.
+I. INTRODUCTION
+B
+IOLOGICAL processes are inherently dynamic. Funda-
+mental phenomena such as cellular growth, differentia-
+tion, reproduction, responses to external stimuli, cell-to-cell
+communication, and disease progression unfold over time and
+are governed by tightly-regulated, temporal mechanisms. Con-
+sequently, understanding the temporal ﬂuctuations of protein
+abundances provides critical insight into dynamic changes in
+cellular states and phenotypes, enabling the inference of cell
+identity, functional transitions, context-dependent expression
+patterns, pathway activation states, and key regulatory mech-
+anisms [1]–[3].
+At the molecular level, these temporal behaviors are or-
+chestrated by cell signaling networks, which govern how cells
+sense, process, and respond to internal and external cues
+through cascades of chemical reactions among interacting
+molecular species, most notably proteins. These signaling
+pathways propagate information through reaction chains in
+which the state of one species modulates downstream com-
+ponents, ultimately shaping cellular decisions such as prolif-
+eration, differentiation, or stress responses. Importantly, cell
+signaling is intrinsically highly non-linear, owing to feed-
+back loops, saturation effects, cooperative interactions, and
+context-dependent regulation, giving rise to complex dynam-
+ical behaviors that cannot be captured by static descriptions
+alone [4]. For this reason, dynamic modeling has become an
+important tool for studying signaling pathway kinetics, with
+approaches ranging from mechanistic ordinary differential
+equation (ODE) systems, which explicitly encode biochemical
+reactions, to data-driven machine learning models, which learn
+effective input–output relationships from high-dimensional ob-
+servations [5]. In both cases, these models can be calibrated
+and validated using time-resolved experimental data. Thus,
+time-resolved proteomic measurements constitute an essential
+component for accurately characterizing biological systems
+and their underlying regulatory logic [6], [7].
+Although research in this area has been largely dominated
+by sequencing-based approaches targeting DNA and RNA,
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 3, 2026. 
+; 
+https://doi.org/10.64898/2026.12.02.770530
+doi: 
+bioRxiv preprint 
+
+
+PREPRINT SUBMITTED TO IEEE TRANSACTIONS ON COMPUTATIONAL BIOLOGY AND BIOINFORMATICS
+2
+single-cell proteomics (scProteomic) offers a complementary
+and mechanistically grounded perspective by directly cap-
+turing the molecular entities responsible for cellular func-
+tion [1]. In particular, perturbation proteomics has emerged as
+a promising strategy to reﬂect drug responses, tailor therapeu-
+tic interventions, elucidate mechanisms of action and uncover
+the functions of understudied proteins. Such studies provide
+critical insights into disease biology and drug discovery,
+although rigorous biological and clinical validation remains
+essential [2].
+The mechanistic core of our framework also connects
+to a broader effort in dynamical modeling of biological
+systems. Whole-cell modeling has shown that quantitative,
+kinetics-based simulations can reproduce and even predict
+emergent cellular behaviors, as demonstrated by large-scale,
+spatially resolved simulations of a living minimal cell [8],
+[9]. In parallel, data-driven generative models are increasingly
+used to synthesize high-content molecular readouts, including
+proteome-wide imaging of human cells [10]. Our contribution
+sits between these paradigms: rather than learning a generative
+distribution purely from data, we repurpose validated mecha-
+nistic ODE models of signaling pathways to generate single-
+cell proteomic measurements with an exactly known ground
+truth, combining the interpretability of mechanistic simulation
+with the ﬂexibility of a conﬁgurable data generator.
+Time-series gene expression datasets represent one of the
+most informative resources for investigating biological dy-
+namics, particularly when combined with systematic per-
+turbations that probe the underlying state space of cellular
+signaling systems. While temporal measurements capture how
+molecular states evolve, the diversity and richness of applied
+perturbations critically determine which regions of the sys-
+tem’s dynamic landscape can be explored. Recent advances
+in single-cell proﬁling technologies have further expanded
+this potential by enabling high-resolution characterization of
+temporal responses across diverse biological systems and
+processes [2]. In this regard, the DREAM single-cell signaling
+dataset originates from the Single Cell Signaling in Breast
+Cancer (SCSBrC) DREAM Challenge and constitutes one
+of the largest perturbational single-cell phosphoproteomic re-
+sources currently available. It comprises mass cytometry mea-
+surements of 36 markers—31 phosphoproteins and 5 cellular
+markers—across 67 human breast cancer cell lines subjected
+to epidermal growth factor (EGF) stimulation in combination
+with ﬁve kinase inhibitors (EGFR, MEK, PI3K, PKC, and
+mTOR). Cells were proﬁled at multiple time points (e.g., 0,
+7, 9, 13, 17, 40, 60) over the ﬁrst hour following stimulation,
+resulting in more than 4,000 experimental conditions and over
+80 million individual single-cell measurements [11].
+Despite its scale and impact, the DREAM dataset remains
+constrained by a limited set of perturbations, which restricts
+the effective exploration of the system’s dynamic state space.
+A broader and more diverse perturbation regime would enable
+sampling of alternative signaling trajectories, uncover latent
+regulatory regimes, and improve the identiﬁability and general-
+ization of predictive models. Consequently, while the DREAM
+dataset provides a valuable benchmark for evaluating single-
+cell signaling models—such as missing marker imputation,
+prediction under unseen conditions, and reconstruction of
+temporal dynamics, it also highlights the need for comple-
+mentary strategies, including synthetic data generation, to
+systematically expand the accessible state space of complex
+biological systems.
+Additionally, many commonly used single-cell measure-
+ments are destructive, precluding direct temporal tracking of
+individual cells, introducing fundamental difﬁculties in linking
+cellular states across successive time points. As a consequence,
+the identiﬁcation of continuous developmental or signaling
+trajectories and the reconstruction of coherent temporal re-
+lationships within dynamic biological systems become non-
+trivial. We refer to this fundamental limitation as the lack of
+direct temporal tracking problem [1], [6], [7], [12].
+The distinctive contributions of this work are threefold.
+First, whereas existing mechanistic single-cell simulators
+generate transcriptomic data from regulatory-network mod-
+els [13]–[15], to our knowledge this is the ﬁrst pipeline that
+repurposes curated, literature-derived kinetic ODE models of
+cell-signaling pathways as controllable generators of single-
+cell proteomic time series, yielding datasets in which every
+marker trajectory has a known causal origin and is validated
+against a real single-cell phosphoproteomic benchmark (the
+DREAM dataset). Second, the framework exposes the biolog-
+ical and technical variability of the data as explicit, tunable
+parameters, namely per-cell-line initial conditions and kinetic
+parameters, temporal jitter, and a proportional Gaussian noise
+model, enabling users to dial the benchmarking difﬁculty and
+to match the target statistics of real datasets. Third, we provide
+a reusable quantitative validation protocol, based on global
+distributional statistics, Kolmogorov–Smirnov and Wasserstein
+comparisons against the DREAM dataset, and downstream
+predictive benchmarking under static, temporal, and out-of-
+distribution (unseen cell line and treatment) regimes, that can
+be applied to assess future single-cell proteomic simulators.
+II. MATERIALS AND METHODS
+Fig. 1 summarizes the complete generative model pipeline.
+Each module is designed to decouple mechanistic model-
+ing choices from downstream data-generation and evaluation
+tasks, ensuring ﬂexibility and reproducibility, and is described
+in detail in the subsequent sections.
+A. Module I: Model Conﬁguration
+The full simulation and data-generation pipeline is fully cus-
+tomizable and modular, being implemented through a Python-
+based application that generates a YAML conﬁguration ﬁle.
+This modular design allows users to extend the framework
+by incorporating additional ODE models as needed. This
+application includes four pre-implemented ODE models (see
+Table I).
+These four models were drawn from ODEbase [16], and
+were selected to span a broad range of signaling architectures
+and system sizes, from 68 to 194 states and 91 to 412
+parameters (Table I). Two of them were chosen precisely
+because they occupy the upper extremes of the repository: the
+EGFR signaling model has the largest number of molecular
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 3, 2026. 
+; 
+https://doi.org/10.64898/2026.12.02.770530
+doi: 
+bioRxiv preprint 
+
+
+PREPRINT SUBMITTED TO IEEE TRANSACTIONS ON COMPUTATIONAL BIOLOGY AND BIOINFORMATICS
+3
+Fig. 1. Overview of the synthetic single-cell proteomic dataset generation pipeline. The workﬂow comprises four modules: (I) model conﬁguration, in which
+ODE system parameters, cell line variability, and treatment protocols are speciﬁed; (II) trajectory simulation, where the ODE system is numerically integrated
+to produce a deterministic population-level reference trajectory; (III) single-cell stochastic realization, introducing temporal jitter, state interpolation, and
+biological and technical noise to generate heterogeneous per-cell observations; and (IV) dataset assembly, in which simulated measurements are aligned to a
+common temporal grid and structured into a ﬁnal tabular dataset suitable for downstream modeling and benchmarking.
+TABLE I
+IMPLEMENTED ODE MODELS WITH NUMBER OF STATES, PARAMETERS,
+AND REFERENCES.
+No.
+Model
+States
+Parameters
+Reference
+1
+IL-6 Signaling
+68
+124
+[19]
+2
+EGFR Signaling
+194
+351
+[20]
+3
+Smith Insulin/FoxO
+133
+412
+[21]
+4
+MAPK Signaling
+103
+91
+[22]
+species (194 states) of any model in ODEbase, while the
+Smith insulin/FoxO model has the largest number of kinetic
+parameters (412). The remaining two were selected for the
+biological centrality of the pathways they describe. IL-6 sig-
+naling through the JAK–STAT axis is a keystone regulator
+of inﬂammation, immune homeostasis, and the acute-phase
+response, and its dysregulation is implicated in chronic in-
+ﬂammatory and autoimmune disease as well as in cancer [17].
+The MAPK cascade is a canonical, evolutionarily conserved
+signal-transduction module that couples extracellular growth
+and stress cues to proliferation, differentiation, and survival,
+and is among the most frequently deregulated pathways in
+human disease [18]. The models are curated from previously
+published and experimentally constrained studies (Table I),
+and their full rate equations are implemented in Python (Sup-
+plementary Table S1).
+Within this application, it is possible to deﬁne the time
+domain by specifying the initial and ﬁnal simulation times,
+as well as selecting the numerical solver for the ODE system
+(LSODA, BDF, RK45, RK23, Radau, or DOP853), together
+with the relative and absolute tolerances. For the results
+presented in this study, the LSODA solver was employed using
+its default tolerance settings (Relative tolerance: 1.0 × 10−6;
+Absolute tolerance: 1.0 × 10−9).
+The collection of time points can be conﬁgured either as
+exact values or as intervals for each desired measurement.
+The option of specifying time ranges was introduced to incor-
+porate variability across time points, reﬂecting the nature of
+real single-cell proteomic data, which captures heterogeneous
+cellular states at a given time. To further account for intra-
+cellular variability, a global noise component was incorpo-
+rated, allowing the conﬁguration of parameters such as the
+target mean coefﬁcient of variation (CV), target mean standard
+deviation (STD), minimum and maximum values and overall
+mean.
+For additional customization, a dedicated cell-line conﬁgu-
+ration page (Module I in Fig. 1) is provided, where users may
+manually deﬁne speciﬁc initial conditions or override model
+parameters. Alternatively, users may generate random cell
+lines by specifying the number of cells, the subset of markers
+to be perturbed, and the corresponding range of variation.
+Parameter scaling can also be applied to better align the system
+dynamics with the desired temporal behavior.
+In the treatment conﬁguration page, users may deﬁne the
+timing of perturbations and either set or increment the concen-
+tration of selected target markers. Additionally, a randomiza-
+tion mechanism is available, allowing the automatic selection
+of markers to be perturbed. This page further provides the
+option to deﬁne a homogeneous baseline addition across all
+markers, which can be used to generate consistent control
+conditions.
+For the experiments conducted in this study, parameters
+were selected to closely match those used in the DREAM
+dataset. This includes the choice of time points [0, 7, 9, 13,
+17, 40, 60], which correspond, respectively, to the ranges [15–
+25, 22–32, 24–34, 28–38, 32–42, 55–65, 75–85], with the
+perturbation induced by the treatment starting at time 0. For
+cell line and treatment variability, all markers were randomly
+perturbed for each cell line within a range of 0 to 2.6, where
+2.6 corresponds to the mean marker abundance observed in
+the DREAM dataset. The control baseline for treatment was
+deﬁned as a condition with no perturbed markers.
+B. Module II: Trajectory Simulation
+After selecting the desired parameters, the user can initiate
+the data-generation process by clicking the “Generate Dataset”
+button within the application. Following this action, the ﬁrst
+step consists of numerically solving the system of ODEs
+that deﬁnes the modeled biological process. To accommodate
+discrete perturbations (e.g., treatments or parameter changes),
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 3, 2026. 
+; 
+https://doi.org/10.64898/2026.12.02.770530
+doi: 
+bioRxiv preprint 
+
+
+PREPRINT SUBMITTED TO IEEE TRANSACTIONS ON COMPUTATIONAL BIOLOGY AND BIOINFORMATICS
+4
+the solver adopts a multi-segment integration strategy, pre-
+serving state continuity across intervention boundaries. The
+resulting output is a dense, deterministic trajectory that reﬂects
+the idealized, population-level dynamics of the biological
+system over time and serves as the ground-truth reference for
+downstream sampling.
+C. Module III: Single-Cell Stochastic Realization
+This module converts the deterministic reference trajectory
+into heterogeneous single-cell observations. For each simu-
+lated cell, temporal jitter is introduced to emulate non-uniform
+experimental sampling. Cellular states are obtained by interpo-
+lating along the deterministic trajectory at the perturbed time
+points. Subsequently, proportional Gaussian noise is applied
+independently to each molecular marker: for each marker the
+noise standard deviation is set to a conﬁgurable fraction of
+that marker’s mean abundance, so that more abundant species
+carry proportionally larger absolute ﬂuctuations, mirroring the
+intensity-dependent variability of real proteomic assays.
+D. Module IV: Dataset Assembly
+In the ﬁnal module, the simulated single-cell measurements
+are transformed into a structured dataset suitable for compu-
+tational analysis. Individual stochastic realizations are aligned
+to a common temporal grid to ensure consistency across cells
+and replicates. The observations are then aggregated into a
+synthetic feature matrix, in which each cell is represented
+as a high-dimensional vector of molecular measurements.
+This process culminates in the generation of the ﬁnal tabular
+dataset used for model training and evaluation; this CSV ﬁle
+mirrors the structure of real scProteomic datasets, such as
+those provided by the DREAM Challenge [11].
+E. Implementation and Reproducibility
+The pipeline is implemented in Python and organized
+around two components: a ModelIntegrator, which per-
+forms the multi-segment numerical integration using SciPy’s
+solve_ivp with the solver and tolerances conﬁgured as
+described above, and a DataSimulator, which orchestrates
+trajectory sampling, noise injection, and dataset assembly. All
+conﬁguration, including the time grid, solver, cell lines (initial
+conditions u0 and per-line params_override), treatments
+(interventions applied exactly at segment boundaries through
+set or add operations), and noise settings, is speciﬁed
+through a single human-readable YAML ﬁle, so that an entire
+dataset is fully described by its conﬁguration. Stochastic com-
+ponents are drawn from a seeded random-number generator
+(numpy.random.default_rng), making every generated
+dataset exactly reproducible from its seed and conﬁguration
+ﬁle.
+F. Evaluation of Synthesized Datasets
+1) Processing: The artiﬁcial datasets were preprocessed
+to ensure consistency and suitability for modeling. Metadata
+columns were standardized across three categorical variables:
+treatment, cell line, and time point. To match the dimension-
+ality of the DREAM dataset, a subset of 34 markers was
+randomly selected from each synthetic model.
+For each of the four signaling models (EGFR, IL-6, Insulin,
+and MAPK), three independent dataset instances — shufﬂe_a,
+shufﬂe_b, and shufﬂe_c — were generated using different ran-
+domized initial conditions, each containing a distinct random-
+ized subset of 34 markers drawn from the full set of species
+available in the respective model. For each shufﬂe, a distinct
+target marker was individually selected (see Supplementary
+Table S3), yielding a total of 15 synthetic datasets evaluated
+alongside the DREAM reference dataset.
+For the DREAM dataset, three distinct target markers were
+evaluated (ERK, S6K, and STAT3). These three markers were
+selected at random from the ﬁxed set of available markers in
+the DREAM dataset, rather than being hand-picked for any
+biological property, so that the evaluation does not privilege
+targets chosen with prior knowledge of the signaling structure.
+For the synthetic datasets, where the available species differ
+across models, the target for each shufﬂe was likewise drawn at
+random from the species present in that model (Supplementary
+Table S3), so that prediction difﬁculty could be probed across
+heterogeneous targets rather than a single ﬁxed marker.
+The processed data were organized into two main ﬁle types
+according to the modeling task. The ﬁrst contains all formatted
+samples across all time points and was used for training Model
+1 (see Section II-F4), where the measured abundance of the
+target marker for each individual cell was used as the response
+variable (Y ). The second contains only baseline samples at
+t = 0 and serves as input for Model 2 (see Section II-F4). In
+this setting, the mean abundance of each marker was computed
+for each combination of cell line, treatment, and time point,
+and used as the response variable (Y ). Bootstrap sampling
+was applied within each condition at each time point (k = 10,
+n = 10,000) to improve estimate stability.
+Finally, the data were partitioned into training and test
+sets. To assess model generalization, two additional evaluation
+subsets were constructed: one containing samples from one
+unseen treatment condition, and another containing samples
+from three unseen cell lines not present during training.
+2) Overall Assessments: Throughout the evaluation, all
+global statistics are computed over the pooled distribution
+of marker-abundance values: every numeric entry of the
+cell × marker matrix at t = 0 is treated as one sample of
+a single global abundance distribution per dataset, so that the
+reported mean, STD, CV, skewness, and kurtosis characterize
+the overall distribution of protein-abundance values across all
+cells, markers, and conditions rather than any single protein.
+In the predictive tasks (Sections III-B and II-F4), the quantity
+being predicted is the abundance of the designated target
+marker in each cell, using the remaining markers and the en-
+coded metadata as inputs. The similarity between the artiﬁcial
+and DREAM datasets was evaluated through a combination
+of descriptive statistical analysis, distributional comparison,
+correlation structure assessment, and dimensionality reduc-
+tion techniques. Initially, global statistical properties of each
+dataset were calculated, including mean, STD, CV, minimum
+and maximum values, skewness, and kurtosis, in order to
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 3, 2026. 
+; 
+https://doi.org/10.64898/2026.12.02.770530
+doi: 
+bioRxiv preprint 
+
+
+PREPRINT SUBMITTED TO IEEE TRANSACTIONS ON COMPUTATIONAL BIOLOGY AND BIOINFORMATICS
+5
+characterize the overall distribution and variability of marker
+abundances [23].
+To
+quantitatively
+compare
+data
+distributions
+between
+datasets, the Kolmogorov–Smirnov (KS) test and the Wasser-
+stein distance were computed using all numeric values as
+one global distribution per dataset [24], [25]. The KS test
+was used to evaluate whether the datasets originated from the
+same underlying distribution, while the Wasserstein distance
+measured the magnitude of distributional differences.
+3) Ridge: To assess the predictive performance of regular-
+ized linear models on synthetic single-cell proteomic datasets,
+ridge regression models were trained to predict the abundance
+of a target marker using the remaining marker abundances and
+associated metadata as input features. Ridge regression was
+implemented with cross-validated selection of the regulariza-
+tion parameter over a logarithmic range of alpha values from
+10−4 to 104. Predictive accuracy was quantiﬁed using Root
+Mean Squared Error (RMSE) and Symmetric Mean Absolute
+Percentage Error (SMAPE).
+4) Random Forest: The predictive analysis was performed
+using two Random Forest-based approaches, both trained with
+500 estimators and applied to each artiﬁcial dataset as well as
+to the DREAM dataset. Both models aimed to estimate the
+abundance of a target signaling protein from the remaining
+measured markers, with cell line and treatment information
+included as numerically encoded features. Model performance
+was evaluated using RMSE and SMAPE.
+Model 1 was designed as a static prediction model, estimat-
+ing the abundance of the target marker from the expression
+levels of all other measured markers within the same cell,
+independently of time. Beyond target prediction, this model
+was also used to evaluate the feature importance of individual
+markers, as well as the encoded cell line and treatment
+variables, using the Mean Decrease in Impurity (MDI) method.
+In this approach, each feature receives a score that reﬂects its
+average contribution to reducing prediction variance across all
+trees in the forest, with importance values normalized to sum
+to one.
+Model 2 extends this framework to temporal prediction
+by modeling the dynamics of non-target markers across con-
+secutive experimental time points. It consists of a sequence
+of six independently trained predictive models corresponding
+to the transitions [0 →7], [7 →9], [9 →13], [13 →
+17], [17 →40], and [40 →60]. For the ﬁrst transition,
+the model receives as input the abundance of all measured
+markers, excluding the target marker, at t = 0, and predicts
+the mean abundance of these same non-target markers at the
+next time point. The predicted output is then recursively used
+as input for the subsequent temporal model, enabling the
+iterative reconstruction of marker dynamics across the full
+temporal trajectory. At each predicted time point, the inferred
+abundances of the non-target markers are provided as input to
+the previously trained Model 1, which is then used to estimate
+the abundance of the target marker.
+TABLE II
+GLOBAL STATISTICAL COMPARISON BETWEEN ARTIFICIAL DATASETS AND
+DREAM, AS THE MIN–MAX RANGE ACROSS SHUFFLES a, b, c.
+SYNTHETIC MIN/MAX WERE −0.6/14.0 (DREAM −1.1/14.3); FULL
+PER-SHUFFLE VALUES IN SUPPLEMENTARY TABLE S2.
+Dataset
+Mean
+STD
+CV
+Skew
+Kurt
+KS
+Was
+IL6ERK
+2.5–2.7
+1.3–1.6
+0.5–0.6
+1.7–2.0
+5.6–9.3
+0.1
+0.2–0.3
+IL6
+2.5–2.9
+1.2–1.7
+0.5–0.6
+1.6–2.0
+3.9–11.5
+0.1
+0.2–0.3
+MAPK
+2.6–2.7
+1.2–1.4
+0.5
+2.4–2.8
+9.5–15.9
+0.1
+0.3–0.4
+EGFR
+2.4–2.9
+0.9–1.8
+0.4–0.6
+2.5–3.9
+7.5–40.1
+0.2
+0.4–0.6
+Insulin
+2.6–2.7
+1.1–1.3
+0.4–0.5
+3.2–3.6
+18.5–32.8
+0.1
+0.4
+DREAM
+2.6
+1.6
+0.6
+1.6
+6.2
+–
+–
+III. RESULTS AND DISCUSSION
+A. Overall Assessments
+The comparison between the artiﬁcial and DREAM datasets
+at time t = 0 demonstrates that the proposed synthetic data
+generation framework was able to reproduce the global sta-
+tistical properties of the original single-cell proteomic dataset
+with a high degree of similarity. Across all generated datasets,
+the mean abundance values remained close to the DREAM
+reference (2.6), with most synthetic datasets presenting mean
+values ranging from 2.5 to 2.9. Similarly, the STD, CV, min-
+imum and maximum values were also consistently preserved,
+indicating that the framework was capable of maintaining both
+the central tendency and the relative dispersion observed in the
+experimental data (see Table II).
+Regarding higher-order distributional statistics, the synthetic
+datasets also showed strong similarities to the experimental
+dataset. All datasets exhibited positive skewness and elevated
+kurtosis values, reﬂecting asymmetric, heavy-tailed distribu-
+tions that are characteristic of single-cell proteomic measure-
+ments (see Fig. 2 for examples of the best and worst cases).
+In particular, the IL-6-derived datasets showed skewness and
+kurtosis values closely aligned with DREAM, whereas the
+MAPK, EGFR, and Insulin datasets reproduced more pro-
+nounced heavy-tail behavior, with kurtosis values ranging from
+9.5 to 40.1 (see Table II). This broader range of kurtosis values
+can be explained by the effect of the noise model, which is
+applied across all markers. In datasets with a larger number of
+species, such as EGFR, the selection of only 34 markers can
+have a stronger impact on the observed distributional shape,
+increasing the variability of higher-order statistics.
+The global similarity metrics further reinforce this interpre-
+tation. The KS statistic was ≤0.2 for every synthetic dataset
+(median 0.1; the maximum of 0.2 was reached only for the
+three EGFR datasets; Table II), indicating limited divergence
+between the cumulative distributions of the synthetic and
+DREAM data. The Wasserstein distance ranged from 0.2 to
+0.6 (Table II); relative to the DREAM mean abundance of
+2.6, this corresponds to a shift of roughly 8–23% of the
+mean, indicating that the generated datasets preserved the
+overall structure of the original distribution while still allowing
+controlled, quantiﬁable variability between different simulated
+biological systems.
+B. Ridge
+The Ridge regression results, summarized as SMAPE in
+Table III with the full per-shufﬂe target markers and RMSE
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 3, 2026. 
+; 
+https://doi.org/10.64898/2026.12.02.770530
+doi: 
+bioRxiv preprint 
+
+
+PREPRINT SUBMITTED TO IEEE TRANSACTIONS ON COMPUTATIONAL BIOLOGY AND BIOINFORMATICS
+6
+Fig. 2. Comparison of global value distributions between synthetic (blue) and
+DREAM (orange) datasets at time t = 0. Both graphs depict the DREAM
+dataset against: (a) the best-case dataset, IL6a; (b) the worst-case dataset,
+EGFRc. The horizontal axis is marker abundance (arbitrary units) and the
+vertical axis is the normalized frequency (probability density); “best” and
+“worst” denote the smallest and largest Kolmogorov–Smirnov distance to
+DREAM, respectively (Table II).
+TABLE III
+RIDGE REGRESSION SMAPE (%) PER DATASET, AS THE MIN–MAX RANGE
+ACROSS SHUFFLES a, b, c. PER-SHUFFLE TARGET MARKERS AND RMSE IN
+SUPPLEMENTARY TABLE S3.
+Dataset
+SMAPE (%)
+EGFR
+16–21
+IL6
+21–27
+Insulin
+23–24
+MAPK
+15–21
+DREAM
+22–38
+reported in Supplementary Table S3, demonstrate that several
+of the synthetic datasets produced prediction tasks that were as
+challenging as, and in some cases more challenging than, those
+observed in the DREAM experimental dataset across multiple
+target markers and signaling models. Among the DREAM
+targets, the most challenging was STAT3, which produced
+an RMSE of 0.88 and the highest SMAPE of the DREAM
+shufﬂes (38%; Table III), representing a prediction difﬁculty
+comparable to those observed in the synthetic datasets, par-
+ticularly in the MAPK-derived models, where RMSE values
+reached up to 0.83 (Supplementary Table S3). Moreover, the
+remaining synthetic models also achieved comparable error
+magnitudes, with RMSE values ranging from approximately
+0.79 to 0.99 (Supplementary Table S3).
+The increased difﬁculty of the synthetic datasets in com-
+parison with the biological DREAM data can be attributed
+to the random error introduced during dataset generation in
+order to reproduce the global statistical properties of the
+DREAM distributions, particularly the STD and CV. While
+the variability observed in DREAM reﬂects natural biologi-
+cal and experimental heterogeneity, the synthetic framework
+reproduces these statistical characteristics through controlled
+stochastic perturbations applied to the simulated data. Conse-
+quently, depending on the selected noise parameters, the gen-
+erated datasets may contain stronger unstructured variability
+than the original biological measurements, thereby increasing
+prediction difﬁculty.
+To address this issue, it is possible to adjust the STD and CV
+values, as discussed in Section II-A. This effect can be directly
+observed in the MAPK-derived dataset generated with shufﬂe
+a. Using a CV of 0.1 and an STD of 0.5, the Ridge model
+achieved an RMSE of 0.42 and a SMAPE of 0.07. However,
+when the STD was increased to 1.0 while maintaining the
+same CV, the RMSE increased to 0.65 and the SMAPE
+to 0.11, demonstrating that increasing the magnitude of the
+introduced stochastic noise directly increases the difﬁculty of
+the prediction task. Therefore, by controlling the STD and
+CV parameters, the proposed framework allows the generation
+of synthetic datasets with distinct levels of complexity and
+variability, enabling users to tailor the datasets according to
+the desired benchmarking difﬁculty and statistical behavior.
+Another important point to address is that the DREAM
+dataset exhibited greater variability in predictive performance
+across targets (RMSE values ranging from 0.57 to 0.88;
+Supplementary Table S3). This behavior is consistent with
+the broader biological diversity represented in the DREAM
+dataset. The DREAM markers originated from heterogeneous
+signaling processes with distinct regulatory dynamics and
+pathway interactions, whereas the synthetic datasets were
+generated from mechanistic simulations constrained to speciﬁc
+and highly interconnected signaling pathways. Consequently,
+the artiﬁcial datasets produced more homogeneous predictive
+behavior across targets, since the generated markers were
+intrinsically linked by the underlying ODE-based signaling
+models and shared simulation assumptions.
+Although this characteristic differentiates realistic biolog-
+ical data from the artiﬁcial datasets, the existence of prior
+knowledge regarding the underlying interactions represents
+an important advantage of the synthetic framework. Because
+the signaling relationships and perturbation mechanisms are
+known during dataset generation, the artiﬁcial datasets provide
+a controlled ground truth that can support model explainability,
+interpretation, and benchmarking analyses in ways that are
+difﬁcult to achieve using purely experimental datasets.
+C. Random Forest Models
+The results obtained with the Random Forest Model 1 were
+similar to those observed for the Ridge regression model
+described in Section III-B, and the same discussion and
+interpretations are applicable here. These results are presented
+in Table IV.
+In addition to the standard test evaluation, the extra cell
+and extra treatment scenarios were also evaluated. Across all
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 3, 2026. 
+; 
+https://doi.org/10.64898/2026.12.02.770530
+doi: 
+bioRxiv preprint 
+
+
+PREPRINT SUBMITTED TO IEEE TRANSACTIONS ON COMPUTATIONAL BIOLOGY AND BIOINFORMATICS
+7
+TABLE IV
+RANDOM FOREST MODEL 1 (TIME-AGNOSTIC) SMAPE (%) ACROSS THE
+TEST, EXTRA CELL, AND EXTRA TREATMENT SETS, AS THE MIN–MAX
+RANGE ACROSS SHUFFLES a, b, c. FULL PER-SHUFFLE RMSE/SMAPE IN
+SUPPLEMENTARY TABLE S4.
+Dataset
+Test
+Extra Cell
+Extra Treatment
+EGFR
+12.2–17.2
+16.2–20.7
+17.7–21.1
+IL6
+14.4–22.1
+19.4–27.5
+17.7–26.6
+Insulin
+19.4–19.5
+23.1–24.4
+23.3–24.4
+MAPK
+11.5–17.0
+14.0–21.1
+13.8–21.1
+DREAM
+19.2–32.2
+23.8–46.7
+29.2–52.2
+TABLE V
+FEATURE IMPORTANCE OF ENCODED TREATMENT AND CELL LINE
+METADATA, AS THE MIN–MAX RANGE ACROSS SHUFFLES a, b, c.
+PER-SHUFFLE VALUES IN SUPPLEMENTARY TABLE S5.
+Metric
+EGFR
+IL6
+Insulin
+MAPK
+DREAM
+Treatment
+0.011–0.013
+0.009–0.035
+0.012
+0.009–0.038
+0.004–0.032
+Cell Line
+0.022–0.035
+0.020–0.054
+0.022
+0.022–0.027
+0.015–0.191
+datasets and shufﬂe conﬁgurations, the RMSE and SMAPE
+values were consistently higher in these additional evaluations,
+demonstrating that the distribution shifts introduced by unseen
+cell lines and treatments were successfully preserved in the
+artiﬁcial datasets. Quantitatively, this increase is systematic:
+for every synthetic dataset the Extra Cell and Extra Treatment
+SMAPE exceeds the corresponding Test SMAPE (Table IV;
+full per-shufﬂe RMSE and SMAPE in Supplementary Ta-
+ble S4), whereas the DREAM dataset shows the largest and
+most variable shifts, with SMAPE rising from a Test value
+of 19.2–32.2% to as much as 52.2% on Extra Treatment.
+The same pattern holds for RMSE (Supplementary Table S4):
+for example, EGFR shufﬂe a rises from 0.73 to 0.80, Insulin
+shufﬂe c from 0.89 to 1.00, and DREAM shufﬂe c degrades
+from a Test RMSE of 0.72 to 1.10 on Extra Cell and 1.20 on
+Extra Treatment. The synthetic generator therefore reproduces,
+in a controlled manner, the covariate shift caused by unseen
+cell lines and treatments that is characteristic of the real data,
+while keeping its magnitude tunable.
+Additionally, the importance of the treatment and cell line
+metadata variables was evaluated, and the values obtained were
+comparable between the DREAM and synthetic datasets. The
+synthetic datasets presented feature importance values ranging
+from approximately 0.01 to 0.05, while the DREAM dataset
+ranged from 0.01 to 0.19 (see Table V). This parameter can be
+calibrated by modifying both the magnitude and frequency of
+perturbations, including the number of affected markers, the
+intensity of the changes applied in the simulation conﬁgura-
+tions, and even the reaction constants associated with speciﬁc
+cell lines. These modiﬁcations can be personalized on a cell-
+by-cell basis, resulting in higher or lower importance values
+for the metadata features (see Section II-A). We observed that,
+for the synthetic datasets, one strategy to reduce the RMSE
+values was to increase the inﬂuence of treatment and cell line
+effects within the generated data.
+Model 2 demonstrates a strong ability to capture the tempo-
+ral dynamics of the artiﬁcial datasets, achieving consistently
+low errors throughout the entire prediction horizon (see Ta-
+ble VI). SMAPE remains between roughly 2.1% and 6.0%
+TABLE VI
+RANDOM FOREST MODEL 2 SMAPE (%) ACROSS SIX FORECAST TIME
+POINTS (7, 9, 13, 17, 40, 60), AS THE MIN–MAX RANGE ACROSS
+SHUFFLES a, b, c. FULL PER-SHUFFLE RMSE/SMAPE IN
+SUPPLEMENTARY TABLE S6.
+Dataset
+7
+9
+13
+17
+40
+60
+EGFR
+2.9–3.5
+2.9–3.4
+2.9–3.4
+2.7–3.4
+2.5–3.2
+2.3–3.1
+IL6
+2.8–3.9
+2.8–4.3
+3.0–5.0
+2.9–5.8
+2.9–6.0
+2.6–5.5
+Insulin
+3.8–4.6
+3.9–4.5
+3.8–4.7
+3.9–4.9
+3.8–4.6
+2.1–4.3
+MAPK
+2.5–3.9
+2.9–3.9
+3.1–3.9
+3.4–4.4
+3.9–5.7
+3.8–5.9
+DREAM
+3.9–10.4 5.4–13.2 11.7–20.0 15.7–19.5 8.5–17.0 11.7–21.5
+(Table VI) and RMSE in the range 0.05–0.17 (Supplementary
+Table S6), with both metrics staying nearly ﬂat as the time
+point increases and stable across all three shufﬂe conditions,
+indicating that the model generalizes reliably regardless of how
+training and test sets are composed.
+Likewise, DREAM initially follows a similar pattern: at
+time point 7, errors are comparable to those of the artiﬁ-
+cial datasets (SMAPE 3.9–10.4%, Table VI; RMSE 0.12–
+0.27, Supplementary Table S6), suggesting that the model
+captures short-term dynamics reasonably well even in a more
+complex feature space. However, unlike the artiﬁcial datasets
+where errors remain ﬂat, performance degrades sharply as
+the prediction horizon extends: by time point 13, SMAPE
+climbs to 11.7–20.0% (RMSE 0.38–0.69; Supplementary Ta-
+ble S6), with shufﬂe c producing the worst results (SMAPE
+of 21.5% at time point 60). This divergence from the stable
+behavior observed in the ODE datasets, combined with the
+strong sensitivity to shufﬂe condition, suggests that DREAM’s
+broader and less directly coupled marker space introduces
+compounding uncertainty that the model cannot sustain across
+longer horizons.
+A key structural difference explains this contrast. The ODE-
+based datasets are composed exclusively of markers that
+contribute directly and causally to the target, giving the model
+a feature space mechanistically coupled to the predicted quan-
+tity. DREAM, by contrast, contains a more diverse set of mark-
+ers with indirect, heterogeneous relationships to the target,
+reﬂecting the broader complexity of real signaling networks
+where species may interact through feedback loops or operate
+on different timescales. The artiﬁcial datasets therefore serve
+as a good sanity-check regime, where the model performs well
+precisely because the dynamics are fully tractable, the feature-
+target dependencies are unambiguous, and the ground truth is
+exactly known.
+IV. CONCLUSION
+In this work, we developed a generative framework that
+synthesizes single-cell proteomics datasets through a modular
+and reusable pipeline. By combining controlled randomization
+of initial conditions, kinetic parameters, sampling schemes,
+and measurement noise within an ODE-based model of a
+signaling pathway, the framework produces heterogeneous,
+cell line and treatment-speciﬁc datasets with known ground-
+truth dynamics. These synthetic datasets can therefore be used
+to train and benchmark predictive models.
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 3, 2026. 
+; 
+https://doi.org/10.64898/2026.12.02.770530
+doi: 
+bioRxiv preprint 
+
+
+PREPRINT SUBMITTED TO IEEE TRANSACTIONS ON COMPUTATIONAL BIOLOGY AND BIOINFORMATICS
+8
+Despite these advantages, the framework has three main
+limitations that should be considered when interpreting the
+generated data. First, its mechanistic model captures only a
+subset of the biological processes underlying real proteomic
+responses, omitting much of the broader regulatory complexity
+of cellular signaling. Second, detailed reaction networks that
+distinguish multiple molecular forms, such as unphosphory-
+lated, phosphorylated, and complexed species, may exceed the
+resolution of experimental measurements, since real proteomic
+readouts often collapse several modeled species into a single
+marker. Third, treatments are implemented as user-deﬁned per-
+turbations, and their effectiveness depends on prior knowledge
+of which targets should be perturbed and how. Poorly chosen
+perturbations may therefore fail to produce distinguishable or
+physiologically plausible responses.
+These limitations also deﬁne clear directions for future
+development. Future work will extend the framework toward
+more biologically complete models by incorporating additional
+pathways, explicit drug–target interactions, and more realistic
+perturbation schemes. Overall, the proposed framework pro-
+vides a valuable testbed for methodological development and
+benchmarking in single-cell proteomics.
+CONFLICTS OF INTEREST
+The authors declare that there are no conﬂicts of interest
+related to this work.
+DATA AVAILABILITY
+Supplementary material provides the full, uncondensed
+main-text
+tables
+(Supplementary
+Tables
+S1–S6).
+Source
+code:
+https://github.com/cristiano-campos/
+scProteomics-GenerativeModel_app/releases/tag/v1.0.0.
+Datasets
+(Google
+Drive):
+raw
+https://drive.google.com/
+drive/folders/1PwIticcDRkP_giSZEQaqHniLytRduQBJ?usp=
+sharing,
+processed
+https://drive.google.com/drive/folders/
+1y2sd78wUb6B3XcgBNOxoAnMkWVOdbm99?usp=sharing;
+these will be deposited on Zenodo with a permanent DOI
+upon publication.
+AUTHOR CONTRIBUTIONS STATEMENT
+C.A.M.R. and M.S.R. designed the study; C.A.M.R. ran the
+experiments; C.A.M.R. and C.G.S.C. developed the code and
+repository; all authors analyzed the results and reviewed the
+manuscript.
+ACKNOWLEDGMENTS
+This work was supported by the São Paulo Research Foun-
+dation (FAPESP: 2024/19180-3), Instituto de Computação,
+UNICAMP.
+GENERATIVE AI STATEMENT
+Generative AI models GPT-5.x (OpenAI) and Claude Opus
+4.x (Anthropic) were used for coding assistance and to support
+manuscript revision. No AI tools were used to generate the
+scientiﬁc content or to write the substantive text of the
+manuscript sections.
+REFERENCES
+[1] V. Petrosius and E. M. Schoof, “Recent advances in the ﬁeld of single-
+cell proteomics,” Translational Oncology, vol. 27, p. 101556, Jan. 2023.
+[2] L. Qian et al., “Ai-empowered perturbation proteomics for complex
+biological systems,” Cell Genomics, vol. 4, no. 11, p. 100691, Nov.
+2024.
+[3] M. Rahmatbakhsh, A. Gagarinova, and M. Babu, “Bioinformatic anal-
+ysis of temporal and spatial proteome alternations during infections,”
+Frontiers in Genetics, vol. 12, Jul. 2021.
+[4] B. N. Kholodenko, “Cell-signalling dynamics in time and space,” Nature
+Reviews Molecular Cell Biology, vol. 7, no. 3, pp. 165–176, Feb. 2006.
+[5] A. Procopio et al., “Combined mechanistic modeling and machine-
+learning approaches in systems biology – a systematic literature review,”
+Computer Methods and Programs in Biomedicine, vol. 240, p. 107681,
+Oct. 2023.
+[6] Z. Bar-Joseph, A. Gitter, and I. Simon, “Studying and modelling
+dynamic biological processes using time-series gene expression data,”
+Nature Reviews Genetics, vol. 13, no. 8, pp. 552–564, Jul. 2012.
+[7] J. Ding, N. Sharon, and Z. Bar-Joseph, “Temporal modelling using
+single-cell transcriptomics,” Nature Reviews Genetics, vol. 23, no. 6,
+pp. 355–368, Jan. 2022.
+[8] Z. R. Thornburg et al., “Fundamental behaviors emerge from simulations
+of a living minimal cell,” Cell, vol. 185, no. 2, pp. 345–360.e28, 2022.
+[9] ——, “Bringing the genetically minimal cell to life on a computer in
+4D,” Cell, vol. 189, no. 9, pp. 2582–2597.e27, 2026.
+[10] H. Sun et al., “Generative machine learning unlocks the ﬁrst proteome-
+wide image of human cells,” bioRxiv, 2026.
+[11] A. Gabor et al., “Cell-to-cell and type-to-type heterogeneity of signaling
+networks: insights from the crowd,” Molecular Systems Biology, vol. 17,
+no. 10, Oct. 2021.
+[12] R. Ahmad and B. Budnik, “A review of the current state of single-
+cell proteomics and future perspective,” Analytical and Bioanalytical
+Chemistry, vol. 415, no. 28, pp. 6889–6899, Jun. 2023.
+[13] P. Dibaeinia and S. Sinha, “SERGIO: A single-cell expression simulator
+guided by gene regulatory networks,” Cell Systems, vol. 11, no. 3, pp.
+252–271.e11, 2020.
+[14] R. Cannoodt et al., “Spearheading future omics analyses using dyngen, a
+multi-modal simulator of single cells,” Nature Communications, vol. 12,
+no. 1, p. 3942, 2021.
+[15] A. Pratapa et al., “Benchmarking algorithms for gene regulatory network
+inference from single-cell transcriptomic data,” Nature Methods, vol. 17,
+no. 2, pp. 147–154, 2020.
+[16] C. Lüders, T. Sturm, and O. Radulescu, “ODEbase: a repository of ODE
+systems for systems biology,” Bioinformatics Advances, vol. 2, no. 1, p.
+vbac027, 2022.
+[17] C. A. Hunter and S. A. Jones, “IL-6 as a keystone cytokine in health
+and disease,” Nature Immunology, vol. 16, no. 5, pp. 448–457, 2015.
+[18] M. Cargnello and P. P. Roux, “Activation and function of the MAPKs
+and their substrates, the MAPK-activated protein kinases,” Microbiology
+and Molecular Biology Reviews, vol. 75, no. 1, pp. 50–83, 2011.
+[19] A. Singh, A. Jayaraman, and J. Hahn, “Modeling regulatory mechanisms
+in il-6 signal transduction in hepatocytes,” Biotechnology and Bioengi-
+neering, vol. 95, no. 5, pp. 850–862, Jun. 2006.
+[20] C. Y. Ung et al., “Simulation of the regulation of egfr endocytosis and
+egfr-erk signaling by endophilin-mediated rhoa-egfr crosstalk,” FEBS
+Letters, vol. 582, no. 15, pp. 2283–2290, May 2008.
+[21] G. R. Smith and D. P. Shanley, “Computational modelling of the
+regulation of insulin signalling by oxidative stress,” BMC Systems
+Biology, vol. 7, no. 1, p. 41, 2013.
+[22] J. J. Hornberg et al., “Control of mapk signalling: from complexity to
+what really matters,” Oncogene, vol. 24, no. 36, pp. 5533–5542, Jun.
+2005.
+[23] R. A. Groeneveld and G. Meeden, “Measuring skewness and kurtosis,”
+The Statistician, vol. 33, no. 4, p. 391, Dec. 1984.
+[24] V. W. Berger and Y. Zhou, “Kolmogorov–smirnov test: Overview,” Sep.
+2014.
+[25] F. Santambrogio, “Euclidean, metric, and Wasserstein gradient ﬂows: an
+overview,” Bulletin of Mathematical Sciences, vol. 7, no. 1, pp. 87–154,
+Mar. 2017.
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 3, 2026. 
+; 
+https://doi.org/10.64898/2026.12.02.770530
+doi: 
+bioRxiv preprint 

@@ -1,0 +1,1516 @@
+SpatialCell-JEPA: do pathology foundation-model cell
+embeddings already encode neighborhood context?
+Sunho Park1, Max Van Belkum2,3, Minji Kim4, Jean R. Clemenceau1, Seock-Jin Chung1,
+Yoon Ho Choi5, Sung Hak Lee6, Tae Hyun Hwang1
+1Section of Surgical Research, Vanderbilt University Medical Center, Nashville, TN, USA
+2Medical Scientist Training Program, Vanderbilt University School of Medicine, Nashville, TN, USA
+3Department of Pathology, Microbiology and Immunology, Vanderbilt University Medical Center, Nashville,
+TN, USA
+4Department of Biomedical Engineering, Vanderbilt University, Nashville, TN, USA
+5Artificial Intelligence Research Center, Hallym University Chuncheon Sacred Heart Hospital, 77 Sakju-ro,
+Chuncheon 24253, Republic of Korea
+6Department of Hospital Pathology, Seoul St. Mary’s Hospital, College of Medicine, The Catholic University
+of Korea, Seoul, Republic of Korea
+Abstract
+A cell in tissue is best understood in its spatial context: in a tumor microenviron-
+ment, what a cell is doing depends not only on its own state but also on which cells
+surround it. We set out to use that context to improve cell typing in hematoxylin
+and eosin (H&E) images. Borrowing the prediction objective of joint-embedding
+predictive architectures (JEPA), we train a predictor to estimate a cell’s frozen
+foundation-model embedding, together with a heteroscedastic noise term, from its
+spatial neighbor cells, and evaluate on patient-held-out cell typing across twelve
+Visium HD slides. It did not improve typing: the neighbor-derived estimate types
+cells as well as the cell’s own embedding (macro-F1, the F1 score averaged over
+tumor, immune and stromal cells: 0.619 against 0.616 with a logistic probe at a
+56 µm crop); in all eight settings, four probe variants at each of two crops (the
+bigger one with a separately configured predictor), their difference stays within
+±0.011 at 90 percent confidence, and a predictor trained on a second foundation
+model differs by −0.0022. Two measurements on the main foundation model point
+to why. The predictor’s attention is local: it uses about seven of its thirty-six context
+cells, at a weighted mean distance inside the half-width of the crop the embedding
+was computed from. A cell-only embedding, computed from the same crop with
+the encoder allowed to see only the patches on and around the cell, types worse and
+knows little more about its neighbors’ types than the cell’s own type implies, and
+adding back the neighborhood estimate, computed with the target masked out of its
+neighbors’ crops, restores the typing score. Local differences remain, however. We
+grouped cells by how many of their eight nearest neighbors share their reference
+cell type, assigned from the matched spatial transcriptomics; because the grouping
+uses these reference types, it is a diagnostic, not something a deployed model could
+compute. Where no neighbor shares the cell’s type, the estimate types worse than
+the cell’s own embedding under both a linear and a nonlinear probe. Where all
+neighbors do, it types better under the nonlinear probe. The estimate is therefore a
+reading of the neighborhood, not a copy of the cell; the uncertainty it reports is,
+on average, higher at interfaces than in uniform tissue. The failure has a simple
+explanation, which our title asks about: as far as cell types can show, the main
+foundation model’s cell embedding already carries its neighborhood context. What
+a separate reading of the neighbors changes is local rather than global.
+40th Conference on Neural Information Processing Systems (NeurIPS 2026). Workshop: Interpretability for Discovery.
+arXiv:2612.06501v1  [cs.LG]  3 Dec 2026
+
+
+1
+Introduction
+The tumor microenvironment is a spatially organized ecosystem in which cancer cells interact with
+immune cells, fibroblasts, endothelial cells and extracellular matrix, and those interactions bear on
+tumor growth, immune evasion and response to treatment, so a cell is better understood together
+with the cells around it than in isolation. Hematoxylin and eosin (H&E) staining is performed on
+essentially every resected tumor as part of diagnosis, so H&E sections exist at a scale no molecular
+assay matches and carry the cellular morphology and tissue architecture that spatial analysis needs.
+What is missing is a per-cell representation from H&E informative enough for downstream analysis
+such as cell typing. We set out to add the neighborhood to such a representation and so improve cell
+typing; this paper reports that it did not, and why.
+Histopathology foundation models offer one route to such a representation, producing transferable
+embeddings from image crops without task-specific labels [1, 2]. Many are trained with view-
+invariance objectives, contrastive or self-distillation [3], by encouraging augmented views of an
+image to agree, which makes the objective depend on the augmentations chosen: transformations
+meant to remove nuisance variation can also suppress biologically meaningful morphology, and under
+contrastive training cells that differ only in ways an augmentation preserves may still be treated as
+negatives. Joint-embedding predictive architectures (JEPAs) take a different route [4, 5]. Rather
+than defining similarity through augmented pairs or reconstructing pixels, they predict the latent
+representation of a hidden target from its visible context. What that objective rewards is structure at
+a scale larger than the target: to predict what is hidden, the encoder has to represent how a region
+coheres, so the learned features carry global layout and semantic context rather than local texture
+alone.
+We borrow that objective but keep the encoder fixed, training only a predictor that estimates a cell’s
+embedding from its neighbors’ embeddings, the cell’s own being withheld; the estimate is a reading
+of the neighborhood that can be added to the cell’s own embedding for typing. A fixed encoder
+keeps the comparison clean: a jointly trained encoder would move the cell’s own embedding too,
+confounding what the neighborhood adds with what adaptation did. We compare the estimate with
+the cell’s own embedding, alone and combined, on patient-held-out cell typing (Section 3.1). To
+explain why it does not help, we measure where the predictor’s attention falls, mask the target out
+of its neighbors’ crops, since a neighbor’s crop often also contains the target, and test a cell-only
+embedding, in which the encoder sees only the patches on and around the cell, alone and with the
+masked estimate added back (Section 3.2). Finally, we compare the two as representations and ask
+whether typing, and the uncertainty the predictor reports, differ between uniform tissue and the
+interfaces between cell types (Section 3.3).
+2
+Method
+2.1
+From JEPA to cells
+A JEPA predicts the embedding of a masked region from the embeddings of the visible regions. We
+apply the same idea with cells in place of image patches, and call it SpatialCell-JEPA. The target is a
+single cell’s frozen embedding, and the context is the embeddings of its nearest neighbor cells, with
+the target cell excluded from its own context. Unlike the image case, the main design does not mask
+pixels: the target embedding is computed in the usual way and is withheld only from the context set.
+2.2
+Predictor
+Let mi denote the frozen embedding of cell i, pooled over the convex hull of its segmented nucleus
+from a 56 µm crop as in Figure 1. A transformer predictor g, drawn in Figure 2 and specified in
+Appendix A, maps the context to an estimate of the target, with positions entering through a shift-
+invariant Fourier encoding relative to the target (56 µm predictor only; Appendix A). Cross-attention
+is used: the target query reads the context tokens, while context tokens cannot read the target. Each
+training sample has a single target, as at inference, so no other target’s position can reach its prediction
+(Appendix A).
+The predictor has two outputs. It reads the frozen embeddings mj of the neighbors j ∈N(i), where
+N(i) denotes the Kc cells nearest to i by centroid distance, excluding i itself, together with their
+positions xj −xi relative to the target. From these it returns a mean µi, which lives in the same
+D-dimensional space as mi and is the estimate evaluated throughout this paper, and a log-variance
+2
+
+
+10 µm
+Figure 1: How the frozen embedding mi is built, drawn on a held-
+out slide at the scale the encoder actually sees. The field is one crop:
+nominally 56 µm, realized as 224 pixels at 0.2522 µm per pixel, or
+56.5 µm. The encoder is a patch-14 vision transformer, so that crop is
+16×16 = 256 patch tokens of 3.53 µm, drawn as the lattice; a nucleus
+spans several of them. The target cell carries its raw segmentation
+contour (solid, 41 vertices) and the convex hull of that contour (dashed,
+14 vertices), and is marked as the target. The hull is the pooling region:
+each patch is weighted by the fraction of its area inside the hull, and
+mi is that weighted mean of the patch tokens. Appendix A gives the
+weighting in full. Cells outlined in orange are among the Kc = 36
+nearest neighbors that form the context: for this cell 18 of the 36 fall
+inside the crop and 18 lie outside it, so what the predictor is given is
+wider than the crop, while what it attends to lies mostly within it, as
+Section 3.2 shows.
+log σ2
+i of the same width, one value per embedding dimension, so the noise model is diagonal and
+heteroscedastic. The predictor is fitted by maximum likelihood under a diagonal Gaussian, which for
+a batch B and embedding dimension D gives, up to an additive constant,
+L =
+1
+|B|
+X
+i∈B
+D
+X
+d=1
+1
+2
+" mid −µid
+2
+σ2
+id
++ log σ2
+id
+#
+.
+(1)
+At the optimum σ2
+id tracks the residual variance the neighborhood cannot account for, so it estimates
+how predictable a cell is from its context rather than being a free parameter. We call it context-
+predictability: aleatoric in the sense of Kendall and Gal [6], irreducible ambiguity in the neighborhood
+rather than uncertainty about the predictor’s own weights.
+3
+Experimental results
+The predictor is trained on 11.9 million cells from 31 in-house H&E whole-slide images of gastric
+cancer treated with immune checkpoint inhibitors, and evaluated on 12 Visium HD slides from the
+same disease setting sharing no patient with the training set. Embeddings come from H-optimus-0 [7],
+a frozen vision transformer of the DINOv2 family [3] with a 1536-dimensional output, which carries
+the main result; Appendix D repeats the comparison on Virchow2 [8], training-free at both crops
+and trained at the narrower one. Embeddings are computed at a 56 µm crop and, as a replication,
+a bigger 112 µm crop (448 pixels), each with its own predictor. Nuclei on the training slides were
+segmented with CellViT++ [9]; on the Visium HD slides we use the HoverFast [10] nuclei from which
+the cell-type labels were built, so every labeled cell is the cell we embed. Where both segmenters
+were run on the same tissue, matched nuclei lie a median of 0.25 to 0.36 µm apart (Appendix A).
+The encoder is fixed in every main result; only the predictor is trained. Typing is measured by
+leave-one-patient-out (LOPO) cross-validation over the 12 slides, with a multinomial logistic probe
+fitted inside each fold on 12,000 cells per slide at a fixed regularization strength, scored by macro-F1
+over the three classes, for which chance is 0.333.
+Visium HD captures messenger RNA on a continuous array of 2 µm squares [11], finer than a cell, so
+transcripts can be grouped into cells rather than into spots that mix several. Nuclei were segmented on
+the stained image and each was expanded by 5 to 6 µm to claim the surrounding bins [12], transcripts
+inside each expanded nucleus were pooled, and each cell was typed by strict per-cell marker gating,
+with cells too sparse to resolve left unassigned. We use the coarsest level of that label set, three
+classes: tumor, immune and stromal. The labels are therefore derived from RNA measured on the
+same tissue section as the image, and no label is used in training the predictor.
+Five arms share the same cells, folds and probe; Section 3.2 adds two re-embedded variants. The arm
+m uses the cell’s own embedding. The arm µ uses the predictor’s estimate, which never observes the
+target cell’s embedding. The arm m ⊕µ concatenates them. The residual arm m −µ is the part of
+the embedding the neighborhood fails to explain. The arm nbr replaces the learned predictor with the
+arithmetic mean of the same neighbors, and requires no training.
+3
+
+
+3.1
+Does the neighborhood improve cell typing?
+Table 1: Cell typing, 56 µm crop. Macro-F1, LOPO over 12 slides. Logistic probe on unprojected
+features (pca0), directly or after a Nystroem kernel map; inverse regularization C = 0.01, fixed.
+∆= µ −m paired per fold; ⋆= p < 0.05 (11/12 folds). Bigger crop, all four readouts: Appendix B.
+readout
+m
+µ
+∆
+logistic/pca0
+0.6159
+0.6191
++0.0032
+nystroem/pca0
+0.6174
+0.6242
++0.0068⋆
+Table 1 gives the comparison at the 56 µm crop; Appendix B extends it to a bigger crop and all four
+readouts. The neighbor-derived estimate µ, formed with the target’s own embedding withheld from
+its context set, types equivalently to that embedding m: the twelve-fold paired difference lies between
+−0.0042 and +0.0068 macro-F1 across the eight entries of Table 2, and every 90 percent confidence
+interval lies within 0.011 of zero, so equivalence within ±0.02, the gain we had set in advance as
+the bar for an improvement, holds in all eight (two one-sided tests, p ≤0.0004). The one entry at
+p < 0.05, +0.0068 under the Nystroem readout, is a third of that margin: µ matches m and is at
+most marginally better. The bigger crop is a replication rather than a controlled crop-size contrast,
+because its predictor also differs in depth (2 vs. 4 layers) and position encoding (relative vs. absolute)
+(Appendices A and B). A cell’s three-class identity is thus recoverable from its neighbors’ embeddings
+about as well as from its own. In the fifth of held-out cells where the probe on m has the lowest
+decision margin, µ gains +0.0167 macro-F1 at 11 of 12 folds and, under the logistic readout, no
+other quintile exceeds its detectable effect; because the quintiles are cut on m’s own margin, this
+favors µ by construction and does not make µ the better representation (Appendix K). We also tested
+a training-free alternative on the same cells and folds. At the 56 µm crop, the arithmetic mean of the
+same 36 neighbors types at 0.6063 and 0.6049 in the two unprojected readouts, trailing the learned
+estimate by 0.0128 and 0.0193 at 9 of 12 folds and falling nominally below the cell’s own embedding
+as well (Appendix L). The learned predictor is thus nominally ahead of a plain average, by less than
+0.02 and below what the design can detect.
+Adding µ to m, the most direct test of our aim, does not help. If m and µ each carried type information
+the other lacks, a probe given both should beat the better single arm; it does not. Under the Nystroem
+readout the concatenation beats m (+0.0050, 12 of 12 folds) but by less than µ alone does (+0.0068).
+At the 56 µm crop, under the logistic readout, m ⊕µ reaches 0.6143 macro-F1 against 0.6191 for µ
+alone and 0.6159 for m alone, below both; across all four readouts it never beats the better single arm
+by more than 0.0001. The residual m −µ types at 0.5490 (Appendix L), below either arm but well
+above the 0.333 chance level.
+Neither result is an artifact of the readout. Projecting every arm to 64 principal components equalizes
+input width, so a concatenation cannot win on dimension alone, and a Nystroem kernel approximation
+in place of the linear probe allows a nonlinear boundary; neither changes the picture (Appendix B),
+and in an earlier configuration no difference between the two projections was significant (Appendix
+C). Nor is the result specific to one encoder. A predictor trained on Virchow2 at the 56 µm crop gives
+µ −m = −0.0022, with six of twelve folds up, and, under a different probe setting, concatenating
+the mean of the 12 nearest neighbors’ embeddings to m moves macro-F1 by −0.0038 to +0.0010
+on both encoders and both crops, none significant (Appendix D). Section 3.2 asks why reading the
+neighbors adds so little.
+3.2
+Why reading the neighbors adds little: the context is already in the embedding
+We read the first-layer cross-attention of the trained predictor over the 36 context cells it is given,
+on four held-out slides (Appendix J). It uses few of them, and near ones: the attention entropy
+corresponds to an effective context of 7.35 cells, six neighbors carry 86 percent of the mass, the
+most-attended neighbor is among the eight nearest in 95 percent of cells, and the attention-weighted
+mean distance is 13.6 µm against 27.0 µm unweighted, well inside the 28 µm half-width of the
+crop the embedding was computed from. Conversely, m sees those neighbors: its patch tokens
+have attended over the whole crop, so the neighbors inside it are visible to m through the encoder’s
+self-attention. Retraining with 12 context cells instead of 36 moves typing by −0.0008, below the
+effect the test can resolve, as expected if about seven are used (Appendix H).
+4
+
+
+Cells are assigned to the nearest node of a 112 pixel grid and encoded in one forward pass over a
+224 pixel crop, so a neighbor’s embedding is pooled from patch tokens that have attended over a
+region that usually contains the target. Masking tests whether µ matches m only by copying the
+target through these shared crops. For every evaluation cell we re-embedded each neighbor whose
+crop contains the target with the target’s patch tokens (those within 4 µm of its hull) removed from
+attention in every block, which changes on average 24 of the 36 context embeddings, and retrained the
+predictor on masked context (Appendix F). Masking lowers µ’s typing by 0.0047 macro-F1 against a
+predictor retrained on unmasked context (lower in 10 of 12 folds), and the paper’s predictor applied
+to masked context loses 0.0054, so part of µ’s score did come from the target; removing as many
+patches away from the target changes nothing (+0.0000). The masked µ still adds nothing to m:
+m ⊕µ types at 0.6146 against 0.6159 for m (−0.0014, higher in 6 of 12 folds), even with the target
+masked out.
+The converse test removes the neighborhood from the cell. The embedding m pools patch tokens
+over the cell’s nucleus, and those tokens have attended over the whole crop. The cell-only embedding
+mcell(r) pools the same tokens from the same crop, with every patch farther than r µm from the
+nucleus removed from attention, so the encoder sees little beyond the cell (Appendix G). It lowers
+typing from 0.6159 to 0.5876 at r = 4 (lower in 11 of 12 folds, meeting our pre-set criterion of
+a 0.02 drop in at least 8 of 12), and less as more is kept (0.6128 at 14 µm). Adding the masked
+µ restores 0.6120, not distinguishable from m. A ridge probe for the type fractions of the eight
+nearest neighbors scores R2 = 0.447 from m but 0.255 from the cell-only embedding, near the 0.246
+reached from the cell’s own label alone. As far as cell types can show, the context is in the cell’s own
+embedding.
+3.3
+Different representations, and differences between neighborhoods
+Section 3.2 accounts for the average and not for the variation around it. Pooled over all held-out cells,
+µ and m type alike (Section 3.1); grouped by the composition of the neighborhood, µ is better in
+uniform tissue under the nonlinear readout and worse where none of a cell’s neighbors shares its type.
+Equivalent typing does not imply equivalent representations. Measured on the same 12 slides, 30,000
+cells each, µ reaches a median cosine of 0.809 to the cell’s own embedding, 0.734 once each slide’s
+mean is removed, and reconstructs it with R2 = 0.532, or 0.511 within slide: it shares most of m’s
+direction but explains only about half the cell-to-cell variation, and supports the same three-class
+decision without being a copy.
+Grouping cells by the tissue they sit in shows where µ and m differ. For each held-out cell we
+take the fraction of its eight nearest neighbors carrying the same reference type. The extremes are
+recognizable configurations: a cell whose neighbors all share its type sits inside a tumor nest, an
+immune aggregate or a stromal band, while a cell with no neighbor of its own type is at an interface
+or infiltrating. We call these strata homogeneous (uniform tissue) and unmatched, and the rest mixed;
+the unmatched stratum is 52 percent immune against a cohort rate of 19 percent (medians over folds).
+The grouping reads the reference labels of the held-out cells, so it is a diagnostic of where the estimate
+succeeds, not a selection a deployed method could make, and the unmatched stratum is small, about 4
+percent of cells. Write σ2 for the mean of σ2
+id over the embedding dimensions; the typing difference
+and σ vary in opposite directions across the strata. Under the Nystroem readout, in uniform tissue µ
+gains 0.0265 macro-F1 over m in 11 of 12 folds, at the lowest σ of the three strata; in the unmatched
+stratum µ falls 0.0192 below m in 12 of 12 folds and σ rises, 0.403 against 0.378. On that readout the
+ordering is monotone, every contrast exceeds the smallest effect the design can detect, and the gain
+in uniform tissue replicates when the grouping uses 36 neighbors (Appendix M). Under the logistic
+readout only the loss in the unmatched stratum is detectable, −0.0205 in 11 of 12 folds; the gain in
+uniform tissue, +0.0061, falls below its own detectable effect. Under the Nystroem readout the same
+appendix breaks the contrast down by class: the gain in uniform tissue is broad, tumor +0.0204 recall
+in 11 of 12 folds and immune +0.0154 in 10 of 12, while the loss falls on unmatched cells, stromal
+−0.0418, lower in 11 of 12 and tied in the twelfth. For typing, neighborhood information helps where
+the tissue is uniform, detectably so under the nonlinear readout, and misleads at interfaces; σ, which
+uses no labels, tracks that split on average.
+5
+
+
+4
+Discussion and limitations
+Reading a cell’s neighbors with a JEPA-style predictor did not improve cell typing, and the reason
+answers our title’s question: as far as three-class typing can resolve it, the H-optimus-0 cell embedding
+at the 56 µm crop already contains the neighborhood context a predictor reads from the surrounding
+cells. Adding that context to the cell’s own embedding does no better than the better of the two
+alone at the 56 µm crop (Section 3.1), and the cell-only embedding loses typing that the masked
+neighborhood estimate gives back (Section 3.2). The shared crops leak target information into µ; that
+leak can only raise the score of µ, and with it removed m ⊕µ stays at the level of m (Section 3.2).
+Changing the encoder is the other way to add context besides a predictor, and our one attempt did not
+work: adapting H-optimus-0 with low-rank adapters on the same predictive objective, at the 112 µm
+crop and on a corpus that includes sections from 8 of the 12 evaluation patients, did not improve
+macro-F1 under the same leave-one-patient-out folds (−0.0027, 6 of 12 folds up; Appendix E). The
+run improved held-out negative log-likelihood (Equation 1, up to a constant, so it can be negative)
+from −234 after its first epoch to a best of −500, so it learned its objective without converting that
+into cell-type discriminability: a misalignment between context-predictability and the property we
+measure, not a demonstration that encoder adaptation cannot help. One untuned run that adapted
+the encoder with the cell-type labels themselves, the most favorable case, moved patient-held-out
+macro-F1 by +0.0023 (7 of 12 folds, p = 0.57, minimum detectable effect about 0.016; Appendix
+E), so we found little for an encoder change to recover on this cohort.
+Unlike a JEPA, the main design keeps the encoder fixed, so the predictor is the artifact we report
+rather than scaffolding. That choice gives up representation learning, but it gives the comparison a
+fixed reference and supplies σ, which a frozen encoder does not provide on its own.
+The difference between strata plausibly reflects the tissue: a neighbor-derived description is informa-
+tive where tissue is locally uniform and misleading where a cell is the exception. What the learned
+predictor adds is a reading of the neighbors that types nominally better than their plain average, and a
+σ that uses no labels and is, on average, higher at interfaces than in uniform tissue. That holds for
+groups of cells rather than single cells: per cell, σ tracks neighborhood mixing only weakly, at a rank
+correlation of 0.106 against 0.341 with the embedding norm (Appendix M).
+The failure could also reflect a ceiling on typing rather than on the representation, a possibility
+attention cannot test. In an earlier configuration, a random split instead of a patient-held-out one
+raises macro-F1 on m from 0.596 to about 0.71 (Appendix L), so the labels allow much higher scores
+and the patient-held-out score is not capped by label noise alone.
+The limits are these. The evaluation is twelve patients from one institution, one assay and three
+classes, so neither the ceiling nor the effect sizes should be extrapolated. Context is measured here
+only through cell types, the cell’s own three-class type and the types of its eight nearest neighbors;
+whether the embedding also carries finer properties of the neighborhood, such as cell states or spatial
+arrangement, is not tested. One margin is smaller than what the design can detect: the reduced-
+context test has a minimum detectable effect of 0.0085 against a margin of 0.005 (Appendix H),
+so it establishes the absence of a large effect, not of an effect. The attention measurement covers
+H-optimus-0 at the 56 µm crop. The cell-only test masks most of the crop, far from the encoder’s
+training regime, and part of its drop may be slide-level staining signal (Appendix G). The random-
+split ceiling rests on two draws, and the per-class and slide-composition analysis (Appendix I) is a
+slide-level split with six slides per stratum. And the labels themselves carry error: RNA is an indirect
+readout of cell identity, and Visium HD measures 2 µm bins, so a cell-level type required segmenting
+nuclei, expanding them and pooling bins within them before any label was assigned.
+References
+[1] Richard J. Chen et al. Towards a general-purpose foundation model for computational pathology.
+Nature Medicine, 30(3):850–862, 2024. doi: 10.1038/s41591-024-02857-3.
+[2] Eugene Vorontsov et al. A foundation model for clinical-grade computational pathology
+and rare cancers detection.
+Nature Medicine, 30(10):2924–2935, 2024.
+doi: 10.1038/
+s41591-024-03141-0.
+[3] Maxime Oquab, Timothée Darcet, Théo Moutakanni, Huy Vo, Marc Szafraniec, Vasil Khalidov,
+Pierre Fernandez, Daniel Haziza, Francisco Massa, Alaaeldin El-Nouby, Mahmoud Assran,
+6
+
+
+Nicolas Ballas, Wojciech Galuba, Russell Howes, Po-Yao Huang, Shang-Wen Li, Ishan Misra,
+Michael Rabbat, Vasu Sharma, Gabriel Synnaeve, Hu Xu, Hervé Jegou, Julien Mairal, Patrick
+Labatut, Armand Joulin, and Piotr Bojanowski. DINOv2: Learning robust visual features
+without supervision. Transactions on Machine Learning Research, 2024. arXiv:2304.07193.
+[4] Mahmoud Assran et al. Self-supervised learning from images with a joint-embedding predictive
+architecture. In CVPR, 2023.
+[5] Adrien Bardes, Quentin Garrido, Jean Ponce, Xinlei Chen, Michael Rabbat, Yann LeCun,
+Mahmoud Assran, and Nicolas Ballas. Revisiting feature prediction for learning visual repre-
+sentations from video. Transactions on Machine Learning Research, 2024. arXiv:2404.08471.
+[6] Alex Kendall and Yarin Gal. What uncertainties do we need in Bayesian deep learning for
+computer vision? In Advances in Neural Information Processing Systems (NeurIPS), 2017.
+arXiv:1703.04977.
+[7] Charlie Saillard, Rodolphe Jenatton, Felipe Llinares-López, Zelda Mariet, David Cahané,
+Eric Durand, and Jean-Philippe Vert. H-optimus-0, 2024. URL https://github.com/
+bioptimus/releases/tree/main/models/h-optimus/v0.
+[8] Eric Zimmermann et al. Virchow2: Scaling self-supervised mixed magnification models in
+pathology. arXiv preprint arXiv:2408.00738, 2024.
+[9] Fabian Hörst, Moritz Rempe, Helmut Becker, Lukas Heine, Julius Keyl, and Jens Kleesiek.
+CellViT++: Energy-efficient and adaptive cell segmentation and classification using foundation
+models. arXiv preprint arXiv:2501.05269, 2025. doi: 10.48550/arXiv.2501.05269.
+[10] Petros Liakopoulos, Julien Massonnet, Jonatan Bonjour, Medya Tekes Mizrakli, Simon Gra-
+ham, Michel A. Cuendet, Amanda H. Seipel, Olivier Michielin, Doron Merkler, and Andrew
+Janowczyk. HoverFast: an accurate, high-throughput, clinically deployable nuclear segmen-
+tation tool for brightfield digital pathology images. Journal of Open Source Software, 9(101):
+7022, 2024. doi: 10.21105/joss.07022.
+[11] Michelli F. de Oliveira, Juan Pablo Romero, Meii Chung, Stephen R. Williams, Andrew D.
+Gottscho, et al. High-definition spatial transcriptomic profiling of immune cell populations in
+colorectal cancer. Nature Genetics, 57:1512–1523, 2025. doi: 10.1038/s41588-025-02193-3.
+[12] Krzysztof Pola´nski, Raquel Bartolomé-Casado, Ioannis Sarropoulos, Chuan Xu, Nick England,
+Frode L. Jahnsen, Sarah A. Teichmann, and Nadav Yayon. Bin2cell reconstructs cells from high
+resolution Visium HD data. Bioinformatics, 40(9):btae546, 2024. doi: 10.1093/bioinformatics/
+btae546.
+[13] Adrien Bardes, Jean Ponce, and Yann LeCun. VICReg: Variance-invariance-covariance regular-
+ization for self-supervised learning. In International Conference on Learning Representations
+(ICLR), 2022. arXiv:2105.04906.
+Code and data availability
+The evaluation data are patient-derived tissue sections and their matched spatial transcriptomics, held
+at a single institution and not publicly available. The image encoders and the nucleus segmentation
+models are public and are cited in Section 3. The predictor and the evaluation protocol are specified
+in full in Sections 2.2 and 3 and Appendix A, covering the token construction, the position encoding,
+the attention masking, the head, the sampling rule, the optimizer settings and the probe, so the
+method is reimplementable from the paper alone. The per-fold and per-slide result tables that the
+analysis consumes, which are the files named as the source of each table in the appendices, with
+slides numbered as in Appendix N, together with the analysis code that produces them, are available
+at https://github.com/hwanglab/SpatialCell-JEPA. Those tables are aggregate statistics
+and carry no patient-level information, so every table in this paper, and the masking, cell-only and
+confidence-interval results of Section 3, can be regenerated and checked from them; what they do not
+permit is rerunning the feature extraction, which requires the images.
+7
+
+
+Responsible use
+Cell typing from H&E is a research measurement here, not a diagnostic, and the limits in Section 4
+bound where it can be trusted: one disease setting, one institution, twelve patients, and reference labels
+that are themselves derived rather than observed. Two cautions follow from the results themselves.
+The predictor’s uncertainty is on average higher where a neighbor-derived description is less reliable,
+but per cell it tracks the embedding norm more than neighborhood mixing, so it should not be used to
+accept or reject individual cells. And because the estimate degrades where a cell is a local exception,
+the cells it serves worst are unmatched stromal cells and the infiltrating immune cells that make up
+half of the unmatched group, so a downstream claim about immune phenotype should be checked
+against a molecular readout rather than taken from imaging alone.
+A
+Predictor architecture and training
+This appendix specifies the predictor g of Section 2.2. Every value is that of the two runs behind
+Table 2; where the two differ, the 56 µm run is given first.
+context tokens cannot read the target
+context cells  mj
+j ∈N(i),  |N(i)| = Kc
+relative position
+xj −xi
+target query  qi
+learned; mi excluded
+Fourier
+position encoding
+context tokens
+K,  V
+cross-attention
+×L
+prediction head
+μi, log σ2
+i
+Gaussian NLL
+target embedding mi
+withheld from the context
+Figure 2: The predictor. Context embeddings and their positions relative to the target enter as tokens;
+a learned query reads them by cross-attention, and a head emits a mean µi and a log-variance. The
+target contributes no feature, only a query token at its position, as the target-query equation below
+specifies.
+Context tokens.
+The predictor works on tokens of width dp = 384. Each context cell j ∈N(i)
+contributes one,
+cj = Wc mj + PE
+ xj −xi
+
++ sctx,
+j ∈N(i),
+(2)
+where Wc ∈Rdp×D projects from the frozen embedding dimension D = 1536 of H-optimus-0, and
+sctx ∈Rdp is a learned embedding shared by all context tokens. Coordinates enter as offsets to the
+target, so the encoded geometry is translation invariant by construction rather than by augmentation.
+This holds for the 56 micron predictor; the 112 micron predictor of Table 2 encodes absolute positions.
+Position encoding.
+Positions are encoded by random Fourier features,
+PE(u) = Wp
+sin
+ 2πΩ⊤u/λ
+
+cos
+ 2πΩ⊤u/λ
+
+
+,
+Ω∈R2×F , F = 32, λ = 64 µm.
+(3)
+The frequency matrix Ωhas standard normal entries, is drawn once and held fixed; only Wp ∈Rdp×2F
+is trained. The length scale λ divides the coordinates before the sinusoids and so fixes the range over
+which position stays legible.
+8
+
+
+Target query.
+The target contributes a single token carrying no feature,
+qi = z + PE(0) + stgt,
+(4)
+with z ∈Rdp a learned mask token and stgt its own slot embedding, which is what distinguishes it
+from a context token sitting at the same coordinates. The target embedding mi is therefore never an
+input to the network; it enters only through the loss.
+Attention.
+The Kc context tokens and the target query pass through an L-layer pre-norm trans-
+former encoder with 8 heads, feed-forward width 4dp and dropout 0.1, with L = 2 at the 56 µm crop
+and L = 4 at 112 µm. A boolean mask stops the context and the other targets from attending to a
+target token, while each token keeps its own self-edge, since a fully masked attention row leaves the
+softmax undefined. Blocking only the direct target-to-target edge is not sufficient at depth greater
+than one: with context-to-target edges open, the context absorbs the target positions in the first layer
+and a target reads them back in the second. We confirmed the two-hop path by perturbing one target’s
+position and measuring the change at the others, and the fully blocked variant is used in every run
+reported here. The mask matters only when targets share a neighborhood, which the reported runs
+never do.
+Heads.
+Writing hi for the encoder output at the target query, two linear maps give
+µi = Wµhi,
+log σ2
+i = clip
+ Wσhi, −7, 7
+
+,
+Wµ, Wσ ∈RD×dp.
+(5)
+The output width is pinned to D by the frozen target space. The clamp bounds each variance to
+[e−7, e7], which keeps the reciprocal in Equation 1 finite; fewer than 0.1 percent of dimensions sit at
+either end.
+Sampling.
+One training sample is one target cell together with its Kc nearest neighbors by centroid
+distance, with Kc = K −τK for K = 48 and τ = 0.25, so Kc = 36, the value quoted throughout
+the paper; each sample carries one target. Context is anchored on the target rather than on a separate
+center cell. This choice matters: under center-anchored sampling on average only 17.9 of a target’s
+own 36 nearest neighbors reach its context, so training and inference would not be reading the same
+neighborhood.
+Optimization.
+AdamW at learning rate 3 × 10−4 with weight decay 0.05, batch 256, 500 steps per
+epoch, 200 epochs, seed 0. Five percent of cells per slide are held out for validation and scored on 60
+batches per epoch. Early stopping was disabled for both reported runs, so the weights evaluated are
+the final ones rather than a selected checkpoint.
+Hull pooling, in full.
+The frozen embedding is a weighted mean over the patch tokens Pp of the
+crop, mi = P
+p wpPp/ P
+p wp, where wp is the fraction of patch p’s area falling inside the convex
+hull of the cell’s segmentation contour, taken at zero margin. For the cell drawn in Figure 1, 12 of
+the 256 patches receive nonzero weight and those weights sum to 5.5 patch equivalents. Hull and
+contour nearly coincide by construction, the hull adding 3 to 4 percent of area.
+Two segmenters.
+Training cells come from CellViT++ and evaluation cells from the HoverFast
+nuclei behind the Visium HD labels. On 12 regions of each of three evaluation slides segmented
+both ways, 8,073, 15,571 and 17,826 nuclei match, at a median centroid distance of 0.25 to 0.36
+microns, and the median cosine between their pooling weights is 0.993 to 0.995, with 9 to 11
+percent of matched nuclei below 0.9. The two differ mainly in which nuclei they detect: 9 to 11
+percent of HoverFast nuclei and 10 to 17 percent of CellViT++ nuclei have no counterpart. Source:
+20260802_220106_t2_pooling_and_segmenter_geometry.
+Figure 1 rendering caveats.
+Two properties of the figure are illustrative rather than exact, and
+were moved here from the caption. Nucleus outlines were contoured from a 0.93 µm per pixel
+segmentation mask and scaled up, so their size is accurate but their fine shape is not resolved at that
+magnification. And in production each cell is assigned to the nearest node of a tile grid rather than
+9
+
+
+being centered exactly, so the lattice phase relative to the nucleus is illustrative. The patch size, the
+crop size and the hull are exact.
+Capacity not used here.
+The module also accepts coarse region tokens at wider scales and a
+target-centered self-tile token, each with its own input projection and slot. Neither reported run
+enables either one: both are trained on per-cell context alone. We note them only because the module
+exposes them, and no result in this paper depends on either.
+B
+Cell typing, full table
+Table 2: Cell typing, H-optimus-0. Macro-F1, three classes (chance 0.333), leave-one-patient-out
+over 12 slides, 12,000 cells each, C = 0.01 fixed. ∆= µ −m paired per fold; ⋆= the one entry at
+p < 0.05 (11/12 folds, p = 0.0034). The two crop blocks are not a controlled crop-size contrast; the
+two predictors also differ in depth and position-encoding frame. Ablations: Appendix C.
+crop
+arm
+logistic/pca0
+logistic/pca64
+nystroem/pca0
+nystroem/pca64
+56 µm
+m
+0.6159
+0.6201
+0.6174
+0.6182
+µ
+0.6191
+0.6220
+0.6242
+0.6228
+∆
++0.0032
++0.0020
++0.0068⋆
++0.0045
+112 µm
+m
+0.6190
+0.6236
+0.6263
+0.6264
+µ
+0.6148
+0.6258
+0.6286
+0.6280
+∆
+−0.0042
++0.0022
++0.0023
++0.0016
+Source:
+56 µm
+from
+20260818_t2_d2_pe_typing/perel_*;
+112 µm
+from
+20260816_193412_t2_specmodel_fov112_all_readouts,
+with
+per-fold
+inputs
+in
+20260815_corpus31_typing_fov112
+and
+20260816_pe_absolute_control.
+Paired
+90
+percent
+confidence
+intervals
+and
+equivalence
+tests
+for
+all
+eight
+entries:
+20261020_camera_ready_delta_ci/delta_ci.tsv.
+C
+Readout ablations: PCA and nonlinear probes
+All four readouts of Table 2 share cells, folds, seed and C = 0.01. The pca64 columns project
+every arm to 64 principal components, fitted on the training folds only, so that a concatenated arm
+cannot win on input width alone; the nystroem columns replace the linear probe with a Nystroem
+RBF approximation followed by the same logistic regression. Paired differences between the two
+projections, same 12 slides, are small and none is significant, which supports the statement in Section
+3.1 that projection does not change the picture.
+feature set
+arm
+∆(pca64 −pca0)
+folds up
+p (Wilcoxon)
+112 µm
+m
++0.0002
+7/12
+0.850
+µ
++0.0008
+8/12
+0.233
+m ⊕µ
++0.0004
+9/12
+0.470
+56 µm
+m
++0.0015
+8/12
+0.380
+µ
+−0.0010
+5/12
+0.689
+m ⊕µ
++0.0006
+7/12
+0.622
+Source: 20260815_t2_pca_nonlinear.
+Two cautions on this table. It uses a within-fold split that trains on five slides rather than eleven,
+so its absolute values are lower than Table 2 and the two are not interchangeable; only the paired
+differences are read here. Its readout is Nystroem throughout, and its µ comes from the predictors of
+that earlier configuration, not those of Table 2.
+D
+A second foundation model
+Identical cells, folds and seed; only the feature matrix changes. nbr12 is the training-free arithmetic
+mean of the 12 nearest neighbors’ embeddings, which asks whether neighbor context adds anything
+10
+
+
+encoder
+crop
+m
+m ⊕nbr12
+paired ∆
+folds won
+p, paired t
+Virchow2
+56 µm
+0.6156
+0.6166
++0.0010
+9/12
+0.862
+Virchow2
+112 µm
+0.6165
+0.6130
+−0.0036
+7/12
+0.382
+H-optimus-0
+56 µm
+0.6169
+0.6166
+−0.0003
+8/12
+0.963
+H-optimus-0
+112 µm
+0.6230
+0.6193
+−0.0038
+6/12
+0.458
+at all without a trained predictor in the path. Adding it to the cell’s own embedding never helps by
+more than 0.0010 on either encoder or either crop width.
+Source:
+20260820_t2_virchow2_redundancy_2x2;
+the
+trained
+Virchow2
+predictor,
+20260830_t2_virchow2_replication.
+The neighbor-only arm is weaker than the cell alone on every combination, between 0.6047 and
+0.6109. This matches Appendix L, where the 36-neighbor average also nominally trails m.
+A trained predictor on the second encoder.
+The rows above use no trained predictor. We also
+trained the predictor on Virchow2 embeddings, over the same corpus of thirty-one slides with patients
+held out, at the 56 micron crop, and applied it to the same twelve evaluation slides. Its output types at
+−0.0022 against the cell’s own embedding, with six of twelve folds up, and the concatenation of the
+two at −0.0015. That is equivalence within the same ±0.02 margin (90 percent interval −0.0134 to
++0.0090), though less tight than for H-optimus-0.
+These values are not a fifth row of the table above, and four differences keep them apart. The probe
+is logistic at C = 0.01 on unreduced features, where the rows above use C = 1.0 on 64 principal
+components. It is fit on 12,000 cells per slide rather than 25,000. The Virchow2 embeddings come
+from a cache rebuilt with the same pooling code used for H-optimus-0, which the earlier Virchow2
+cache did not share. And no trained predictor exists for Virchow2 at the 112 micron crop, because
+the training corpus was cached at 56 microns alone, so the trained comparison covers one crop width
+where the training-free one covers two. We therefore give the paired difference, which is formed
+within one set of folds, and not the absolute macro-F1, which is not on the scale of the values above.
+E
+Adapting the encoder with low-rank adapters
+The main design keeps the encoder frozen. Changing the encoder is the other way to add context
+(Section 4), so we also attached low-rank adapters (rank 16, α = 32) to the query-key-value
+projections of the last two attention blocks of H-optimus-0 and trained them on the same predictive
+objective, leaving all other blocks frozen; 196,608 parameters are trainable. The adapted encoder was
+then evaluated exactly as the frozen one, same 12 slides, same leave-one-patient-out folds, with the
+earlier probe (logistic, C = 1.0, 25,000 cells per slide), so the frozen value is not that of Table 2; ±
+is the population standard deviation across the 12 folds.
+encoder, 112 µm crop
+LOPO macro-F1
+random-split macro-F1
+H-optimus-0, frozen
+0.6200 ± 0.0609
+0.7217
+H-optimus-0, adapted (LoRA)
+0.6173 ± 0.0705
+0.7251
+Source: 20260812_165416_t2_Ld60ep50_frozen_vs_adapted.
+Adaptation does not change the picture: the patient-held-out score moves by −0.0027 while the
+random-split score moves by +0.0034, so the generalization gap widens slightly rather than closing.
+Note this arm is at the 112 µm crop, not the 56 µm spec point used elsewhere, so it is evidence that
+the pattern is not specific to a frozen encoder and not a like-for-like substitute for any row of Table 2.
+Held-out negative log-likelihood fell from −234 after the first epoch to −500 at its best.
+Two properties of this run are worth recording, because both cut against the easy explanations for
+its result. It is not a collapse: the online embedding’s per-dimension standard deviation rose over
+training, from 0.595 to 0.631 against a frozen-encoder median of 0.599, and the variance hinge [13]
+was inactive at every one of the 52 epochs. And the adaptation corpus is not patient-disjoint from the
+evaluation set: 8 of the 12 evaluation patients contributed a different section of the same block to the
+84-section corpus, which if anything favors the adapted encoder. It was therefore neither degenerate
+nor patient-naive, and still did not improve.
+11
+
+
+As a favorable case for any change to the encoder we also trained it with the labels. Adapters (rank
+16, α = 32) on blocks 32 to 39 were trained together with a linear three-class head on the reference
+labels of the 11 training slides of each fold, against the same head on the frozen embedding, with
+class-balanced cross-entropy for 10,000 steps, the checkpoint chosen by validation macro-F1 on
+held-back cells of the training slides, and no hyperparameter tuned. On the held-out slide the adapted
+encoder scores +0.0023 macro-F1 above the frozen one (7 of 12 folds, Wilcoxon p = 0.57; head
+0.6227, adapted 0.6249), with a minimum detectable effect at 80 percent power of about 0.016. Even
+an encoder given the labels does not move patient-held-out typing on this cohort. This is a single
+untuned setting, so it bounds rather than proves the ceiling.
+F
+Masking the target from its neighbors’ crops
+Each context embedding mj is pooled from the grid tile its cell is assigned to, and that tile often
+contains the target. For every target we re-ran the encoder on each such tile with the target’s patch
+tokens, those overlapping its convex hull dilated by 4 microns, masked as attention keys in every
+block, which is equivalent to deleting them, and re-pooled the affected neighbors over their remaining
+patches. Neighbors whose tile does not touch the target keep their cached embedding, and the target’s
+own m is never changed. An empty mask through the same path reproduces the cached embeddings.
+On average 24.2 of the 36 context embeddings change per target (19.3 to 31.1 across slides). A
+control removes the same number of patches displaced away from the target, so the target stays
+visible, which separates removing the target from removing tokens.
+The paper’s sampler draws a fresh neighborhood at every step, which cannot be masked per target at
+that volume, so all retrained arms share a fixed pool of 300,000 training targets from the 31 training
+slides, each with its 36 nearest neighbors, and the paper’s architecture and schedule: R0 on unmasked
+context, R1 on target-masked context and R2 on control-masked context. Each is applied to the
+evaluation cells with the same kind of context it was trained on. A fourth arm applies the paper’s
+trained predictor, without retraining, to target-masked and control-masked context. The fixed pool
+costs little: R0’s µ is within 0.0027 of the paper’s. Typing follows Table 1: logistic probe, no
+projection, C = 0.01, 12 folds, 12,000 cells per slide; m reproduces 0.6159 in every arm.
+comparison
+A
+B
+∆= A −B
+folds A > B
+µ, target-masked vs unmasked (R1 vs R0)
+0.6117
+0.6164
+−0.0047
+2/12
+µ, target-masked vs control-masked (R1 vs R2)
+0.6117
+0.6164
+−0.0047
+5/12
+µ, control-masked vs unmasked (R2 vs R0)
+0.6164
+0.6164
++0.0000
+7/12
+µ, paper predictor, target-masked vs paper
+0.6137
+0.6191
+−0.0054
+2/12
+µ, paper predictor, control-masked vs paper
+0.6192
+0.6191
++0.0001
+5/12
+m ⊕µ vs m, target-masked (R1)
+0.6146
+0.6159
+−0.0014
+6/12
+m ⊕µ vs m, unmasked (R0)
+0.6130
+0.6159
+−0.0029
+3/12
+Source:
+20261104_t2_maskctx_typing/paired.tsv; context slots changed by the mask,
+20261106_t2_release_supplement/masking_changed_context.tsv.
+Masking the target lowers µ and masking elsewhere does not, so the neighbors’ crops did carry
+some information about the target into µ; the two target-versus-unmasked contrasts reach Wilcoxon
+p = 0.04. The concatenation, the quantity the paper’s conclusion rests on, is unaffected. We had
+fixed one criterion before running the experiment, that masked m ⊕µ beats m by at least 0.02 in
+at least 8 of 12 folds, which would have meant the masked neighborhood adds to the cell’s own
+embedding. It is not met.
+G
+The cell-only embedding
+For each evaluation cell we re-ran the encoder on the tile its m was pooled from, keeping only the
+patch tokens that overlap the cell’s convex hull dilated by r microns and masking every other patch
+token as an attention key in every block, as in Appendix F. The cell-only embedding mcell(r) is
+pooled over the same hull with the same weights as m, so the pooled region is unchanged and only
+what those tokens could attend to is removed. An empty mask through the same path reproduces
+the cached m. We used r = 4, 8 and 14 microns; at r = 4 a median of about 20 of the 256 patch
+tokens is kept. At r = 4 the kept region is the region removed from the neighbors’ tiles in Appendix
+F, so mcell(4) and the masked µ (R1) see disjoint pixels. Typing follows Table 1, and m reproduces
+12
+
+
+0.6159. We fixed one criterion for typing and one for the neighbor probe before the run, the same for
+both: m beats mcell(4) by at least 0.02 in at least 8 of 12 folds, in macro-F1 for typing and in macro
+R2 for the probe. Both are met.
+r = 4
+r = 8
+r = 14
+mcell(r)
+0.5876
+0.6045
+0.6128
+mcell(r) ⊕µ, masked (R1)
+0.6120
+0.6145
+0.6139
+m −mcell(r), folds m higher
++0.0283, 11/12
++0.0114, 10/12
++0.0032, 10/12
+m −(mcell(r) ⊕µ), folds
++0.0039, 7/12
++0.0015, 6/12
++0.0020, 7/12
+neighbor probe, macro R2 (m: 0.447)
+0.255
+0.347
+0.408
+neighbor centers inside, median (m: 24)
+2
+4
+9
+Source: 20261105_t2_isocell_typing, with the neighbor probe in nbr_composition and the
+neighbor counts in kept_neighbors.
+Typing is macro-F1 with m at 0.6159; Wilcoxon p for m −mcell is 0.027, 0.064 and 0.15. The
+neighbor probe is a ridge regression, its penalty chosen inside the training folds, from an embedding
+to the fractions of immune, stromal and tumor cells among the cell’s eight nearest labeled neighbors,
+scored as macro R2 on the held-out slide; m is higher than mcell(4) in 12 of 12 folds (p = 0.0005).
+A reference that uses only the cell’s own label, which no deployable model has, reaches 0.246: the
+cell-only embedding knows little more about its neighbors than the cell’s type implies.
+Counting the neighboring cells whose centers fall inside the kept patches gives a median of 2, 4
+and 9 at 4, 8 and 14 microns, against 24 for the full crop. Keeping 14 microns, about a third of the
+tile, restores typing to within about 0.003 of the full crop and most of the neighbor information, at a
+radius holding a median of nine neighbors, consistent with the seven the predictor attends to (Section
+3.2). Even at 4 microns, counting neighbors that overlap the kept patches rather than those whose
+centers fall inside gives a median of 4, so the cell-only embedding does not exclude every neighbor
+and the drops we report are, if anything, underestimates of what the surroundings contribute. We
+did not go below 4 microns. The pooling region is the convex hull of the segmented nucleus, so the
+band between the hull and 4 microns is largely the cell’s own cytoplasm; removing it would discard
+information about the cell itself and leave the encoder even fewer tokens, so a further drop could not
+be attributed to context. The recovery with radius also reflects the encoder seeing more of its input,
+so the ladder bounds rather than separates the role of the neighbors.
+Three cautions apply. Masking about 90 percent of the tokens is far from what the encoder saw
+in training, which is why we report a ladder of radii rather than one setting; the effect shrinks
+monotonically as more surroundings are kept. Slide identity is also harder to read from the cell-only
+embedding (12-way accuracy 0.885 against 0.982 for m), and adding µ restores it (0.987), so part of
+the typing drop and its recovery may be slide-level staining signal rather than context; the neighbor
+probe is scored within each held-out slide. The effects are small, at most 0.03 macro-F1, and the one
+fold in which the cell-only embedding types better is the slide on which m types worst.
+H
+How much context the predictor needs
+Since the attention analysis says about seven of 36 neighbors are used, we retrained with Kc = 12.
+This was a pre-registered non-inferiority test with two primary endpoints fixed before the run: held-
+out validation loss against a margin of twice the control seed standard deviation, and typing against
+a margin of 0.005 macro-F1. A separate arm replaced the fixed neighbor count with a fixed 22 µm
+radius.
+arm
+∆validation loss
+∆typing
+verdict
+Kc = 12
++3.3 (margin 8.108)
+−0.0008
+loss non-inferior; typing inconclusive
+22 µm radius
++401.6
++0.0004
+loss fails; typing non-inferior
+Source: 20260818_t2b_depth_screen (margin rule), 20260820_t2_k12_cap22_typing (typ-
+ing and the margin value) and 20261106_t2_release_supplement/val_nll_k12_cap22.tsv
+(validation loss, the mean of the last three epochs on which the margin was defined).
+13
+
+
+The Kc = 12 typing result is not certified: its 90 percent lower bound, −0.0058, falls below the
+−0.005 margin, and with a minimum detectable effect of 0.0085 the design had little power to show
+non-inferiority at that margin. And the radius arm is far worse on the objective it was trained on
+(about 400 units of held-out negative log-likelihood, because a 22 micron radius keeps a median of
+only 12 of the 36 neighbors) while typing indistinguishably. A predictor can be substantially worse at
+its own training objective and score the same on the downstream readout, which is a caution about
+using validation loss to select representations.
+I
+Per-class and per-composition comparison of the two representations
+This is the per-class measurement behind the pooled logistic comparison of Section 3.1. Same 12
+leave-one-patient-out folds, same predictor as Table 2, logistic readout, C = 0.01 fixed, per-class
+F1 as written by the readout; ∆= µ −m paired per fold. MDE80 is the smallest true effect this
+paired design detects 80% of the time, (t0.975,n−1 + t0.8,n−1) s/√n for n paired folds with standard
+deviation s, as throughout the appendix; the macro-F1 row reproduces the logistic/pca0 column of
+Table 2 exactly, which is the consistency check that these are the same folds.
+Table 3: Pooled per-class comparison of the two representations, and the slide-composition split.
+Same 12 folds and readout as Table 2; ∆= µ −m paired per fold.
+slides
+metric
+m
+µ
+∆
+folds µ > m
+p
+MDE80
+all (12)
+macro-F1
+0.6159
+0.6191
++0.0032
+8/12
+0.129
+0.0052
+immune
+0.5255
+0.5263
++0.0008
+7/12
+0.380
+0.0082
+stromal
+0.6645
+0.6679
++0.0034
+10/12
+0.151
+0.0086
+tumor
+0.6578
+0.6632
++0.0054
+8/12
+0.034
+0.0066
+stroma-dominant (6)
+stromal
+0.7518
+0.7567
++0.0049
+6/6
+0.031
+0.0083
+tumor
+0.5714
+0.5796
++0.0082
+5/6
+0.063
+0.0102
+tumor-dominant (6)
+stromal
+0.5772
+0.5790
++0.0018
+4/6
+0.844
+0.0183
+tumor
+0.7442
+0.7468
++0.0026
+3/6
+0.563
+0.0102
+Source:
+20260824_015328_t2_perclass_strata_d2perel/per_class_and_strata.tsv;
+its mde80 column uses the normal approximation 2.80 s/√n, which the table converts to the t
+form.
+This is a null, not a trend. µ is nominally ahead on all three classes, and the largest effect (tumor,
++0.0054, p = 0.034) still sits below the effect the design can detect (0.0066), so a nominal p < 0.05
+here does not license a claim; with three classes and no multiplicity correction it is weaker still. The
+stratified rows are weaker again: six folds per stratum puts the two-sided Wilcoxon floor at p = 0.031,
+so the one row attaining it is unanimous rather than powered. And the continuous form of the same
+test does not corroborate the binned one: the Spearman correlation between a slide’s ∆and its tumor
+fraction is −0.14 for macro-F1, −0.39 for the tumor class and +0.27 for immune, with no consistent
+sign. We report the split because we ran it, and we decline to interpret it.
+The stratifier is the slide’s own label composition, independent of both arms and of any prediction, so
+it cannot leak; it is tabulated in Appendix N.
+J
+What the predictor attends to
+The full attention profile behind Section 3.2. The quantities quoted there are the effective context, the
+top-6 mass, the rank of the most-attended neighbor and the attention-weighted distance; the rest are
+given for completeness.
+Source: 20260820_t2_effective_k/ctrl_*/effective_k.json.
+K
+Where the neighborhood helps: quintiles of morphological ambiguity
+Where the neighborhood helps is not uniform across cells, and the pooled comparison of Section 3.1
+averages over it. Both readouts are given, because they do not agree on the shape of the effect.
+Source:
+20260818_180729_t2_positive_control_margin
+and
+20260818_195021_t2_positive_control_margin_nystroem.
+14
+
+
+Table 4: Layer-0 cross-attention over the Kc = 36 context cells, 4 slides spanning a 2.8× range in
+segmented-cell count (4.5× in labeled cells, Appendix N), 4,096 cells each. Effective K is exp of
+the attention entropy, a tail-generous soft count that if anything over-states how many cells are used;
+the top-k masses are assumption-free and agree.
+quantity
+value
+effective K = exp(H) of 36 given
+7.35
+per-slide range
+7.11 – 7.64
+attention mass, top-1 neighbor
+0.478
+top-3
+0.742
+top-6
+0.859
+top-12
+0.940
+most-attended neighbor is among the 8 nearest
+0.951
+attention-weighted mean distance
+13.62 µm
+unweighted mean distance over 36 neighbors
+27.00 µm
+crop half-width, for comparison
+28 µm
+Table 5: Held-out cells binned by the m-only probe’s decision margin, the probe fitted on the 11
+training slides and applied to held-out features, so no held-out label selects cells. q0 = morphology
+least decisive. C = 0.01 fixed, class_weight=balanced; 12 LOPO folds; ≈2,400 cells per
+quintile per fold (about 2,000 for notNOS). ∆= µ −m paired per fold. notNOS drops cells whose
+marker assignment was ambiguous. The upper panel is the multinomial logistic readout that Table 2
+leads with; the lower panel is the Nystroem RBF(1024) readout. Two cautions. ∆here is post-hoc:
+the pre-registered primary was m ⊕µ vs m (best +0.0163 under the Nystroem readout on notNOS
+cells and +0.0101 under the logistic readout, all below our +0.02 threshold). And the monotone
+progression is specific to the Nystroem readout; on the primary readout only q0 exceeds its own
+MDE80 (0.0131 all labels, 0.0182 notNOS); q3 is nominally lower (−0.0020, p = 0.027) but below
+its MDE80 of 0.0029.
+quintile
+m
+µ
+∆(folds)
+∆notNOS (folds)
+multinomial logistic, the primary readout
+q0 least decisive
+0.4385
+0.4552
++0.0167 (11/12)
++0.0251 (11/12)
+q1
+0.5355
+0.5362
++0.0008 (6/12)
+−0.0028 (4/12)
+q2
+0.6302
+0.6277
+−0.0025 (4/12)
+−0.0019 (6/12)
+q3
+0.6816
+0.6796
+−0.0020 (2/12)
+−0.0019 (1/12)
+q4 most decisive
+0.7573
+0.7569
+−0.0004 (0/12)
+−0.0004 (2/12)
+Nystroem RBF(1024) then logistic
+q0 least decisive
+0.4435
+0.4623
++0.0188 (12/12)
++0.0252 (12/12)
+q1
+0.5254
+0.5381
++0.0126 (12/12)
++0.0191 (12/12)
+q2
+0.6218
+0.6284
++0.0067 (9/12)
++0.0109 (10/12)
+q3
+0.6761
+0.6795
++0.0034 (10/12)
++0.0050 (9/12)
+q4 most decisive
+0.7570
+0.7580
++0.0011 (6/12)
++0.0027 (6/12)
+The quintiles are cut on a quantity derived from one of the two arms being compared, so the bins are
+not equally hard by construction and q0 is where m sits nearest its own worst case. What the table
+supports is that the neighborhood is worth most where the cell’s own appearance is least decisive, not
+that µ is the better representation.
+L
+Values quoted in Sections 3 and 4 without a table of their own
+The training-free neighbor average.
+Pooled over all held-out cells, same 12 folds, same cells
+and seed as Table 2, C = 0.01 fixed. nbr is the arithmetic mean of the 36 nearest neighbors’ frozen
+embeddings, taken over all segmented cells rather than the labeled subset, so it reads the same
+population the predictor’s context does.
+No contrast exceeds its MDE80: the logistic µ−nbr contrast falls short by 0.0011, and the nystroem
+one, though larger, sits below its MDE80 of 0.0246, so both are underpowered positives. Both nbr−m
+contrasts are below their MDE80 as well, which is why Section 3.1 reports the average as nominally
+below the cell’s own embedding rather than as significantly worse.
+15
+
+
+readout
+m
+µ
+nbr
+contrast
+∆
+folds
+MDE80
+logistic/pca0
+0.6159
+0.6191
+0.6063
+µ−nbr
++0.0128
+9/12
+0.0139
+nbr−m
+−0.0097
+4/12
+0.0158
+nystroem/pca0
+0.6174
+0.6242
+0.6049
+µ−nbr
++0.0193
+9/12
+0.0246
+nbr−m
+−0.0125
+3/12
+0.0296
+Geometry of µ against m.
+At the 56 µm crop, 12 slides, 30,000 cells each. Cosines, mean squared
+errors and the calibration ratio are medians over slides; the two R2 values are pooled over all 360,000
+cells. Cosine is uncentered, then recomputed after removing each slide’s mean of m. Mean squared
+error is per slide, against two baselines: a per-slide constant, and the arithmetic mean of the same 36
+neighbors.
+quantity
+value
+quantity
+value
+cos(µ, m) uncentered
+0.8085
+MSE, per-slide constant
+0.2981
+cos(µ, m) slide-centered
+0.7337
+MSE, 36-neighbor mean
+0.2440
+R2 total
+0.5322
+MSE, learned predictor
+0.1347
+R2 within slide
+0.5107
+calibration E[r2]/E[σ2]
+0.9175
+Arms at the 56 µm crop.
+Macro-F1, 12 folds, logistic probe at C = 0.01, all arms scoring identical
+cells. m −µ is the residual.
+m
+µ
+m ⊕µ
+m⊕nbr
+nbr
+m −µ
+m ⊕(m −µ)
+0.6159
+0.6191
+0.6143
+0.6141
+0.6063
+0.5490
+0.6143
+The nbr entry here comes from a different run than the table above and reproduces it to four decimals,
+which is the only cross-run agreement we have on that arm.
+The label ceiling.
+Replacing the patient-held-out split with a random 30 percent split in an earlier
+configuration of the same benchmark, whose patient-held-out m is 0.5963 with the linear readout,
+raises macro-F1 on m to 0.7113 with a linear readout, 0.7028 to 0.7172 across four readouts and
+0.6860 with a small MLP; Section 4 quotes about 0.71. Train and test cells then come from the same
+patients, so this bounds the label ceiling from below and is not an attainable cross-patient target. It
+rests on two draws.
+Sources,
+in
+order:
+20260826_131135_t2_nbr_smoother_{logistic,nystroem},
+20260824_021937_t2_mu_m_geometry_sigma_spec, 20260819_t2_selftile56_typing/ctrl_logistic_pca0,
+20260816_163104_t2_random30_vs_lopo_nonlinear.
+M
+Neighborhood homogeneity: strata, per-class detail, and replication
+Source: 20260825_120048_t2_nbr_homogeneity_nystroem/contrasts.tsv; per-class de-
+tail and the σ pairing from per_fold.tsv in the same directory; the logistic readout from
+20260826_131135_t2_nbr_smoother_logistic/per_fold.tsv.
+The three strata above are the extremes and the middle of a finer ladder. Taking the own-type fraction
+at all nine of the values it can hold over eight neighbors, ∆rises monotonically apart from one
+dip of 10−5 and crosses zero between two neighbors sharing the target’s type (−0.0132) and three
+(+0.0017) on this readout.
+The logistic readout.
+The table above uses the Nystroem readout. Under the multinomial logistic
+readout that Table 1 leads with, on the same cells and folds, only the unmatched stratum separates:
+∆= −0.0205, with µ ahead in 1 of 12 folds, against an MDE80 of 0.0152. The mixed stratum gives
++0.0038 (9 of 12, MDE80 0.0050) and the homogeneous stratum +0.0061 (9 of 12, MDE80 0.0192),
+both below what the design detects. The finer ladder crosses zero between four of eight neighbors
+sharing the type (−0.0024) and five (+0.0064) and is not monotone, falling from +0.0142 at seven
+16
+
+
+Table 6: Cells grouped by the fraction of their 8 nearest neighbors sharing the target’s reference
+type. Macro-F1, ∆= µ −m paired over the same 12 leave-one-patient-out folds, Nystroem readout,
+C = 0.01 fixed. MDE80 is the smallest effect this design detects 80% of the time. σ is the root
+mean square of the predictor’s per-dimension predicted standard deviations,
+q
+1
+D
+P
+d σ2
+d over the D
+embedding dimensions, averaged over the cells in the stratum. Cells/fold is the median over the 12
+folds. Diagnostic: the stratifier reads held-out labels.
+neighborhood
+cells/fold
+m
+µ
+∆
+folds µ > m
+MDE80
+σ
+unmatched
+489
+0.1701
+0.1509
+−0.0192
+0/12
+0.0119
+0.4026
+mixed
+8,322
+0.5732
+0.5804
++0.0072
+10/12
+0.0063
+0.3951
+homogeneous
+3,151
+0.8055
+0.8320
++0.0265
+11/12
+0.0151
+0.3775
+of eight to +0.0061 at eight. The loss where a cell is a local exception holds under both readouts; the
+gain in uniform tissue is detectable only under the nonlinear one.
+The σ column is paired as well: the difference between the unmatched and homogeneous strata is
++0.0251 in 10 of 12 folds, and σ orders the three strata monotonically in 10 of 12. It replicates at 36
+neighbors, +0.0241, higher in 7 of the 8 folds whose held-out slide has any unmatched cell at that
+size. σ is also calibrated, the ratio of realized squared error to predicted variance being 0.917, which
+is what licenses reading it as an error estimate at all. We claim no more from it than the separation of
+these strata. Across the full range σ tracks neighbor-type entropy at a rank correlation of only 0.106
+with inconsistent sign across slides, and tracks the embedding norm more strongly at 0.341, so it
+is not a clean measure of niche mixing. These two correlations use the mean of the per-dimension
+standard deviations rather than the root mean variance used above.
+Detail behind Table 6. Same 12 leave-one-patient-out folds, 12,000 cells per slide, Nystroem readout
+with C = 0.01 fixed. Per-class recall and precision are reported rather than macro-F1, which is
+undefined within a single class; cells/fold is the median over the 12 folds, so per-class rows need
+not sum to the stratum; and both are given because a recall gain alone can mean only that an arm
+calls that class more often. They move together except in three entries with changes of opposite sign
+(tumor in the unmatched stratum, stromal and tumor in the mixed one).
+neighborhood
+class
+cells/fold
+recall m
+recall µ
+∆recall (folds)
+∆precision (folds)
+unmatched
+Immune
+248
+0.2402
+0.2197
+−0.0205 (3/12)
+−0.0215 (3/12)
+Stromal
+134
+0.2120
+0.1703
+−0.0418 (0/12)
+−0.0300 (0/12)
+Tumor
+108
+0.0978
+0.0998
++0.0021 (4/12)
+−0.0079 (5/12)
+mixed
+Immune
+1,560
+0.6083
+0.6124
++0.0041 (6/12)
++0.0130 (10/12)
+Stromal
+3,534
+0.6020
+0.5980
+−0.0040 (5/12)
++0.0154 (11/12)
+Tumor
+2,930
+0.5468
+0.5671
++0.0204 (10/12)
+−0.0011 (5/12)
+homogeneous
+Immune
+358
+0.8970
+0.9124
++0.0154 (10/12)
++0.0380 (10/12)
+Stromal
+1,020
+0.8844
+0.8900
++0.0056 (10/12)
++0.0481 (11/12)
+Tumor
+976
+0.8546
+0.8750
++0.0204 (11/12)
++0.0037 (9/12)
+We report fold counts rather than p values here. At 12 folds with ties present, the paired signed-rank
+test falls back on a normal approximation that its own implementation warns is unreliable at this
+sample size, and no correction is applied across the 3 classes × 3 strata × 2 metrics. The unanimous
+entry, stromal precision lower in 12 of 12 in the unmatched stratum, and the near-unanimous ones,
+stromal recall there (lower in 11, tied in 1) and 11/12 for tumor recall and stromal precision in the
+homogeneous one and for stromal precision in the mixed one, are the claims that do not depend on
+that choice.
+Replication at 36 neighbors.
+The ordering is unchanged. The homogeneous stratum gives +0.0466
+in 12 of 12 folds against an MDE80 of 0.0413, and the mixed stratum +0.0068 in 11 of 12. The
+unmatched stratum at k = 36 is underpowered and we do not read it: 75 cells per fold, ∆= −0.0205
+against an MDE80 of 0.0268.
+17
+
+
+N
+Slide composition
+The stratifier used in Table 3, computed from the reference labels over all labeled cells in each slide,
+independent of any prediction. Fractions are of all labeled cells, so rows need not sum to one. The
+split is at the median tumor fraction.
+slide
+labeled cells
+immune
+stromal
+tumor
+stratum
+Slide 1
+352,991
+0.170
+0.108
+0.722
+tumor-dominant
+Slide 2
+83,534
+0.104
+0.319
+0.577
+tumor-dominant
+Slide 3
+181,080
+0.129
+0.300
+0.515
+tumor-dominant
+Slide 4
+378,995
+0.402
+0.068
+0.470
+tumor-dominant
+Slide 5
+259,861
+0.103
+0.457
+0.441
+tumor-dominant
+Slide 6
+153,774
+0.107
+0.452
+0.356
+tumor-dominant
+Slide 7
+174,060
+0.213
+0.270
+0.260
+stroma-dominant
+Slide 8
+275,624
+0.342
+0.424
+0.206
+stroma-dominant
+Slide 9
+245,649
+0.172
+0.450
+0.185
+stroma-dominant
+Slide 10
+133,101
+0.187
+0.580
+0.182
+stroma-dominant
+Slide 11
+265,407
+0.286
+0.487
+0.172
+stroma-dominant
+Slide 12
+169,294
+0.177
+0.686
+0.131
+stroma-dominant
+Source: 20260824_015328_t2_perclass_strata_d2perel/slide_composition.tsv.
+Composition is computed over all labeled cells, whereas the probe samples 12,000 per slide; we do
+not assume the two are identical. Note also that “tumor-dominant” here is only a split at the median,
+not a claim that these six slides are tumor-rich in absolute terms; the median tumor fraction is 0.31,
+and Slide 6 sits on the tumor side at a tumor fraction of 0.356. Slides are numbered here in order of
+decreasing tumor fraction and carry no other meaning.
+18
