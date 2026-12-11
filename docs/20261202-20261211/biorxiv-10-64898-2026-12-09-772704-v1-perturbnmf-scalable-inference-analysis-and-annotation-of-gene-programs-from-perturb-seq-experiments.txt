@@ -1,0 +1,2270 @@
+Title: PerturbNMF: Scalable inference, analysis, and annotation of gene programs from Perturb-seq experiments
+
+URL Source: https://www.biorxiv.org/content/10.64898/2026.12.09.772704v1.full.pdf
+
+Number of Pages: 58
+
+Markdown Content:
+1
+
+PerturbNMF: Scalable inference, analysis, and annotation of gene programs from Perturb-seq experiments 
+
+Yanyan Alexandra Mo 1,2,3* , Olga Pushkarev 1,2,3* , Xiaochen Fan 3,4 , Tri C. Nguyen 1,2 , Revant Gupta 1,2,a , Tony Zeng 1,2 , Philine Guckelberger 1,2,5 , Helen Y. Kang 6,7,8 , Adam Klie 9,10,b , Amanda Everitt 1,2 , Shanshan He 11 ,Gavin R. Schnitzler 7,8 , Christopher S. McGinnis 12,13,c , Dulguun Amgalan 1,2,14,d , Kayla Brand 1,2 , Maya U. Sheth 1,2,15 , Andreas R. Gschwind 1,2 , Oriane Matthys Rubio 1, Kristy Red-Horse 3,4,16 , Ansuman T. Satpathy 12,17 , Hannah Carter 9,10 , Samuel G. Rodriques 5,18 , Rajat M. Gupta 7,8 , Jesse M. Engreitz 1,2,3,14,19,20† 
+
+1 Basic Science and Engineering (BASE) Initiative, Betty Irene Moore Children's Heart Center, Lucile Packard Children's Hospital, Palo Alto, CA, USA 2 Department of Genetics, Stanford University, Stanford, CA, USA 3 Stanford Cardiovascular Institute, Stanford University, Stanford, CA, USA 4 Department of Biology, Stanford University, Stanford, CA, USA 5 FutureHouse, San Francisco, CA, USA 6 PhD Program in Computational and Systems Biology, Massachusetts Institute of Technology, Cambridge, MA, USA 7 Division of Cardiovascular Medicine and Division of Genetics, Department of Medicine, Brigham and Women's Hospital, Harvard Medical School, Boston, MA, USA 8 Broad Institute of MIT and Harvard, Cambridge, MA, USA 9 Bioinformatics and Systems Biology Program, University of California, San Diego, La Jolla, CA, USA 10 Department of Medicine, Division of Genomics and Precision Medicine, University of California, San Diego, La Jolla, CA, USA 11 Novo Nordisk Foundation Center for Basic Metabolic Research, Faculty of Health and Medical Sciences, University of Copenhagen, Copenhagen, Denmark 12 Department of Pathology, Stanford University, Stanford, CA, USA 13 Parker Institute for Cancer Immunotherapy, San Francisco, CA, USA 14 Maternal and Child Health Research Institute, Stanford University, Stanford, CA, USA 15 Department of Bioengineering, Stanford University, Stanford, CA, USA 16 Howard Hughes Medical Institute, Chevy Chase, MD, USA 17 Gladstone-UCSF Institute of Genomic Immunology, San Francisco, CA, USA 18 Edison Scientific, San Francisco, CA, USA 19 The Novo Nordisk Foundation Center for Genomic Mechanisms of Disease, Broad Institute of MIT and Harvard, Cambridge, MA, USA 20 Gene Regulation Observatory, Broad Institute of MIT and Harvard, Cambridge, MA, USA * These authors contributed equally. † Correspondence: engreitz@stanford.edu a Current address: Relation Therapeutics, London, UK b Current address: Gaius Therapeutics, La Jolla, CA, USA c Current Address: Vaccine and Immunology Center, Wistar Institute, Philadelphia, PA, USA d Current address: BioInsight AI Lab, Illumina, Inc., Foster City, CA, USA 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+2
+
+Abstract 
+
+Recent advances in CRISPR-based approaches such as Perturb-seq have made it possible to systematically perturb candidate disease genes and identify gene programs — transcriptional signatures downstream of perturbations that can help to reveal biological pathways, annotate understudied genes, and discover disease mechanisms. However, we still lack consistent and scalable computational approaches to infer gene programs, identify their regulators, and annotate their functions. To address these challenges, we present PerturbNMF, a scalable workflow to infer, evaluate, and interpret gene programs from Perturb-seq data. To infer gene programs, PerturbNMF takes Perturb-seq expression data as input and applies GPU-accelerated consensus non-negative matrix factorization (cNMF). To evaluate gene programs, PerturbNMF assesses both statistical and biological coherence to select hyperparameters and implements a suite of rigorous statistical tests to identify perturbed genes that regulate each program. To interpret gene programs, PerturbNMF implements enrichment tests and agentic AI tools to map program genes and their regulators onto known biological pathways and prioritize novel findings. Using PerturbNMF, we reproduced the original findings from a coronary artery disease dataset in days rather than months and, together with an AI co-scientist, prioritized NFIB as a novel candidate regulator of extracellular matrix genes in endothelial cells. PerturbNMF is already in use in the Impact of Genomic Variation on Function (IGVF) and Molecular Phenotypes of Null Alleles in Cells (MorPhiC) consortia, where it pairs scalable computational inference with domain knowledge to accelerate biological discovery from Perturb-seq data. 
+
+Main 
+
+A fundamental goal in genomics is to understand how genes function together in biological pathways to influence cellular phenotypes and disease 1,2 . A powerful way to study these relationships is to use Perturb-seq 3–7 , which pairs CRISPR with single-cell RNA-seq, to measure transcriptional effects of perturbing genes genome-wide. Matrix factorization methods can then be applied to these data to identify “gene programs” representing sets of genes that are co-expressed across single cells or that respond synchronously to perturbations 8–13 . Because many genes can be implicated in the same biological process, the main challenge is to identify where they converge. Programs address this by grouping co-regulated genes into biologically coherent sets, and connecting perturbed upstream genes (regulators) to the downstream genes whose expression they control. Previous studies have demonstrated the utility of this approach for revealing new molecular functions of understudied genes 14–18 , learning gene pathways and complexes by grouping perturbations with similar phenotypes 14,15,19,20 , identifying signaling pathways that modulate cell differentiation or stimulus response 19–23 , and identifying convergence of disease risk variants onto biological pathways 12,24–26 . Technological advances in the scalability of CRISPR-based approaches now allow profiling of millions of cells and hundreds to thousands of perturbations at a time, making Perturb-seq a key assay for major NIH-funded projects, including the IGVF Consortium 1,27 , MorPhiC Consortium 2, and Bridge2AI program 28 .Yet it remains challenging to learn gene programs and to interpret them in the context of the biological system or question of interest. First, perturbation datasets have scaled from thousands to millions of single cells 14,20,29–31 , making computational efficiency a major bottleneck. Second, Perturb-seq experiments vary in their design, assays, and covariates, creating a large parameter space to consider for gene program analysis 32 . Third, interpretation of gene programs is difficult due to factors such as cell state heterogeneity at the start of the experiment, technical artifacts related to cell quality or batch effects, and cell state-specific responses to perturbations 33,34 . These challenges are particularly pressing for large scale consortium efforts, where gene programs must 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+3be inferred, annotated and interpreted consistently across varying perturbation designs and biological contexts. PerturbNMF addresses these challenges in a single workflow. It learns gene programs from the Perturb-seq data in an unsupervised, data-driven fashion and identifies perturbations that affect each program. The workflow then deploys AI agents to propose biological functions for each program based on domain-specific literature and curated databases, and to propose novel data-driven hypotheses for experimental follow-up. Developed as an analysis pipeline in the IGVF 1 and MorPhiC Consortia 2, PerturbNMF has been applied to analyze Perturb-seq experiments with diverse goals and experimental designs 19,23,24 . Here, we describe the key capabilities of PerturbNMF and demonstrate its utility in discovering novel regulators of endothelial cell biology. PerturbNMF has three major steps ( Fig. 1 ): 
+
+1. Inference: 
+
+To learn gene programs, PerturbNMF implements GPU-accelerated cNMF by decomposing the expression matrix ( Fig. 1a ) into cell usage and gene program matrices defined by k latent factors (programs), repeating the non-deterministic NMF procedure z times and consensus clustering the estimated factors to improve stability (Fig. 1b ). This provides a denoised latent space representation of cell identity, where each cell is represented by a vector of length k (program usage) showing how much each program contributes to that cell. Each program is represented by a vector of length m (number of genes) showing each gene’s contribution to the program (gene loading). Throughout the manuscript, we use “gene program” for genes that vary together across cells and “program usage” for the contribution of that program to a cell’s expression profile. 
+
+To make cNMF practical for datasets containing hundreds of thousands to millions of cells, PerturbNMF implements a GPU-accelerated cNMF framework in PyTorch (torch-cNMF), using the hierarchical alternating least square algorithm (HALS 35 ) and a custom data-loading pipeline to optimize memory usage ( Fig. 1c, Methods ). This GPU implementation is substantially faster than the CPU-based scikit-learn implementation 36 . For example, to learn gene programs from a two million-cell Perturb-seq dataset using 2,000 highly variable genes (HVGs) and 200 components 14 , PerturbNMF’s GPU-accelerated cNMF required 11.52 hours, versus 987.9 hours for CPU-based cNMF ( Fig. 1c, Table 1 ). This memory and computational optimization allows PerturbNMF to operate on all expressed genes, instead of a subset of HVGs, in each Perturb-seq experiment, improving biological enrichments (71.4% more GO terms, 112.8% more genesets, 49.5% more regulators, 47.6% more motifs for promoters and 273% more for enhancers; Fig. S1a ) and program recovery (with 2000 HVGs , 7% are recovered; with 5,000 HVGs, 23% are recovered and with 8,000 HVGs, 60% are recovered out of all 60 programs, Fig. S1b-d, Table 1), as restricting factor analysis to HVGs can miss genes that respond to only one or a small number of perturbations. 
+
+2. Evaluation: 
+
+cNMF requires specifying k, the number of latent factors (programs), and provides diagnostics for reconstruction error and program stability to guide k-selection 8. However, a statistically stable decomposition does not necessarily correspond to the resolution at which biologically meaningful programs are best recovered. To help select an appropriate k, PerturbNMF evaluates biological 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+4
+
+Figure 1 | PerturbNMF provides a scalable framework for gene program discovery and analysis. a. Input for PerturbNMF represents a standardized MuData object containing scRNA-seq count and guide assignment matrices, alongside metadata with covariates, gene and guide annotations. 
+
+b. Inference step of PerturbNMF decomposes the count matrix ( n cells, m genes) into two latent representations via cNMF: a cellular usage matrix, describing the activity of each program across cells, and a gene program matrix, describing groups of co-regulated genes. The procedure is repeated z
+
+times to create consensus gene matrix by taking the median across genes. The consensus cell by program matrix is obtained by refitting the consensus gene matrix against the expression matrix. 
+
+c. GPU acceleration is enabled via multithreading: a CPU worker alternately fills two pinned-memory buffers, while the GPU copy engine transfers batches to VRAM for NMF computation on the GPU’s compute units. At 200 components, run time is reduced 87-fold on a Perturb-seq dataset of two million cells and two thousand genes. 
+
+d. Evaluation block allows users to select k based on a range of statistical and biological metrics. Programs are then filtered by adjusting the density threshold. 
+
+e. For the selected k and user-defined set of covariates, PerturbNMF performs perturbation association and calibration testing with the Mann-Whitney U test, Conditional Randomization test (CRT), or matched cell program differential expression test (matched programDE). 
+
+f. Interpretation steps provide a robust and reproducible way to identify and annotate programs. The pipeline automatically summarizes inferred programs statistics in user-friendly summary sheets and plots in HTML or PDF reports. 
+
+g. The agentic component of the Interpretation step extends the descriptive analyses of the Evaluation stage by integrating public databases (e.g., Omnipath, STRING and Uniprot) with prior knowledge curated from the literature. Hypothesis generation is performed by Kosmos from Future House. 
+
+programs (k) 
+
+2. Evaluation 3. Interpretation 
+
+Gene set enrichment Trait enrichment Motif enrichment 
+
+Biological 
+
+programs (k) 
+
+Methodological 
+
+Stability Reconstruction error Explained variance 
+
+Output: 
+
+Inference.h5mu TPM normalized counts.h5ad Program scores Gene loadings 
+
+1. Inference 
+
+Output: 
+
+k-selection Density threshold selection Covariates selection GO, genesets, motif, trait enrichment, regulators 
+
+Regulator KD efficiency Output 
+
+*** 
+
+NT Guide 
+
+100% 0% 50% 
+
+> gene expression cells
+
+genes 
+
+x~
+
+> cells
+
+programs programs  genes 
+
+> obs obsm
+
+var 
+
+Input data 
+
+gene names gene ID 
+
+guide assignment covaraites :cell names cell batch cell types etc. 
+
+uns 
+
+coodinates: 
+
+PCA UMAP 
+
+guide annotation: 
+
+guide names, guide targets 
+
+> cells
+
+genes 
+
+Density thresholding 
+
+Expected -log10 p-value Empirical -log10 p-value real p-value null p-value 
+
+Local density # programs %survived 
+
+100 00.2 0.4 0.6 0.8 1
+
+> Frequency
+
+mean distance to K nearest neighbors remove programs 
+
+Regulator effects on a program cell type2 cell type3 cell type1 cell type4 dim1 dim2  log2FC program 1 program 2 program 3 program 4 
+
+Database agent Program annotation 
+
+abf
+
+Agent judging loop GPU acceleration steps 
+
+> -log10 p-value
+
+Effect on program expression P30 P4 
+
+Regulator-to-program 2.2. Perturbation calibration MuData object: 
+
+guides 
+
+3.1. Visualization 3.2. Agentic program annotation 
+
+gene2 gene1 gene4 gene3 Gene loading score 
+
+Top loaded genes Program specificity Program analysis Runtime improvement 
+
+> wall-clock time
+
+Replogle et al. 2022 | 2M cells, 2k genes 
+
+2.1. k-, density threshold-selection  
+
+> CPU GPU
+> pn
+> pn+1
+> pn+2 tn
+> tn+1
+> tn+2
+> prepared batch nprepared batch n+1 Genes
+> Cn
+> Cn+1
+> Cn+2
+> Data
+> solving NMF
+
+Consensus program clustermap 
+
+p1 p2 p3 p4 p5 p6 p7 p8 p9 p1p2p3p4p5p6p7p8p9 
+
+Hypotheses generation Output: 
+
+Standardized plots with associated statistics Summary sheets LLM-powered agent program annotation LLM-powered agent hypotheses generation 
+
+> Cells
+
+Calibration tests: 
+
+- Mann-Whitney U-test - Conditional Randomization test - Matched Cell test 
+
+> pn
+> pn+1
+> tn
+> tn+1
+> cn
+> pin batch nmove batch nto VRAM, NMF starts NMF ends for batch n, starts NMF for batch n+1 , start pin batch n+2 pin batch n+1 move batch n+1 to VRAM
+> background worker
+
+Prompt 
+
+> PDF
+
+STRING   
+
+> Cell line : TeloHAEC
+> Conditions: Unstimulated
+> Experiment: EC cells with CRISRi perturbation ...
+> Experiment
+> You are a cell biologist reviewing how one perturbed regulator was interpreted across the gene programs of a CRISPRi Perturb-seq screen. Your job is to read those per-program findings together and say what they add up to ....
+> Unique terms
+
+*** 
+
+NT Guide Program expression 
+
+> Methodological unit
+
+consensus gene programs consensus cell programs 
+
+Consensus non-negative matrix factorization 
+
+> regulators
+
+Unperturbed gene Perturbed gene gene program1 gene program2 
+
+regulator program2 regulator program1 
+
+> regulators
+
+Cells with a regulator perturbation 
+
+program expression program usage 
+
+Calibration plot 
+
+regulators 
+
+gene loading program expression 
+
+cdeg
+
+Kosmos AI Scientist summary report programs cells programs  genes regulators programs Report with hypotheses     
+
+> P1: CCM Complex-Restrained KLF2 Endothelial Quiescence Driving genes Supporting evidence
+> 1. KLF2
+> 2. CCM2
+> 3. ITGB1BBP1
+> This program is the KLF2-driven flow-response and junctional-quiescence transcriptome of aortic endothelial cells (KLF2, NOS3). PMID: 20032497, STRING: anatomical structure PMID: 41688454 PMID: 17954608
+
+HTML report     
+
+> evidence curation answer generation validation literature search
+> transfer
+> 10 20 50 100 programs (k) 1 h 2 h 5 h 10 h 24 h 50 h 100 h 200 h 1000 h
+> cNMF(CPU) PerturbNMF(GPU)
+> Base command Top GO
+> Angiogenesis FDR 7.45 x 10 -9
+> LF2, KRT18, IGFBP5, PODXL, ...
+> Top regulators Top loading genes Top motifs
+> KLF_1, SP_6 MAPK7 CDH5
+
+Orchestrator agent 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint 5coherence and saturation across a range of k (Fig. 1d, Methods )12 . Specifically, PerturbNMF charts how the number of unique enriched gene sets, transcription factor motifs, and perturbations with significant effects change as a function of k, and provides summary plots alongside recommended k value ( Fig. S2a-c ). To assess associations between upstream perturbations and downstream gene program responses across experimental designs and biological systems, PerturbNMF implements three statistical tests ( Fig. 1e ): (i) a nonparametric Mann-Whitney U-test for low multiplicity of infection (MOI) experiments, which compares program usage between cells carrying a given perturbation and cells carrying negative-control gRNAs. For example, we applied this approach to a Perturb-seq dataset in telomerase-immortalized human aortic endothelial cells (TeloHAEC) generated at a low MOI of 0.2 15 
+
+(Methods ); (ii) a conditional randomization test (CRT), which estimates perturbation effects on normalized program usage using covariate-adjusted regression and assesses significance against a null distribution generated by resampling perturbation assignments from a fitted covariate-conditioned propensity mode. For example, we previously applied this approach to Perturb-seq data during differentiation of induced pluripotent stem cells (iPSCs) into endothelial cells at high MOI of 5-6 37 
+
+(Fig. S2d , Methods ); and (iii) a matched-cell program differential expression test (“matched programDE”), which matches perturbed cells to controls with similar propensity scores and estimates effects on log-transformed program usage using covariate-adjusted regression. Matched programDE calculates p-values by comparing regression coefficients, standardized by cluster-robust standard errors with a reference t-distribution ( Methods ). These tests offer complementary strengths and limitations. The Mann-Whitney U-test provides a simple rank-based comparison without assuming a specific outcome distribution, but it does not adjust for covariates. CRT constructs a null distribution through conditional resampling, reducing reliance on a theoretical reference distribution for the regression statistic, but is computationally intensive and depends on accurate modeling of perturbation assignment. Matched programDE is generally faster because it avoids repeated null resampling but calculates p-values by approximating the null distribution of the standardized regression coefficient with a t-distribution. While this process provides additional standard error estimation that can help with downstream analyses, comparison across conditions, and confidence intervals, its approximation can be inaccurate when program activity is supported by few cells or few independent matched sets. PerturbNMF reports calibration results for each test to guide method selection for individual datasets ( Fig. S2d; e.g., CRT outputs in Table S2 ). 
+
+3. Interpretation: 
+
+PerturbNMF generates standardized reports summarizing gene programs, regulators, and their relationships, as well as key metrics related to quality control of the Perturb-seq experiment and cNMF fit ( Fig. 1f ). Gene program analysis generates large volumes of data with multiple statistical associations between perturbations, programs, and genes. Interpreting the biology behind these associations is challenging and time consuming, requiring experts to do careful literature research, propose program labels and mechanistic hypotheses in a studied system. To determine which 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+6associations are consistent with established biology and which point to new hypotheses, PerturbNMF uses agentic AI workflows that annotate gene programs and their regulators and propose novel hypotheses for expert review ( Fig. 1g, Methods ). For each gene program, the annotation agent reviews published literature about program genes, generates a program label (e.g. , “Biogenesis of ribosomes”), identifies marker genes that support the label, and cites references 38–40 (Methods ). It also considers information about the cellular context of the experiment, reviews results of deterministic enrichment tests, and detects and flags technical factors, such as gene programs that correspond to poor cell quality or batch effects ( Methods ). Next, a second agentic workflow, Kosmos 41 , reviews gene program annotations, regulators, and other PerturbNMF outputs to propose testable molecular and cellular hypotheses ( e.g. , “The screen associates CHD4 targeting with increased program usage. The hypothesis is that CHD4 restrains a persistent endothelial contractile RNA state, either within the cell or through its control of extracellular proteolysis.”). This step iterates through hypothesis generation, deep research, and synthesis ( Methods ). Each proposed annotation and hypothesis provides links to the supporting evidence, including program genes, perturbation effects, enrichment results, and literature evidence, allowing users to independently evaluate the underlying rationale. PerturbNMF is an open-source software package available at https://github.com/EngreitzLab/PerturbNMF/. The companion website provides comprehensive documentation and tutorials for general use at https://engreitzlab.github.io/PerturbNMF/. Three case studies demonstrate how to apply PerturbNMF across cell lines and experimental designs, including time-course experiments, disease-focused studies, and genome-wide screens. These case studies are available at https://ymo6.github.io/program-reports. 
+
+Application: 
+
+To benchmark PerturbNMF and illustrate how it can learn and annotate gene programs, we re-analyzed a Perturb-seq dataset we previously generated to understand the contributions of endothelial cells to coronary artery disease (CAD) 12 . In that study, CRISPR interference (CRISPRi) was applied in TeloHAEC to knock down genes in CAD-associated loci. We found that CAD GWAS loci converged on a set of gene programs regulated by the cerebral cavernous malformations (CCM) pathway, including TLNRD1 and CCM2 .To evaluate gene program inference, we applied PerturbNMF to the final quality-controlled expression matrix (214,449 single-guide cells; 17,472 expressed genes), with 60 programs and 100 iterations, consistent with the previous study. PerturbNMF (“GPU, 2026” in Fig. 2 ) identified programs that were highly similar both to those from the CPU implementation (“CPU, 2026”) and to those from the original study (“CPU, 2024”; Fig. 2a , Fig. S3a,b; Methods; Table S3 ). GPU implementation showed 32-fold faster run-time as compared to CPU implementations ( Fig. S3c ), comparable statistical and biological fits ( Fig. 2b , Fig. S3d ), and a similar number of significantly enriched Gene Ontology (GO) terms, gene sets, and regulators ( Fig. 2b, Fig. S3e; Table S4,5 ). Remaining differences in program loadings were consistent with changes in the random seed, rather than due to the GPU versus CPU implementations ( Fig. S3f ). PerturbNMF also accurately recovered the regulators reported in the original study ( Fig. S4a,b ). For example, we compared the effects of all perturbed genes with more than 10 cells (n=2,405) on 6 programs previously annotated as downstream of the CCM complex, and observed a very high correlation between programs mapped with PerturbNMF (GPU, 2026) and the original study (Pearson’s r = 0.956; Fig. 2c,d, Methods ). For each of the six CAD programs, we compared the 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+7
+
+Figure 2 | PerturbNMF accelerates program discovery, and recovers convergence on the CCM pathway. 
+
+a. Clustermap of the top 300 genes shared between PerturbNMF (GPU, 2026) and cNMF (CPU, 2026) programs, highlighting six programs enriched for CAD variants. 
+
+aeb
+
+> PerturbNMF (GPU)
+
+0150 300 shared genes (top 300) 
+
+fcd
+
+cNMF(CPU, 2026) PerturbNMF(GPU) 
+
+#shared genes 
+
+cNMF (CPU, 2026) Mean log2FC over 6 selected 
+
+> PerturbNMF(GPU)  programs
+
+Mean log2FC over 6 selected 
+
+cNMF(CPU, 2026) programs 
+
+kh ij
+
+Program annotation and intrepretation Agent annotation: ~ 5 hours 
+
+g
+
+Human annotation: ~ 3 months 
+
+−0.6 −0.4 −0.2 0.0 0.2 0.4 0.6 −2.0 −1.5 −1.0 −0.5 0.0 0.5 1.0 1.5 2.0 
+
+log2FC 
+
+PerturbNMF (GPU) 
+
+CDH5 CTNNB1 CTNNA1 ITGB1BP1 HEG1 
+
+KRIT1 CCM2 TLNRD1 
+
+CDC42 RHOA HMGCR MAP2K5 MAPK7 KLF4 SP1 
+
+> P22
+> P30
+> P27 P23 P17 P39
+
+CPU P20 CPU P36 CPU P17 CPU P28 CPU p21 CPU p23 GPU P17 GPU P30 GPU P39 GPU P27 GPU p23 GPU p22 
+
+Kosmos AI Scientist hypothesis for Extracellular matrix – endothelial-mesenchymal transition program: 
+
+Explained variance 0.00 0.25 0.50 0.75 1.00 Explained variance  0.885 0.876 0.889 GO term enrichment Gene set enrichment 0500 1000 1500 2000 # unique significant terms  1703 940 1699 956 1674 943 Schnitzler & Kang, et al. (CPU, 2024) cNMF (CPU, 2026) PerturbNMF (GPU, 2026) Regulators 060 120 180 240 # unique significant regulators 147 196 209 
+
+TGF-β signaling and associated factors Mesenchymal/ contractile markers EC markers 
+
+APLN CCL14 CDH13 ENG NR2F2 CDH2 CRIP1 TAGLN VIM FAP RGS5 
+
+BMP4 CRIM1 DKK3 
+
+Growth factors 
+
+FKBP1A LTBP2 TGFB2 TGFBR2 
+
+Cytoskeleton/contractility MYLK TLN1 TPM1 
+
+Assembly, processing & crosslinking Fibrillar and network collagens 
+
+COL5A1 COL8A1 COL6A1 COL6A2 
+
+Matricellular/microfibril/ proteoglycan 
+
+ABI3BP BGN FN1 MFAP2 MGP POSTN 
+
+Extracellular matrix Basement membrane COL18A1 LAMA4 LAMC1 PLOD2 P4HB QSOX1 LOX 
+
+Co-regulated genes Angiogenesis and osmoregulation 
+
+IGFBP4, IGFBP5, AQP1, HYAL2, MMP1 
+
+Cell migration - Endothelial junctions P17 CD99, GABBR2, MARCKS, CDH5, EGFL7, ITGA2, ADAMTS9, DNM2, STC1, TAOK1 
+
+273 49 47 79 73 24 43 300 45 40 35 35 73 53 137 38 46 31 73 41 84 286 70 53 56 31 53 71 273 25 19 33 60 54 28 290 
+
+> p1 p2 p4 p3 p5 p6 p7 p9 p8 p12 p11 p15 p27 p13 p14 p16 p19 p22 p18 p10 p25 p24 p26 p29 p56 p32 p30 p31 p33 p34 p35 p37 p38 p39 p40 p41 p42 p43 p44 p45 p46 p48 p47 p49 p50 p52 p51 p53 p54 p55 p57 p59 p58 p60 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p18 p19 p20 p21 p24 p25 p26 p28 p29 p31 p32 p33 p34 p35 p36 p37 p38 p40 p41 p42 p43 p44 p45 p46 p47 p48 p49 p50 p51 p52 p53 p54 p55 p56 p57 p58 p59 p60
+
+P27 P17 P22 P23 P30 P39 P36 P17 P28 P20 P23 P21 −0.8 −0.6 −0.4 −0.2 0.0 0.2 0.4 0.6 0.8 n = 2405 regulators Pearson r = 0.979 Spearman rho = 0.976 Junction/adhesion CCM complex Actin remodelling HMGCR MEK5-ERK5-KLF4 y=x -0.8 0.8 
+
+0 1 2 3 4P38 gene spectra score (x 10 -3 )
+
+POSTN AEBP1 SYCE1L CAPS2 ADAMTS18 ABI3BP CRIP1 MAMDC2 RGS5 COL8A1 
+
+n=0 n=5 n=0 n=0 n=10 n=3 n=6 n=10 n=6 n=11 Top 10 P38 genes NFI_1, top 300 vs other carriers: AUC 0.66, FDR 2.2e-13 
+
+NFI site in a linked enhancer no enhancer NFI site 
+
+> Motif signal vs P38 loading (−log10 FDR × sign of Pearson r)
+
+Motif families, ranked by correlation Enhancer motifs linked to P38, n=32 
+
+010 20 30 40 ETV-ELF-NFAT-ELK FOS-JUN 
+
+NFI (NFIB family) 
+
+FDR < 0.05 not significant 
+
+Perturbed genes, ranked by effect P38 knockdown effect (−log10 FDR × sign of log2FC) 
+
+−2 −1 012 MEAF6 KAT5 MFF SOX7 PSMD7 PVT1 EGFL7 
+
+NFIB 
+
+Regulators of P38, n=2426 
+
+FDR < 0.05 not significant 
+
+Inference runtime 
+
+> 0
+
+500 1000 1500 2000 Inference runtime (hours) 1,778 29.1 NA Reconstruction error 015 30 45 60 58.95 58.95 58.95 Reconstruction error (x 10 3)
+
+0150 300 shared genes (top 300) 
+
+P38 
+
+“NFIB targeting is associated with reduced program usage. The proposed dependency is that NFIB helps maintain a matrix-associated expression capacity in the screen’s endothelial cells. The association does not establish direct regulation of POSTN or AEBP1, extracellular matrix production, or a transition to or from another cell identity” altered matrix-associated expression maintenance 
+
+NFIB Partial EndMT? 
+
+Flow response, KLF2 
+
+KLF2, NOS3, KRT18, KRT19 
+
+Endothelial quiescence - KLF2 signaling P39 KLF2, CDH5, THBD, NOS3, ITGB1BP1, ADAMTS1, PODXL, EGFL7, TLNRD1, MESDC1 
+
+Focal adhesions, JUN 
+
+JUN, JAK1, SVIL, ITGA2 P30 Cell migration - Sprouting angiogenesis 
+
+CCBE1, TM4SF1, SASH1, PRSS23, CAV1, JAK1, APLN, EGFL7, CALM2, TP53, CDKN1A 
+
+Basement membrane 
+
+ADGRF5, HTRA1, SELP, COL4A1 P27 Extracellular matrix - Vascular endothelial markers 
+
+COL4A1, PXDN, CD93, EMCN, PCDH12, ADGRF5, SELP, SPARC, HTRA1, IL32, LYVE1, IGFBP5, EGFL7 
+
+Angiogenesis, GATA 
+
+NR2F2, NRP1, NRP2, LBD2, PRCP 
+
+Vascular morphogenesis - Vasomotor signaling P23 NR2F2, CALCRL, EDN1, THBS1, NRP2, MMRN1, BMX, MTUS1, HDAC7, PLCG1, ITGB1BP1 
+
+P22 Cell adhesion, CAMKK2 
+
+RNASE1, HSPG2, TIMP2, ENG 
+
+Extracellular matrix - Basement membrane 
+
+HSPG2, MMRN2, CD93, TIMP2, ITGA5, SPARC, CCM2, EGFL7 AEBP1 locus 44.070 44.080 44.090 44.100 44.110 chr7 (Mb) 
+
+DBNL POLM AEBP1 POLD2 
+
+Genes scE2G links 0.5 1.0 scE2G score 
+
+ATAC peaks scE2G-linked not linked 
+
+04ATAC 0.00 0.08 ChromBPNet contribution FiNeMo hits 
+
+NFI ETV-ELF-NFAT-ELK FOS-JUN CTCF SP2 FOS NFY-PBX ATF-CREB-JUN other 
+
+1n=1 2n=1 3n=1 4,5 n=2 6n=1 NFI sites 
+
+NFI site 1 (−) 
+
+> (pattern 23)
+> 44,072,548 0.00 0.05
+
+NFI site 2 (−) 
+
+> (pattern 23)
+> 44,073,785
+
+NFI site 3 (−) 
+
+> (pattern 23)
+> 44,088,671
+
+NFI site 4 (−) 
+
+> (pattern 35)
+> 44,100,627
+
+NFI site 5 (+) 
+
+> (pattern 23)
+> 44,101,112
+
+NFI site 6 (+) 
+
+> (pattern 23, promoter)
+> 44,104,713
+
+ChromBPNet contribution 
+
+> Compendium NFI CWM
+> pattern 23 (+), n=5 sites
+> 0.00 0.05
+> pattern 35 (+), n=1 sites
+> 0.00 0.05
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint 8
+
+b. Comparison of statistical and biological evaluations of programs identified by Schnitzler & Kang et al. (2024), PerturbNMF (GPU, 2026) and cNMF (CPU, 2026). 
+
+c. Clustermap of the top 300 genes for the six selected CAD-associated programs: P17, P39, P30, P27, P23, and P22 identified by PerturbNMF, corresponding to P20, P36, P17, P28, P21, and P23 identified by cNMF, respectively. 
+
+d. Log2 fold changes (log2FC) of key CAD-associated genes in the six selected CAD programs, shown for the cNMF (CPU, 2026) run versus PerturbNMF (GPU, 2026) run. 
+
+e. Clustermap of Pearson correlation coefficient (r) and Spearman correlation coefficient (ρ) across 2,405 perturbations for PerturbNMF (GPU, 2026) and cNMF (CPU, 2026) programs, highlighting CAD-associated regulators. 
+
+f. Comparison of agentic program annotation of previously discovered CAD programs in Schnitzler & Kang et al. (2024) and matched PerturbNMF (GPU, 2026) programs. 
+
+g. Mechanistic hypothesis prioritized by Kosmos for P38 “Extracellular matrix – endothelial-mesenchymal transition program”. 
+
+h. Ranking of 2,426 perturbed genes by their knockdown effect on P38 (signed -log10 FDR), with NFIB being the strongest negative regulator. 
+
+i. Ranking of 32 transcription factor (TF) motif families by the correlation between their Fi-NeMo motif signal in scE2G enhancers and P38 gene loadings (signed -log10 FDR of Pearson r). 
+
+j. Top 10 P38 genes ranked by spectra score, highlighting genes with NFI motif family TF binding sites (TFBS) in scE2G enhancers ( n shows the number NFI motif hits found in scE2G enhancers). AUC and FDR correspond to the enrichment of NFI motif scores in the top 300 P38 genes compared with other genes carrying NFI TFBS (one-sided Mann-Whitney U test). 
+
+k. Locus plot of AEBP1 , the highest scoring P38 gene with NFI sites in scE2G enhancers. The tracks from top to bottom show: genes; scE2G links colored by scE2G score; ATAC peaks; normalized ATAC signal; ChromBPNet contribution scores; TF motif hits identified with Fi-NeMo based on the MotifCompendium database; NFI family TFBSs; zoom-in ChromBPNet contribution scores, and underlying contribution weight matrices (CWMs) for the NFI motif patterns. 
+
+top 10 genes and top 10 GO terms between the two implementations. Across the six programs, the implementations shared 88.5% top-ranked genes and 80.4% top-ranked GO terms ( Fig. S5a-f, Table S3 ). The core logic of the CCM pathway was cleanly preserved ( Fig. 2e, Fig. S6a ). In the six CAD programs (P17, P22, P23, P27, P30 and P39), PerturbNMF (GPU, 2026) recovered 91% of the unique regulators (Mann-Whitney U test) originally associated with these programs and 79% more unique regulators compared to the previous published analysis ( Fig. S6b ). 
+
+To annotate the biological relationships among genes in each program, we applied the agentic annotation workflow ( Methods ) and identified programs related to a wide array of cellular functions, including cell cycle programs ( e.g. , P28: cell cycle – chromosome segregation: BIRC5, CENPW, CDKN3 ), inducible stress responses ( e.g., P19: oxidative stress response – NRF2 ARE targets: BACH1, NQO1, TXNRD1 ), and endothelial cell-specific programs ( e.g. , P23 vascular morphogenesis – vasomotor signaling: NR2F2, CALCRL, EDN1 ), as we observed previously 12 
+
+(Fig. 2f ). When applied to the 60 programs described in the original study, the agentic workflow indeed closely matched the labels that we previously manually annotated ( Table S6, Methods ). In some cases, the agentic workflow proposed labels that, upon closer inspection, were more specific and accurate than the original labels ( Table S6 ). Importantly, the AI workflow required an 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+9estimated 5 total hours vs an estimated 3 months for our previous manual annotation process, with a cost of $2 per program for API usage. To nominate novel biological relationships identified with PerturbNMF and accelerate discovery, we applied Kosmos, a data-driven AI scientist from FutureHouse 41 . We asked Kosmos to prioritize ten hypotheses with a proposed mechanism linking the regulator to the program’s genes in the context of endothelial cell biology and not previously explored ( Methods ). One hypothesis that emerged involved NFIB , a transcription factor (TF) whose knockdown led to down-regulation of P38 (“Extracellular matrix – endothelial-mesenchymal transition program”, log2FC=-0.69, q =0.0047; Fig. 2g,h ). Kosmos’s hypothesis for P38 stated “ The proposed dependency is that NFIB helps maintain a matrix-associated expression capacity in the screen’s endothelial cells. The association does not establish direct regulation of POSTN or AEBP1, extracellular matrix production, or a transition to or from another cell identity .”. Program 38 is dominated by extracellular matrix (ECM) genes (e.g., POSTN, AEBP1, ABI3BP, COL8A1, MGP, BGN ), endothelial cell markers (e.g., APLN, CDH13, ENG ), mesenchymal markers (e.g., CDH2, VIM, TAGLN, FAP ), TGF-beta pathway members and associated regulators ( TGFB2, TGFBR2, LTBP2 ), and fibrillar and network-forming collagens ( COL5A1, COL6A1 ). This program lacks TFs classically linked to full endothelial to mesenchymal transition (EndMT), such as SNAI1/2, TWIST1, ZEB2, suggesting that this program represents a matrix-producing endothelial state with features of partial EndMT 42,43 (Fig. 2h; Table S7 ). Previous studies have shown that NFIB 
+
+regulates the key EC marker gene Von Willebrand Factor 44,45 ; that NFI binding sites mediate TGF-beta activation of type I collagen transcription 46 ; and that NFIB regulates epithelial -to-mesenchymal transition in other contexts, such as in small cell lung cancer and melanoma 47–49 .However, a regulatory role of NFIB in endothelial matrix programs or partial EndMT has not been demonstrated. Given the important role of these processes in CAD, pulmonary hypertension, and other vascular diseases 50,51 , we further investigated the hypothesis that NFIB regulates gene expression characteristic of partial EndMT. To test whether the regulatory relationship between NFIB and P38 could be direct, we looked for enrichment of NFI family motifs in enhancers linked to P38 genes. We collected 10x Multiome data from unperturbed TeloHAECs ( Methods ), applied ChromBPNet 52 , TF-MoDISco 53 and Fi-NeMo 54 to identify TF motif instances in accessible regions ( Fig. S7a-f ), and used scE2G 55 to link regulatory elements to their target genes ( Methods ). The NFI motif family had the strongest correlation with P38 gene loadings ( Fig. 2i ), with NFI motifs found in scE2G enhancers of 204 of the top 300 P38 genes ( e.g. , Fig. 2j; Table S8 ). Among genes carrying NFI sites, those in the top 300 had stronger NFI sites than other genes (AUC=0.66, FDR=2.2 x 10 -13 ; Table S8 , Methods ). For example, NFI sites were found in enhancers of extracellular matrix genes AEBP1 (Fig. 2k ), 
+
+ADAMTS18 (Fig. S7g ), and ABI3BP (Fig. S7h ). Together, our analyses nominate NFIB as a candidate direct transcriptional activator of a set of ECM and EndMT-like genes in endothelial cells. The convergence of perturbation-derived program associations, TF motif enrichment, and scE2G predictions provides complementary evidence supporting this regulatory hypothesis, although direct NFIB binding and transcriptional activation remain to be experimentally established. 
+
+Discussion 
+
+Perturb-seq is now being applied at scale across many cell types and biological contexts, and together with computational toolkits for program discovery and interpretation, can enable discovering genes and pathways that underlie disease 12,19,20,25 . Gene programs provide an organizing framework by grouping co-varying genes to perturbations and organizing regulators into pathways 8. Such programs enable identification of convergence of genetic variants onto 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+10 particular biological pathways and novel mechanisms of disease risk 12,18,19,23,26 . However, it has been difficult to infer and annotate programs, identify regulators with appropriate statistical calibration across experimental designs, interpret the complex relationships among genes, and achieve the scale and consistency needed to support large-scale data production efforts. PerturbNMF addresses each of these challenges in a single pipeline and fills a critical gap in existing methodologies. Compared with other tools for integrative single-cell perturbation analysis 56 , PerturbNMF unifies gene program inference, evaluation, perturbation to program association testing, and annotation of programs using agentic tools. First, by moving cNMF from CPU to GPU, PerturbNMF enables the analysis of contemporary datasets containing millions of cells and thousands of perturbations. Second, covariate-aware statistical testing of perturbation effects on program usage allows connecting upstream regulators to the programs they control across complex cell type compositions and designs, allowing regulators and their effects to be prioritized quantitatively. Third, PerturbNMF accelerates program annotation and interpretation. The complex and tedious process of interpreting the biological significance of each program is simplified by combining agentic AI tools, grounded in thorough research of the scientific literature and curated databases, with the data and statistical associations defined by PerturbNMF. Together, these steps support harmonized, reproducible analyses across studies, cell types, and experimental designs, and take users from Perturb-seq data to program mapping to biological interpretation. Interpreting and annotating the biological significance of gene programs has been particularly challenging, similar to the problem of understanding a set of differentially expressed genes or a set of hits from a genetic screen. Ultimately, we infer the meaning of such gene sets from their relationships within the experiment, and their relationships with prior knowledge. Manual program label curation has previously required months of searching relevant literature for gene names in the cellular context of interest, cross-referencing program genes with external datasets and databases, and interpreting the results. This process can be dramatically accelerated by agents. In our analyses, the agentic AI workflow demonstrated a scalable strategy to annotate gene programs. Agent-based program labels matched those from human experts, occasionally highlighted biological or technical findings missed in our previous curation, and were produced in a much shorter timeframe. In prioritizing hypotheses, the AI scientist sifted through many candidate genes and pathways, screened hypotheses against existing literature, and accelerated the identification of new genes linked to disease-relevant processes. Human review nonetheless remains essential to ensure the accuracy of the annotations and the relevance of the selected literature. PerturbNMF’s modular design will allow incorporating improving agentic capabilities and updated databases in the future. PerturbNMF will accelerate biological discovery across diverse systems. Here, we explore genetic regulation in endothelial cells and nominate a role for NFIB in regulating an extracellular matrix program. In parallel studies, we have applied PerturbNMF to infer gene programs across cellular differentiation in vitro and in complex tissues in vivo – revealing a role for the Hippo mechanosignaling pathway in specification of vascular lateral mesoderm 23 , illuminating the molecular networks connecting congenital heart disease genes in valvular interstitial cells 24 ,discovering negative regulators of collateral artery formation in intact murine brains 19 , and identifying causal gene programs in endothelial cells and smooth muscle cells that influence risk for coronary artery disease 57 .Our study has limitations that highlight opportunities for future development. Gene programs inferred with cNMF appear to work well for identifying genetic convergence on biological pathways and defining relationships among regulators, but may not be the optimal framework for all 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+11 analyses. While NMF programs capture large-scale transcriptional changes, other approaches may be more appropriate for finding non-linear interactions or perturbation responses 58,59 , smaller modules of highly co-expressed genes 60,61 , or inferring causality 62 . In PerturbNMF, we deliberately separate program inference from biological annotation to enable unbiased discovery from large-scale perturbation studies, but approaches that incorporate biological knowledge as priors 63 may be more appropriate for applications with more complete references. In summary, PerturbNMF provides an approach to infer, evaluate, and annotate gene programs. Our tool learns gene programs deterministically and passes the results to agentic tools that annotate programs and explore biological hypotheses. This framework enables harmonized analysis of gene programs across cell types and diseases. Continued efforts to build an atlas of gene programs will provide a foundation for understanding the biology of health and disease, annotating the functions of understudied genes, and interpreting the functions of genetic variants. 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+12 
+
+Methods 
+
+PerturbNMF Implementation details 
+
+We implemented the PerturbNMF cNMF analysis pipeline with three parts. 
+
+1.Inference 
+
+Gene programs were identified using a GPU-accelerated cNMF pipeline (https://github.com/ymo6/torch_based_cNMF), which we adapted from the CPU implementation originally described by Kotliar et al., 2019 8.
+
+1.1. Problem formulation with CPU NMF 
+
+NMF is a non-convex optimization problem, and slight perturbation with initialization or solving algorithms could converge to different local optima. cNMF therefore runs many NMF with different initializations to infer robust gene programs using the median across matched componenets from multiple runs. To solve NMF problem, the solver takes a non-negative gene-by-cell count matrix 
+
+𝑋 ∈ 𝑅 !"# , then seeks to decompose into non-negative 𝑊 ∈ 𝑅 ! 
+
+> ✕$
+
+and 𝐻 ∈ 𝑅 $ 
+
+> ✕#
+
+matrices representing program usage and gene program matrices , by minimizing the reconstruction error calculated by Frobenius norm 
+
+𝑚𝑖𝑛 
+
+> %,'()
+
+𝑓(𝑊, 𝐻) = *+ ||𝑋 − 𝑊𝐻|| ,+ = *+ ∑ (𝑋 !# − (𝑊𝐻) !# )+!# 
+
+sk-cNMF solves this objective using scikit-learn's non_negative_factorization routine with a coordinate descent (CD) solver. CD updates the parameters on H and W one element at a time according to 
+
+𝑊 !$ ← 𝑚𝑎𝑥(0, (𝑋𝐻 . − 𝑊𝐻𝐻 .)!$ 
+
+(𝐻𝐻) .$$ 
+
++ 𝑤 !$ )
+
+𝐻 $# ← 𝑚𝑎𝑥(0, (𝑊 .𝑋 − 𝑊 .𝑊𝐻) $# 
+
+(𝑊 .𝑊) $$ 
+
++ ℎ $# )
+
+The CD solver updates individual parameters sequentially, using the most recently updated values when computing subsequent coordinate updates. These dependencies between program coordinates limit parallel execution within each cell’s usage vector or gene’s weight vector. 
+
+1.2 Inference of PerturbNMF with HALS solver 
+
+Rather than relying on the CD algorithm used in the original software, our implementation employs a hierarchical alternating least squares (HALS) algorithm to enable efficient, parallelized NMF factorization on GPU hardware. We adapted the GPU-accelerated https://github.com/lilab-bcb/nmf-torch library with customized memory handling to accommodate large single-cell datasets (https://github.com/ymo6/nmf-torch). 2 updates one program vector at a time while holding the remaining parameters fixed. For a gene-by-cell matrix 𝑋 ~ 𝑊𝐻 every update adjusts either a column of (W), containing one program’s 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+13 weights across all genes, or a row of (H), containing one program’s activities across all cells. Updates within each vector can be computed in parallel on the GPU, while updates across programs remain sequential. The update rules are: 
+
+𝑊 :$ ← 𝑚𝑎𝑥(0, (𝑋𝐻 . − 𝑊𝐻𝐻 .):$ 
+
+(𝐻𝐻) .$$ 
+
++ 𝑤 :$ )
+
+𝐻 :$ ← 𝑚𝑎𝑥(0, (𝑊 .𝑋 − 𝑊 .𝑊𝐻) $: 
+
+(𝑊 .𝑊) $$ 
+
++ ℎ :$ )
+
+Both methods minimize the squared Frobenius reconstruction loss, 
+
+𝑚𝑖𝑛  
+
+> %,'
+
+𝑓(𝑊, 𝐻) = 12 ||𝑋 − 𝑊𝐻|| ,+
+
+The vectorized HALS formulation is well suited to GPU computation but differs from the original CD implementation in its update structure and convergence monitoring. Scikit-learn’s CD solver assesses convergence using projected-gradient violations of the Karush-Kuhn-Tucker (KKT) conditions. Our HALS implementation instead monitors the Frobenius loss changes between updates and converges when the difference is smaller than a predefined tolerance. This criterion integrates directly with the vectorized updates and measures stabilization of the factors rather than KKT stationarity. Although the projected-gradient criterion can also be parallelized, our implementation uses relative parameter changes because they can be monitored directly during the HALS updates without a separate projected-gradient evaluation. Empirically, tightening the tolerance and increasing the maximum iteration count allows our HALS solver to achieve evaluation metrics comparable to those of CD. 
+
+1.3 Multi-threading minibatch for NMF 
+
+GPU device memory is limited and smaller than host RAM, making full-batch NMF impractical for large single-cell datasets. We therefore implemented minibatch HALS, keeping the input matrix in host memory and transferring batches of cells to the GPU. Each batch update uses the corresponding cell-usage submatrix and the complete gene-program matrix. To incorporate information from all cells when updating the gene programs, we maintain global sufficient statistics. For 𝑛 cells in one batch: 
+
+𝐴 = %! %0 𝐵 = %! 10
+
+For each batch 𝑏 , before updating a batch’s program usages, we subtract its previous contributions from these statistics: 
+
+𝐴 ← 𝐴 − (𝑊 2,345 ). 𝑊 2,345 
+
+𝑛 𝐵 ← 𝐵 − (𝑊 2,345 ). 𝑋 2
+
+𝑛 
+
+Then updates its program usage, sequentially over programs 𝑘 :
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+14 
+
+(𝑊 2):$ ← 𝑚𝑎𝑥(0, (𝑋 2𝐻 . − 𝑊 2𝐻𝐻 .):$ 
+
+(𝐻𝐻) .$$ 
+
++ (𝑊 2):$ )
+
+After updating the program usages, we add the batch’s new contributions and update the gene-program matrix using the refreshed global statistics. 
+
+𝐴 ← 𝐴 − (𝑊 2,067 ). 𝑊 2,067 
+
+𝑛 𝐵 ← 𝐵 − (𝑊 2,067 ). 𝑋 2
+
+𝑛 
+
+This avoids recomputing the statistics over the entire dataset after every batch. The statistics persist across epochs and are accumulated in double precision to reduce numerical error from repeated subtraction and addition. Then updates its gene programs, sequentially over programs 𝑘 :
+
+𝐻 :$ ← 𝑚𝑎𝑥(0, (𝐵 − 𝐴𝐻) 8: 
+
+𝐴 $$ 
+
++ ℎ :$ )
+
+Within each batch, convergence of the factor updates is assessed using the maximum absolute parameter change normalized by the mean of the updated factor. Reconstruction error is evaluated after each epoch. A patience parameter allows epochs without improvement before stopping, and the best recorded factors are restored when necessary. For unregularized factorization, program vectors are also normalized after each epoch, with compensating rescaling of the program usages. This preserves the reconstructed matrix while limiting numerical instability caused by growth in factor magnitudes. To overlap data preparation, transfer, and computation, a background CPU worker gathers the next batch into one of two alternating pinned-memory buffers. A dedicated GPU copy stream transfers the prepared batch asynchronously, while the main GPU stream performs HALS updates on the current batch. GPU events coordinate buffer reuse and ensure each transfer completes before its batch is processed. This pipeline reduces GPU idle time caused by data preparation and transfer. 
+
+2 Evaluation 
+
+2.1 Measure reconstruction error 
+
+Reconstruction error quantifies how far the inferred program usage (W) and gene program (H) matrices recapitulate the original expression matrix (X). We compute this using the Frobenius norm of the residual, which sums the squared deviations across all gene-by-cell entries. Frobenius Loss: 𝐿 = *+ ||𝑋 − 𝑊𝐻|| ,#
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+15 
+
+2.2 Accessing stability among NMF replicates 
+
+Because NMF is a non-convex optimization problem, different initializations can converge to different local minima, yielding variable gene programs across replicates. To quantify the consistency of programs recovered across initializations, we use the silhouette score, which measures how tightly replicate programs cluster together relative to programs from other components. Higher silhouette scores indicate that a given program is reliably recovered across independent runs, while low or negative scores flag unstable components that may reflect initialization artifacts rather than robust biological signals. Silhouette score: 𝑆(𝑖) = 2(!) ; <(!) =<"(<(!),2(!)) 
+
+2.3 Computing variance explained per gene program 
+
+To quantify the contribution of each program to the overall expression variance, we computed per-program variance explained following the procedure described in Schnitzler & Kang et al. (2024). Briefly, for each program k, we calculate the reduction in total reconstruction error attributable to that program and normalized by the total variance of X. This provides a relative ranking of programs by the amount of transcriptional variance each captures. First, we projected X onto the direction of the k-th program vector h_k (the k-th row of the gene program matrix H) to obtain a program’s per-cell usage coefficient: 
+
+𝛽 $ = 𝑋𝐻 $
+
+||𝐻 $ || +
+
+We then formed a rank-1 reconstruction of the cell-by-gene matrix using program k alone: 
+
+𝑅 $ = (𝛽 $ ⊗ '$  
+
+> ||' $|| #
+
+)
+
+Finally, variance explained by program k was computed as the relative reduction in residual variance when R_k is subtracted from X:
+
+𝐸𝑉 $ = 1 − 𝑉𝑎𝑟(𝑋 − 𝑅 $)𝑉𝑎𝑟(𝑋) 
+
+2.4 Gene-set and gene ontology (GO) enrichment per program 
+
+For each program, we tested the top 300 program genes for enrichment against curated gene-set libraries using a one-sided Fisher's exact test. The background set for each test comprised the union of all genes in the library excluding the gene-set under evaluation, ensuring that enrichment was assessed relative to the library's gene universe rather than the full transcriptome. We queried two libraries accessed through the Enrichr catalogue via gseapy: Reactome 2022 for pathway enrichment and GO Biological Process 2023 for GO enrichment. Within each program, p-values across all gene-sets were adjusted for multiple testing using the Benjamini-Hochberg procedure to control the false discovery rate (FDR), and gene-sets were considered significantly enriched at FDR < 0.05. 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+16 
+
+2.5 Transcription factor (TF) motif enrichment per program 
+
+To identify TF motifs associated with each gene program’s top 300 genes, we tested for enrichment of motif hits from two approaches. First, we used FIMO to scan promoter and linked enhancer (provided file, in this study, enhancer to gene link is provided by scE2G model, trained with multi-omics data) sequences for matches to motifs from the human MotifCompendium, retaining hits at p < 10 ⁻⁴ in promoters and p < 10 ⁻⁶ in enhancers. We also used Fi-NeMo motif instances called from model-derived sequence contribution scores. We intersected these instances with the same regulatory regions and grouped them by their matched motif cluster. The FIMO p-value thresholds applied only to the FIMO scans. We defined promoters as the region from 250 bp upstream to 50 bp downstream of the transcription start site in the direction of transcription and summed enhancer hits across all enhancers linked to each gene. For each program, we ranked genes by their gene spectra scores and selected the top 300. For each motif source and regulatory element type, the test universe comprised genes in the score matrix with at least one retained hit to any motif. We compared the top-ranked genes in this universe with the remaining genes using a two-sided Welch t-test on per-gene hit counts for each motif cluster, following the approach of the previous study 12 . Genes in the universe with zero hits to the cluster being tested contributed a count of zero. We calculated fold enrichment as the mean hit count in the program gene set divided by the mean count in the background. We adjusted p-values using the Benjamini–Hochberg procedure across all program–motif cluster pairs within each combination of motif source and regulatory element type. We considered a motif cluster significantly enriched at FDR < 0.05 and fold enrichment > 1. 
+
+2.6 Identification of gene program regulators 
+
+To identify regulators whose perturbation significantly alters program usage, we implemented three statistical methods suited to different experimental designs. We paired each method with a calibration test to assess the reliability of the statistical inference. For experiments with multiple conditions, we grouped cells by condition and ran the tests independently within each condition to identify which regulator perturbations affected program usage in that condition. 
+
+2.6.1 with Mann-Whitney U-test 
+
+Test. We used the denoised cell-by-program usage matrix and the guide assignment matrix to test whether regulator perturbation was associated with changes in program usage. For each regulator–program pair, we extracted the program usage values and used the guide assignments to identify cells carrying at least one guide targeting the regulator. We considered two reference groups: (1) all cells without a guide targeting that regulator or (2) only cells carrying exclusively non-targeting guides. We generally recommend the first option for experiments with high MOI and the second for experiments with low MOI. We applied a U test to compare program usage between the perturbed and reference groups. 
+
+Calibration. We used non-targeting guides to generate a null distribution of p-values and compared it with the p-values from the regulator–program tests. For each pseudogene, we randomly sampled (n) non-targeting guides with replacement and treated cells carrying any of the sampled guides as the perturbed group. We tested each pseudogene against all programs using the same Mann–Whitney U test and excluded cells assigned to the pseudogene from the reference group. We repeated the sampling until the number of null tests matched the number of regulator–program tests. 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+17 We used Q-Q plots to compare the observed p-values from both sets of tests with the expected quantiles of a uniform distribution on a -log 10 scale. Well-calibrated null p-values should approximately follow the diagonal. An excess of small p-values in the regulator–program tests would appear as an upward deviation from the diagonal. 
+
+2.6.2 with conditional randomized test (CRT) 
+
+Test. For more complicated experiment design such as screen with high MOI or expecting batch effect due to cell label reading, biological sample, etc., we implemented the conditional randomization test (CRT) that estimates the effect size of individual regulators to program across different conditions with covariates-aware regression. 
+
+Normalization . Taking the cell usage matrix, CRT first offers two different normalization methods: (1) Simple normalization across all programs within a cell, summing all usage values to 1 (2) Centered log-ratio (CLR) transformation or geometric mean with flooring to the cell usage matrix since many program usages can be zero. 
+
+For cell i and program k, let u raw , ik denote the program usage value. After program usage rows are normalized to sum to one, program effects were modeled after a CLR transformation. First, exact zeros in each day-specific usage matrix are replaced by a data-adaptive floor. Let Q+0.01 denote the first percentile computed over strictly positive usage entries for that day. The initial floor is 
+
+𝜀 !(#) = 𝑚𝑎𝑥[10 %& , 0.1𝑄 #.#( )({𝑢 *+, -. : 𝑢 -. *+, > 0})] 
+
+Only exact zero entries are replaced at this stage. The resulting values are row-normalized: 
+
+𝑢 𝑖𝑘 ̄ = 𝑢 𝑖𝑘 𝑟𝑎𝑤 1(𝑢 𝑖𝑘 𝑟𝑎𝑤 > 0) + 𝜀 𝑑 (0) 1(𝑢 𝑖𝑘 𝑟𝑎𝑤 = 0) 
+
+∑ [𝑢 𝑖𝑗 𝑟𝑎𝑤 1(𝑢 𝑖𝑗 𝑟𝑎𝑤 > 0) + 𝜀 𝑑 (0) 1(𝑢 𝑖𝑗 𝑟𝑎𝑤 = 0) ] 𝐾 𝑗=1 
+
+Second, usages apply its internal quantile floor before taking logarithms. In the current implementation, the quantile level is eps_quantile = 10 ⁻⁴, so 
+
+𝜀 !(:;<) = 𝑄 (# !" ({𝑢̄ -. }-,. )
+
+followed by 
+
+𝑢 ∗-. = 𝑚𝑎𝑥(𝑢̄ -. , 𝜀 !(:;<) )∑ 𝑚𝑎𝑥(𝑢̄ -? , 𝜀 !(:;<) )@?A( 
+
+The response for program k in cell i is then 
+
+𝑌 -. = 𝑙𝑜𝑔 𝑢 -. ∗ − 1𝐾 > 𝑙𝑜𝑔 𝑔 𝑢 -? ∗@?A( 
+
+Thus, an estimated perturbation coefficient is interpreted on the CLR scale: it represents a change in the log ratio of one program to the geometric mean of all programs, rather than an absolute change in an unconstrained expression measurement. The realized values of both floors are data dependent and can differ by day. The fixed implementation settings are the 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+18 
+
+10 ⁻⁸ lower bound, the 0.1 multiplier applied to the first percentile of positive usages, and the internal 10 ⁻⁴ usage quantile. 
+
+Perturbation indicators and covariates. Guide assignments were converted to a binary cell-by-guide matrix A, with A ij = 1 when guide j was detected in cell i. For target regulator g, all guides mapped to that regulator were combined into a union perturbation indicator 
+
+𝑥 ?! = 1{ K 𝐴 !# @ ) #∈𝒥 %
+
+}
+
+where 𝒥 g is the set of guides targeting g. A cell was therefore considered treated for target g if at least one guide assigned to g was present; cells carrying multiple guides targeting the same regulator were counted once in the union indicator. The six-source covariate specification used for the full-day iPSC-EC analysis comprised percent mitochondrial counts ( pct_counts_mt ), biological sample ( biological_sample ), total RNA UMI counts ( total_counts ), guides per cell ( guides_per_cell ), guide UMI counts ( guide_umi_counts ), and the number of genes detected per cell ( n_genes_by_counts ). Count-like variables were transformed as log(1 + x), whereas percent mitochondrial counts were retained on their original scale. The biological sample was represented by indicator variables with one reference level omitted. Constant columns were removed within each day, all retained numeric columns were standardized, and an intercept was included in the model matrix. Consequently, the modeled covariate vector contained 
+
+𝐶 ! = [ 1, 𝑃𝑐𝑡_𝑐𝑜𝑢𝑛𝑡𝑠_𝑚𝑡 !, 𝑙𝑜𝑔(1 + 𝑡𝑜𝑡𝑎𝑙_𝑐𝑜𝑢𝑛𝑡𝑠 !), 𝑙𝑜𝑔(1 + 𝑔𝑢𝑖𝑑𝑒𝑠_𝑝𝑒𝑟_𝑐𝑒𝑙𝑙 !), 
+
+𝑙𝑜𝑔(1 + 𝑔𝑢𝑖𝑑𝑒_𝑢𝑚𝑖_𝑐𝑜𝑢𝑛𝑡𝑠 !), 𝑙𝑜𝑔(1 + 𝑛_𝑔𝑒𝑛𝑒𝑠_𝑏𝑦_𝑐𝑜𝑢𝑛𝑡𝑠 !), 𝑠𝑎𝑚𝑝𝑙𝑒 𝑖𝑛𝑑𝑖𝑐𝑎𝑡𝑜𝑟𝑠 !].
+
+after standardization of the non-intercept columns. 
+
+Observed effect statistics. For each target g and program k, the observed effect was the ordinary least-squares coefficient of the target union indicator in the covariate-adjusted linear model 
+
+𝑌 !$ = 𝛽 ?$ 𝑥 ?! + 𝐶 !.𝛾 ?$ + 𝜖 ?$! 
+
+The null hypothesis was the conditional-independence statement 
+
+𝐻 ),?$ : 𝑌 $ ⊥ 𝑥 ? | 𝐶 
+
+and the test statistic was the absolute value of the estimated target coefficient. Equivalently, define the covariate residual-maker matrix 
+
+𝑀 C = 𝐼 − 𝐶(𝐶 .𝐶) ;* 𝐶 .
+
+Then the observed coefficient can be written as 
+
+𝛽 ?$ =e 𝑥 ?.𝑀 C𝑌 $
+
+𝑥 ?.𝑀 C𝑥 ?
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+19 A positive coefficient indicates that the program increased relative to the geometric mean of the remaining programs after covariate adjustment; a negative coefficient indicates a relative decrease. 
+
+Bernoulli conditional randomization test. For each target regulator, program differential expression estimated the conditional probability of receiving at least one guide for that target, optionally using an L2-regularized logistic regression: 
+
+𝑝 ?! = 𝑃𝑟(𝑥 ?! = 1|𝐶 !) = 𝑙𝑜𝑔𝑖𝑡 ;* (𝐶 !.𝜃 ?)
+
+The current implementation uses the lbfgs solver, tolerance of 1e -6 and a maximum of 10,000 iterations to ensure convergence. If the model did not converge, the pipeline will flag this with a printed message. Conditional on the fitted propensity scores, resample rounds, B = 49,999 synthetic perturbation vectors were generated independently under the null: 
+
+𝑥 (2) DE 
+
+g ~ 𝐵𝑒𝑟𝑛𝑜𝑢𝑙𝑙𝑖(𝑝 ?! ) 𝑏 = 1,2,3, . . , 𝐵 𝑖 = 1, . . . , 𝑁 
+
+For each synthetic vector, the same covariate-adjusted OLS coefficient was recomputed for every program, yielding a null coefficient for each target-program pair. The empirical two-sided CRT p-value was 
+
+𝑃 ?$ = * F ∑ &'() *{|I %$ (') J | ⪭| I %$ (,'-) J |} MF* 
+
+The plus-one correction 99 gives a valid finite-resampling p-value and prevents zero p-values. With B = 49,999, the minimum attainable empirical p-value is 1/49,999 ≈ 2.0 × 10 −5 . However, the minimal rounds of resample should be at least as many as the total number of perturbations-program pairs ( perturbation x program). 
+
+Calibration. To validate that CRT produces well-calibrated p-values on our dataset, we performed a pseudogene calibration analysis. We constructed pseudogenes by randomly grouping non-targeting control (NTC) guides into sets of guide numbers, mimicking the experimental design in which each real target gene is perturbed by the same number of guides. For each pseudogene, we then applied the same CRT regression and resampling procedure described above, restricted to cells carrying NTC guides, to compute a null p-value for every program. 
+
+Efficient Bernoulli resampling with the index sampler. A direct implementation would require an N × B binary matrix of Bernoulli draws, which is computationally inefficient. CRT instead uses an exact sparse index sampler. For each cell i, the number of null resamples in which the cell is assigned to the treated group is first drawn as 
+
+𝑀 !~ 𝐵𝑒𝑟𝑛𝑜𝑢𝑙𝑙𝑖(𝐵, 𝑝 ?! )
+
+Conditional on Mi, the sampler chooses Mi distinct resample identifiers uniformly without replacement from {1, …, B}: 
+
+𝑆𝑖 ⊂ {1, . . . , 𝐵}, |𝑆 !| = 𝑀 !
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+20 The synthetic treatment is set to one for resamples in Si and zero otherwise. This procedure is distributionally identical to drawing B independent Bernoulli variables for cell i. For any binary pattern z with m treated resamples, 
+
+𝑃𝑟(𝑥 ?E l = 𝑧) = 𝑃𝑟(𝑀 ! = 𝑚) (𝐵) = 𝑃 ?! =(1 − 𝑃 ?! )M;= , 𝑚 = K 𝑧 2M2N* 
+
+which is exactly the probability of that pattern under B independent Bernoulli( pgi) draws. Sampling is independent across cells. The selected cell indices are stored in a compressed sparse representation. An indptr array identifies the segment corresponding to each resample, and an indices array stores only the cell indices treated in that resample. This avoids storing the dense N × B matrix and is particularly efficient when target propensities are small. The OLS statistic is also evaluated without repeatedly solving a regression. The implementation precomputes 
+
+𝐴 C = (𝐶 .𝐶) ;* , 𝐻 = 𝐶 .𝑌 
+
+For an observed or resampled treatment vector z, define 
+
+𝑛 * = 𝑧 .𝑧, 𝜐 = 𝐶 .𝑧, 𝑠 = 𝑌 .𝑧 
+
+The vector of treatment coefficients across all K programs is then 
+
+𝛽 o(𝑧) = 𝑠 − 𝐻 .𝐴 C𝜐 𝑛 * − 𝐴 O 𝜐 
+
+where division is by the scalar denominator. Thus, each null replicate requires sums over the treated cell indices and matrix-vector operations with precomputed quantities, rather than a new least-squares fit for every target-program-resample combination. 
+
+Construction of frequency-matched NTC pseudo-targets. The NTC calibration curve was constructed from synthetic NTC pseudo-targets. These are computational guide groups rather than biological pseudogenes. Importantly, each NTC pseudo-target was tested over the same full day-specific cell population, using the same CLR outcomes, covariates, propensity-model procedure, Bernoulli sampler, and B = 49,999 resamples as the real targets. The analysis was not restricted to NTC-only cells; cells carrying an NTC guide together with one or more real-targeting guides remained in the common analysis population. Both non-targeting and safe-targeting guides are used and grouped together as NTC guides. 
+
+Guide frequencies and frequency bins. For guide j, its cell-level frequency was 
+
+𝑓 ! = 1𝑁 K 𝐴 !# P!N* 
+
+The frequency distribution of real-targeting guides, rather than the NTC guides, was used to define L = 10 quantile bins. Let b(j) denote the frequency-bin assignment of guide j. The same real-guide-derived bin edges were then applied to both real and NTC guides. This makes the bin labels comparable across guide classes and prevents the NTC frequency distribution from defining its own matching scale. 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+21 
+
+Real-target bin signatures. A guide frequency signature was constructed for each real target. Guides for a target were sorted by increasing frequency. For target g with six targeting guides, the signature was 
+
+𝑆 ? = [𝑏(𝑗 ?* ), 𝑏(𝑗 ?+ ), . . . , 𝑏(𝑗 ?Q )] 
+
+The signature records the multiplicity of guide-frequency bins represented among the six guides. For example, a signature [1, 1, 3, 4, 4, 7] requires two guides from bin 1, one from bin 3, two from bin 4, and one from bin 7. Similar guide frequency signatures were constructed for targets with more than six guides. 
+
+Frequency-matched NTC group construction. Within each ensemble replicate, NTC guides were shuffled separately within frequency bins. A real-target signature was sampled at random, and an NTC group was formed by taking the required number of currently unused NTC guides from each bin specified by that signature. If the available NTC guides could not satisfy a sampled signature, another signature was attempted. Selected guides were removed from the within-ensemble pools, so an NTC guide was used at most once within a given ensemble. Group construction continued until no additional feasible six-guide groups could be formed; max_groups=None was used, so groups were not deliberately truncated. This procedure was preferred over drawing guides with replacement as this allows all frequency-matched NTC guides to be used. Ten independently randomized ensemble replicates were generated (n_ensemble = 10) using initial group-construction seed 7, with the ensemble index added to the seed. NTC guides can therefore reappear in different ensemble replicates, but not in multiple pseudo-targets within the same ensemble. The ensemble procedure reduces dependence on any single arbitrary partition of the NTC guide set and samples pseudo-targets across the empirical distribution of real-target frequency signatures. For NTC group q with guide set 𝒬 q, the pseudo-target union indicator was 
+
+𝑧 R! = 1{ K 𝐴 !# #∈𝒬 .
+
+> 0} 
+
+A separate propensity model for the NTC union indicator was fit for each group, followed by the same Bernoulli index-sampler CRT and the same two-sided OLS statistic used for real targets. The base seed for NTC-group CRT resampling was 23, with a group-specific seed derived from the ensemble and group identifiers. 
+
+NTC pseudo-target QQ calibration curve. For each NTC group, the CRT produced one empirical p-value for each of the K programs. P-values were concatenated across all NTC groups, all programs, and all ten ensemble replicates. If the pooled collection contains m p-values and p(1) 
+
+≤ … ≤ p (m ) are their ordered values, the expected uniform quantile for rank r is 
+
+𝑒 T = 𝑟 − 0.5 𝑚 , 𝑟 = 1, . . . , 𝑚 
+
+The NTC curve plots 
+
+−𝑙𝑜𝑔 *) (𝑒 T) 𝑣𝑒𝑟𝑠𝑢𝑠 − 𝑙𝑜𝑔 *) (𝑝 (T) )
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+22 The real-target curve was constructed analogously from all non-NTC target-program p-values, using its own number of points when calculating expected quantiles. Under adequate calibration, the NTC pseudo-target curve should lie near the identity line. Upward deviation indicates an excess of small p-values, whereas downward deviation indicates conservative p-values. The NTC curve was used as a negative-control calibration diagnostic; it was not used to transform, replace, or otherwise recalibrate the empirical p-values of real targets. Because NTC guides are reused across ensemble replicates and p-values across programs share cells and covariates, the pooled QQ points are correlated. The curve should therefore be interpreted as a descriptive assessment of null behavior rather than as a set of independent observations for a formal goodness-of-fit test. 
+
+2.6.3 Matched-cell program differential expression test (“matched programDE”) Test. To infer regulator–program associations, we used propensity score matching followed by covariate-adjusted regression. For each regulator g, we compared cells carrying at least one guide targeting g with cells carrying other guides. We matched cells separately for each regulator and used the resulting matched sample to test all cNMF programs. 
+
+Perturbation indicators and propensity score matching. Let Aij indicate whether guide j was detected in cell i, and let Jg denote the guides targeting regulator g. The treatment indicator was 
+
+𝑇 !? = 1{ ∑ 𝐴 !# #∈U % > 0} 
+
+Eligible cells had cNMF usage values, cell metadata, and at least one recorded perturbation assignment. Control cells for regulator ( g) had Tig = 0and could carry guides targeting other regulators. We encoded categorical covariates as factors and standardized continuous covariates. For designated count covariates, we added log 1+x terms alongside the original terms. Highly correlated numeric terms were screened using a Pearson correlation threshold of (| r|>0.95). For each regulator, we estimated the probability of treatment by logistic regression, 
+
+𝑙𝑜𝑔𝑖𝑡{𝑃𝑟(𝑇 !? = 1|𝑋 !)} = 𝛼 ? + 𝑋 .𝛾 ?
+
+where Xi contains the retained matching covariates. We used MatchIt to select nearest-neighbor controls without replacement based on the absolute difference in fitted propensity scores. A regulator was tested if at least 50 treated cells and 50 control cells remained after matching. 
+
+Program usage transformation. For regulator g and program k, let Mg denote the matched cells and Uik the program usage supplied for cell i. We multiplied usages by 10 6 and set the pseudocount ψgk to the fifth percentile of strictly positive scaled usages among cells in Mg. If all matched usages were zero, we set ψgk = 1. The response was 
+
+𝑌 !?$ = 𝑙𝑜𝑔(10 Q𝑈 !$ + 𝜓 ?$ )
+
+Effect estimate and p-value. For each regulator–program pair, we fit the linear model 
+
+𝑌 !?$ = 𝛽 ),?$ + 𝛽 ?$ 𝑇 !? + 𝑍 !? .𝜃 ?$ + 𝜖 !?$ 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+23 using the matching weights returned by MatchIt . The adjustment vector Zig comprised the retained cell covariates and fitted propensity score. The treatment coefficient 
+
+β̂gk was the estimated association on the log usage scale. Because the model was additive, this coefficient also equals the difference in fitted outcomes obtained by setting treatment to one and zero while holding the adjustment variables fixed. We tested H o,gk : βgk = 0 using a sandwich standard error clustered by a matched set. The two-sided p-value was 
+
+𝑝 ?$ = 2𝑃𝑟(𝑡 V%$ ≥ | 𝛽̂ ?$ 
+
+𝑆𝐸 | ( 𝛽̂ ?$ ) |) 
+
+where 𝜈 ?$ is the residual degrees of freedom of the fitted model. 
+
+Calibration. To obtain null p-values, we constructed pseudo-targets by randomly drawing six non-targeting control guides per group, with no repeated guide within a group. For pseudo-target 
+
+q with guide set 𝒬 q, a cell was pseudo-treated if it carried any guide in that group, 
+
+𝑇 !R 0W44 = 1{ K 𝐴 !# #∈𝒬 .
+
+> 0} 
+
+Eligible cells without a guide from 𝒬 q formed the candidate control pool. For each pseudo-target, we refit the propensity model, matched pseudo-treated cells to controls, and recomputed the program-specific pseudocounts in the resulting matched sample. We then applied the weighted regression and matched-set-clustered t-test described above. Each eligible pseudo-target yielded one null p-value per program. The pooled pseudo-target–program p-values provided a negative-control distribution for assessing whether the test produced an excess of small p-values relative to the uniform distribution. 
+
+3 Interpretation 3.1 Gene program visualization 
+
+For each inferred gene program, we visualized its usage across cells and conditions, its highest-loading genes and enriched GO terms, and its response to genetic perturbations. 
+
+Panel Quantity displayed Scope                
+
+> Program usage UMAP Cells colored by their usage of the focal program. All cells Program usage violin plot Distribution of per-cell usage of the focal program in each condition. Across conditions Top-loading genes Genes ranked by their loading scores in the focal program. Per program GO enrichment Top GO terms ranked by adjusted p-value and displayed as −log₁₀(adjusted p-value). Per program Program usage correlation Pearson correlations between the focal program and other programs based on their usage across cells. All cells Regulator effect bar plot Largest and smallest significant log ₂fold changes in focal program usage across perturbations. Per condition
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+24 
+
+Regulator effect volcano plot Log₂ fold change in focal program usage versus −log₁₀(adjusted 
+
+p-value), with one point per tested regulator. Per condition Regulator expression dot plot RNA expression of regulators selected in the corresponding effect bar plot. Dot color indicates mean expression and dot size indicates the fraction of cells with detectable expression. Across conditions, with regulators selected per condition Program perturbation correlation waterfall Ranked Pearson correlations between the focal program and other programs based on their log ₂ fold-change profiles across tested regulators. Per condition Regulator effect heatmap Log ₂ fold changes for regulators significant in at least one condition. Asterisks mark significant regulator–condition pairs. PDF and SVG reports also show relative mean program usage alongside the heatmap. Across conditions 
+
+3.2 Perturbed-gene visualization 
+
+For each perturbed gene, we visualized its expression, guide assignments, and knockdown relative to control cells. We also summarized its gene loadings and the effects of its perturbation on program usage. 
+
+Panel Quantity displayed Scope 
+
+Perturbed gene expression UMAP Cells colored by RNA expression of the targeted gene. All cells Perturbed gene guide assignment UMAP Cells colored by their summed guide assignment values for guides targeting the focal gene. All cells Perturbed gene expression dot plot Mean target-gene expression and the fraction of cells with detectable expression, indicated by dot color and size, respectively. Across conditions Top-loading programs Programs ranked by the targeted gene’s loading score in each program. Per targeted gene Knockdown versus control Mean target-gene expression in perturbed and control cells after per-cell normalization to 10,000 counts. Means and standard errors are expressed relative to the corresponding control mean. Pooled and per condition Gene loading correlation Pearson correlations between the targeted gene and other genes based on their loading profiles across programs. Across programs Program effect bar plot Largest and smallest significant log ₂ fold changes in program usage following perturbation of the targeted gene. Per condition Program effect volcano plot 
+
+Log₂ fold change in usage versus −log₁₀(adjusted p-value), with one point per tested program. Per condition Affected program usage dot plot Usage of programs selected in the corresponding effect bar plot. Dot color indicates mean usage and dot size indicates the fraction of cells with positive usage. Across conditions, with programs selected per condition Perturbation correlation waterfall Ranked Pearson correlations between the focal perturbation and other perturbations based on their log ₂ fold-change profiles across programs. Per condition 
+
+In both reports, the effect bar plots, volcano plots, perturbation-selected dot plots, waterfall plots, and regulator effect heatmap were generated from perturbation association results where available. The reporting scripts use an adjusted p-value cutoff of 0.05 by default. 
+
+3.2 Summarization spreadsheet 
+
+The pipeline uniformly outputs a worksheet containing one row per perturbation target. In the example workbook, EC is the condition label. For experiments with multiple conditions, the condition-specific columns are repeated for each condition. Workbook overview 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint 25 
+
+Worksheet Row represents Contents 
+
+Summary One inferred gene program Top-loading genes, enrichment results, variance explained, program usage, and perturbation effects. Program Loadings One ranked gene within one program The 300 highest-loading genes per program in the example workbook, with gene descriptions from MyGene.info. Targets Summary One perturbation target Guide assignments, target expression, knockdown efficiency, associated programs, and correlations between perturbation profiles. 
+
+In the example workbook, EC is the condition label. Condition-specific columns are repeated when multiple conditions are included. Summary worksheet columns 
+
+Column Definition 
+
+program_name Identifier of the inferred gene program. 
+
+manual_annotation_label Field for a manually assigned program label. 
+
+manual_timepoint Field for a manually assigned time point or condition. 
+
+top10_loaded_genes The 10 genes with the highest gene loading scores in the program, in descending order. 
+
+Notes Free-text field for manual notes about the program. 
+
+Automatic Timepoint Condition with the highest mean per-cell usage of the program. 
+
+Total Enriched GO Terms Number of Gene Ontology (GO) terms for the program with adjusted p ≤ 0.05. 
+
+Significant regulators with positive effect EC Number of perturbation associations in EC with adjusted p ≤0.05 and a positive log₂ fold change in program usage. 
+
+Significant regulators with negative effect EC Number of perturbation associations in EC with adjusted p ≤0.05 and a negative log₂ fold change in program usage. 
+
+sigfdr0.05_targets_sorted_abslog2fcd_EC 
+
+Semicolon-separated list of distinct targets associated with the program in EC at adjusted p ≤ 0.05. The workbook compiler preserves the order in the input association results. 
+
+Top 5 specific regulators (FDR<0.1) EC 
+
+Up to five targets with the highest perturbation specificity scores for the program in EC, among associations with adjusted p <0.10. 
+
+Total Enriched Enhancer Motifs Field reserved for the number of enriched enhancer motifs. The workbook compiler leaves it blank. 
+
+Total Enriched Promoter Motifs Field reserved for the number of enriched promoter motifs. The workbook compiler leaves it blank. 
+
+top30_loaded_genes The 30 genes with the highest gene loading scores in the program, in descending order. 
+
+variance_explained Per-program variance explained, imported from the evaluation results and reported as a fraction. 
+
+Mean program score EC Mean per-cell usage of the program across cells in EC. 
+
+Fra cells above mean program score EC Fraction of EC cells whose usage of the program is strictly greater than that program’s mean usage in EC. 
+
+top10_enriched_genesets Up to 10 gene sets with adjusted p < 0.05, ordered by increasing adjusted p-value. 
+
+top10_enriched_go_terms Up to 10 GO terms with adjusted p < 0.05, ordered by increasing adjusted p-value. 
+
+top5_enriched_enhancer_motif_family Up to 5 enriched motifs in promoter with adjusted p < 0.05, ordered by increasing adjusted p-value. 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint 26 
+
+top5_enriched_promoter_motif_family Up to 5 enriched motifs in enhancer with adjusted p < 0.05, ordered by increasing adjusted p-value. 
+
+Program Loadings worksheet columns 
+
+Column Definition 
+
+Unlabeled first column Sequential, zero-based row index added during Excel export. 
+
+Program Identifier of the gene program, corresponding to program_name in the Summary worksheet. 
+
+Rank Position of the gene within the program when genes are ordered by decreasing gene loading score. Rank 1 indicates the highest-loading gene. 
+
+Gene Gene symbol or identifier at the indicated rank. 
+
+Annotation Gene description retrieved from MyGene.info. N/A indicates that a description was unavailable. 
+
+Targets Summary worksheet columns 
+
+Column Definition 
+
+target_name Gene symbol or control label associated with the perturbation target. 
+
+mean_expression_EC Mean RNA expression of the target gene across all EC cells, using the values in the input expression matrix. 
+
+# Cells EC Sum of guide assignment values for the target across EC cells, combining assignments with the same target label. 
+
+significant programs EC IDs of programs whose usage was associated with perturbation of the target in EC at adjusted p < 0.05. 
+
+# programs EC Number of programs listed in significant programs EC .
+
+top 5 specific programs (FDR < 0.1) EC 
+
+Up to five programs with the highest specificity scores for the target in EC, among associations with adjusted p < 0.10. 
+
+top 5 specificity scores (FDR < 0.1) EC 
+
+Scores for the programs in the preceding column, in the same order. Specificity is calculated using pointwise mutual information from weights derived from absolute, robustly standardized log ₂ fold changes. 
+
+top 5 pos correls targets (program log2fc) EC 
+
+Five other targets with the highest Pearson correlations to the focal target’s log ₂ fold-change profile across programs in EC. 
+
+top 5 pos correls (program log2fc) EC 
+
+Pearson correlation coefficients for the targets in the preceding column, in the same order. 
+
+top 5 neg correls targets (program log2fc) EC 
+
+Five other targets with the lowest Pearson correlations to the focal target’s log ₂ fold-change profile across programs in EC. 
+
+top 5 neg correls (program log2fc) EC 
+
+Pearson correlation coefficients for the targets in the preceding column, in the same order. 
+
+kd_efficiency_EC 
+
+Percent reduction in mean target-gene expression in perturbed cells relative to control cells in EC, after normalizing each cell to 10,000 counts. Negative values indicate higher expression in perturbed cells. 
+
+Mean KD efficiency (%) across conditions 
+
+Arithmetic mean of the available condition-specific knockdown efficiencies. EC is the only condition in the example, so this equals kd_efficiency_EC .
+
+3.3 LLM-assisted gene program annotation 
+
+To annotate gene programs that respond to perturbations in large-scale Perturb-seq datasets, we implemented a LLM-assisted workflow. The workflow uses both the experimental context (cell line, experimental design, and conditions) and PerturbNMF outputs (highest-loading genes, enriched GO terms, and candidate regulators) to query relevant databases and publications. A separate step extracts evidence relevant to the program and its experimental context. The 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint 27 workflow then uses that evidence to propose a label that captures the program’s biological activity and assesses whether the highest-loading genes support the proposed label. To start off, a separate large language model agent annotated each gene program by following a fixed plan with seven steps in the sandbox. The agent (1) preparation of program evidence 
+
+from PerturbNMF results , (2) screened for potential confounders , (3) searched databases and the literature , (4) using evidence retrieved to propose a program label, (5) optionally 
+
+assessed driver genes and ran a validation loop using either Claude Sonnet (the lower-cost option) or PaperQA2 38,39,64 , (6) program label disambiguation , and (7) screen-wide synthesis for interactive display. Each program had a dedicated folder containing its input tables, plan file ( plan.md ), and all outputs. The workflow marked each step complete only after its outputs passed deterministic, host-side checks. After annotation, we synthesized findings across programs and displayed the results in an interactive viewer. 
+
+Language models. Per-program annotation agent: Anthropic Claude claude-sonnet-5, run through the Claude Agent SDK. Limits per program: 250 turns and a US$2.00 spend cap. Programs were processed two at a time. Cross-program regulator synthesis: claude-sonnet-5 at effort level medium, with a limit of 6,000 output tokens.Screen-wide hypothesis generation: claude-sonnet-5 at effort level high, with a limit of 32,000 output tokens, in a single call. No sampling temperature was set for the Claude calls. Structured outputs were requested and parsed against fixed Pydantic schemas. If used: an optional driver-gene assessment used paper-qa with OpenAI gpt-4o (answer and summary model) and text-embedding-3-small embeddings, at temperature 0 with 10 evidence passages per question. Otherwise, driver genes were judged by the annotation agent from the papers it had read. If regulator synthesis was run with the session backend rather than the API, state the model of the Claude Code session that answered, because the run records log it only as "claude-code-session". 
+
+Prompts. The agent received a one-line task: annotate program k with the program-annotator skill by working through its plan until every required step is done, and write only inside the program's folder. Detailed instructions came from a versioned skill (agent/program-annotator-skill ): a top-level description of the steps and rules, plus one reference file per task (literature, label, driver genes, interpretation) and the output schemas. The instructions set the following rules: ● Evidence may come only from the program's files and from papers the agent actually read; nothing from the model's prior knowledge counts as evidence. ● Every claim must name the genes, regulators or terms that support it and the evidence identifiers it rests on. A claim with fewer than two supporting items must be labelled as speculation. ● Citations must be selected from a reference pool of read papers, never recalled. ● Mechanisms must agree with the sign of each knockdown effect. ● Confounders must be considered before biological explanations. The prompts for the cross-program synthesis and hypothesis generation are stored as separate system and task files ( prompts/regulator_synthesis/ , prompts/hypotheses/ ). The SHA-256 hash of every prompt used was recorded in each step's run record. All prompts are available in the code repository. 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+28 
+
+Preparation of program evidence from PerturbNMF results. The workflow retained the 300 highest-loading genes per program by default, along with GO terms and condition-specific regulator–program associations at adjusted p < 0.05. We calculated a gene distinctiveness score that downweighted genes appearing among the highest-loading genes in many programs. For each program, the agent was given the following inputs: 1. program metadata: cell type, conditions and per-condition usage; 2. the top 300 genes, ranked by loading, with a distinctiveness score marking genes high in this program and low in others; 3. every significant CRISPRi knockdown effect on program activity (regulator, condition, log2 fold change, adjusted P), where a negative log2FC means the regulator activates the program; 4. significant GO terms; 5. STRING functional enrichment, protein–protein interaction (PPI) enrichment and the STRING links among the program's regulators. 
+
+Screened for potential confounders. Before annotation, we screened the 50 highest-loading genes of each program. The background was the union of the top 300 genes from every program. We used one-sided hypergeometric tests to assess overrepresentation of gene families and marker sets, including S and G2/M cell cycle, heat shock, integrated stress response, unfolded protein response, and interferon. The default criteria required at least three overlapping genes and p ≤ 0.001. To assess positional effects, we used genome annotations to compare the number of top-loading genes on the most represented chromosome with the background expectation using a one-sided binomial test. We flagged chromosomes with at least twofold enrichment and p ≤ 0.001 and recorded the 10 Mb window containing the most top-loading genes. We also recorded which top-loading genes were themselves perturbation targets. The agent used these results to assess whether a confounding factor primarily explained the program, contributed to it, was ruled out, or could not be assessed. 
+
+Database and literature search. For each program, the workflow retrieved gene identifiers, aliases, and functional descriptions for the highest-loading genes and candidate regulators from MyGene.info, NCBI Gene, and UniProt. It used STRING v12.0 to identify enriched functional terms and queried OmniPath for curated interactions between candidate regulators and their target genes. The literature search ran through the Claude SDK and used the experimental context, including the cell line, experimental design, and conditions, to guide queries. The search began with PubMed and literature linked to NCBI Gene records, then drew on supplementary sources as needed. The workflow located open-access full text and downloaded available PDFs to local storage. With Claude or PaperQA2 38,39,64 retrieved relevant passages from the collected papers and generated cited answers about gene function. A Claude agent synthesized those answers alongside the program evidence to propose a short label and a one-sentence functional description.        
+
+> Resource Role in annotation
+> PubMed and NCBI GeneRIF Identified papers on gene function and regulator–process relationships. GeneRIF supplied gene-linked papers when initial searches yielded few relevant results. OpenAlex, Crossref, Nature, and arXiv Supplementary sources available to broaden literature searches. PubMed Central and Unpaywall Located open-access full text.
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+29          
+
+> PaperQA2 Retrieved passages from collected papers and generated cited answers for label synthesis and driver-gene assessment. MyGene.info, NCBI Gene, and UniProt Supplied gene identifiers, aliases, and functional descriptions. Gene Ontology, STRING v12.0, and OmniPath Supplied functional terms, protein associations, and curated regulator–gene interactions.
+
+Evidence retrieval. The agent retrieved evidence through tool scripts ("skills"). Each script took one JSON request and appended its results directly to the program's files. The sources were: ● Gene annotation: MyGene.info, NCBI Gene (E-utilities) and reviewed UniProtKB/Swiss-Prot entries, for the top 20 program genes and every significant regulator. ● Regulator–gene interactions: OmniPath, querying every regulator × top-gene pair in both directions. The datasets covered were curated signalling, kinase–substrate, ligand– receptor, CollecTRI, DoRothEA and TF–target, miRNA and lncRNA interactions. Both found and not-found pairs were recorded. ● Enrichment and PPI: STRING v12.0 ( Homo sapiens , taxid 9606; combined score ≥ 700). 
+
+● Literature search: PubMed (E-utilities), NCBI GeneRIF, OpenAlex, Crossref (including Nature-portfolio journals), and arXiv. Each gene's own function papers were ranked by gene in title, then matched to the screen's cell type, then primary research over reviews. ● Full text: open-access PDFs, retrieved in order from publisher links, the PMC Open Access data set, PMID-to-PMCID conversion, and Unpaywall. The agent read the first [three] pages of each paper (up to ten). ● Background only: Wikipedia was available for background and was never cited. For each paper it read, the agent recorded a one- or two-sentence finding (with assay and system), a stance toward the program's theme (supports, contradicts, mixed, or context only), and the species or cell type. Off-topic hits were marked irrelevant. The target was 8–15 read papers per program, covering the strongest regulators and the top genes. [The agent also had general web search and fetch tools. Retrieval outside the skills is recorded only in the agent transcripts.] A deterministic script (build_regulator_context.py) then summarized, for each regulator: ● its function; ● its curated interactions with the program's genes; ● its specificity across programs, i.e. the number of other programs it significantly moves; ● its STRING links to the other regulators, typed as experimental, curated or predicted. Using the evidence retrieved and database information, the agent generates an initial label for the program. 
+
+Functional modules within programs. The agent identified up to five subsets of genes within a program that shared a narrower biological function or mechanism than the overall program label. For each module, it recorded the member genes, a brief mechanistic description, the supporting evidence, and a rating of supported, suggestive, or speculative. A supported module required evidence from several member genes and a relevant functional term. The agent also rated the coherence of the whole program, allowing a program to contain several distinct processes. 
+
+Validation of model outputs. Model outputs were checked automatically at three levels. 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+30 1. Step gating. No step could be marked complete until its outputs passed the following checks (validate_program.py). On a failure, the agent received the error and had to correct its outputs. ● Gene information: present for every required gene. ● Interactions: every regulator tested. ● Literature: at least one read paper, and every read paper has a finding and a valid stance. ● Label: within the length limit, and names at least one gene of the program. ● Driver genes: every cited PMID is a read paper. ● Interpretation: all eight confounders are assessed with valid statuses. Every gene, regulator, PMID and evidence identifier named is in the program's evidence allow-lists. Every filled slot cites at least one evidence identifier. The interpretation was built for the current label. Completed steps were rechecked after the run, and any step that no longer passed was reopened together with the steps built on it. 2. Synthesis filters. Finding identifiers not present in the run were removed from the synthesis outputs. A regulator claim left resting on fewer than two programs was discarded. A hypothesis that named a gene not perturbed in the screen, or that was left without a supporting finding, was discarded. All removals were logged. 3. Isolation. Each agent ran in a Bubblewrap sandbox in which only its own program folder was writable and other programs' outputs and API credentials were not visible. A canary test verified this isolation before any model call, and a program was skipped if the test failed. Every step wrote a run record containing the model, prompt hashes, output hashes, duration, cost and check results. The full agent transcripts were retained. For example, PerturbNMF(GPU, 2026) P38 label should be partial EMT instead of EMT as the agent suggested. 
+
+Program label disambiguation. After initial labels were assigned independently, a screen-wide pass compared labels in pairs. It grouped programs when their normalized family names matched or one contained the other, or when their full labels had a word-token Jaccard similarity of at least 0.60. For each group, a Claude agent reviewed the existing labels, functional descriptions, and top-loading and distinctive genes. Where programs shared a biological family, it standardized the family name and used a gene-supported process, compartment, phase, or cell state to distinguish individual programs. For example, two cell-cycle programs could be labeled Cell cycle – G1/S 
+
+and Cell cycle – G2/M . The workflow preserved the original names for traceability and flagged labels that remained similar after this pass. 
+
+Screen-wide synthesis. The final interpretation linked claims to numbered evidence records and described the upstream trigger, the mechanism that could explain coordinated expression, and the resulting cellular response where supported. The synthesis stage compared interpretations for regulators implicated across programs and generated ranked hypotheses with proposed experiments. An HTML viewer presented the program annotations and screen-wide hypotheses. 
+
+3.4 Kosmos AI scientist assisted hypothesis generation 
+
+Kosmos (Edison Scientific) is an AI scientist that performs data analyses and scientific literature searches and reasons across the resulting findings 41 . We used Kosmos (accessed November 2026) in a two-stage workflow to generate and prioritize testable biological hypotheses from the teloHAEC CRISPRi Perturb-seq screen. 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+31 For the discovery stage (Prompt 1), we launched three runs in separate project contexts using identical prompts and input data. All three received the same PerturbNMF pipeline outputs, including perturbation-program associations, gene loadings, and program annotations. And also, three supporting documents: i) “STUDY_CONTEXT.md” describing the experimental system and study design, ii) “DATA_GUIDE.md” explaining the input files and how interpret these, and iii) “RULES.md” specifying how evidence should be evaluated and the output format. In Prompt 1 we instructed Kosmos to review all significant regulator-program associations while retaining the supplied statistics and significance thresholds. We asked it to develop testable biological explanations using the genes contributing to each program. We explicitly required Kosmos to separately assess each regulator-program pair and not to assume that effects involving the same regulator or program shared a mechanism. We required hypotheses to draw on published experiments and distinguish established findings from untested explanations. We asked Kosmos to consider supporting and opposing experimental evidence. We also requested analyses of public datasets where these could help test an explanation. However, we specified that hypotheses should remain eligible when no suitable public dataset was available. Each run independently determined which literature searches to perform and which public datasets to access and analyze. Within each discovery stage run, two assessor subagents reviewed the same evidence to assess whether hypotheses met these requirements and to identify remaining gaps. We asked each run to nominate a provisional main set of 20-30 hypotheses and retain all additional eligible hypotheses without final ranks. Each hypothesis was presented as a short biological argument with a proposed follow-up experiment. The accompanying structured outputs retained the detailed evidence, alternative explanations, and confidence assessments, along with searches, source references, and public-data analyses. For the comparison stage (Prompt 2), we supplied the hypothesis tables, biological arguments, evidence records, public-data analysis records and references from all three discovery runs in a new project context. We instructed Kosmos to consider regulator-program associations accepted as hypotheses in at least two runs and nominated to a provisional main set in at least one run. This gave 50 hypotheses for comparison. We required the supplied screen statistics and program definitions to be retained. We instructed Kosmos to use two reviewer subagents to assess these hypotheses. We used a separate agent to prepare summaries alongside these original run files so that the subagent reviewers could assess the hypotheses using a common set of evidence, without initially seeing the preferred explanations or reasons for nomination in the discovery runs. We instructed this agent to identify associations meeting these criteria, organize their reported screen statistics and literature evidence, and link the summaries to the original records. We instructed the two reviewer subagents to separately assess the biological question, prior experimental evidence, potential contribution, and alternative explanations for every hypothesis before proposing selections. We required relevant published experiments to be checked and the resulting evidence to be shared with both reviewers before they nominated hypotheses. We asked Kosmos to compare the proposed selections with the strongest alternatives and prioritize hypotheses by their expected biological contribution, separately from confidence in the explanation. We also requested public-data checks where these could inform the comparison. Finally, we asked Kosmos to prioritize ten hypotheses. The final ranking placed four hypotheses in the highest-priority group and fifteen in the next group. All 19 were retained to include the full tie at the selection cutoff. We required Kosmos to present each selected hypothesis as a biological 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+32 argument describing the supporting and opposing evidence, proposed contribution, confidence and a first follow-up experiment. We also required it to retain the remaining eligible hypotheses and their evidence in the accompanying outputs. The exact prompts and supporting instructions are provided in https://github.com/EngreitzLab/PerturbNMF-paper. 
+
+Single-cell RNA+ATAC-seq (10x Multiome) data generation and analysis TeloHAEC data analysis 
+
+The cNMF software has been updated since the 2024 study, so we downloaded the processed CAD Perturb-seq dataset (214,449 cells × 17,472 genes) and reran the analysis with two approaches. 1. 2026 CPU rerun . We reran cNMF on CPU with the same setup as the 2024 study, using the PerturbNMF sk-cNMF backend. The one change was the iteration cap: we raised it from 1,000 to 3,000 so each factorization could converge. Settings: K = 60, all 17,472 genes as input features, Frobenius loss, coordinate-descent solver (algo = cd), random initialization, tolerance 1×10 ⁻⁴, and 100 factorization replicates. To get through the longer runs, we split the 100 replicates into 10 parallel jobs of 10, each with a fixed seed list drawn from master seed 14. We then merged the jobs and built the consensus and refit as a single run of 100 replicates. 2. 2026 GPU rerun. We ran PerturbNMF's torch-cNMF backend on GPU with the same core settings: K = 60, all 17,472 genes, 100 replicates, random initialization, Frobenius loss, seed 14. It used the full-batch HALS solver (algo = halsvar, mode = batch, all 214,449 cells per batch) in double precision. Convergence was tolerance 1×10 ⁻⁸ with at most 1,000 epochs, and the inner HALS updates ran for at most 1,000 iterations at tolerance 5×10 ⁻³. Neither run used regularization (α = 0, L1 ratio = 0). For both reruns, we built the consensus programs at two density thresholds, 0.2 and 2.0, and used dt = 2.0 for all downstream analyses. Both reruns went through the same PerturbNMF Stage-2 evaluation pipeline as the re-staged 2024 output, so all three sets of results are directly comparable. Finally, we matched the 2024 programs to each rerun (top-300 gene overlap, Hungarian matching; see Comparing program similarity ) to find the best partner for each of the six CAD programs in the 2026 CPU and GPU results. Together, this gives three datasets: the 2024 run downloaded from IGVF portal, the 2026 CPU rerun, and the 2026 GPU rerun. 
+
+Effect of the number of highly variable genes. 
+
+To test how the number of highly variable genes (HVGs) affects results, we ran PerturbNMF on the teloHAEC 2kG Perturb-seq data (214,449 cells) using the top 5,000 HVGs, the top 8,000 HVGs, or all 17,472 genes. HVGs were ranked by cNMF’s Fano-factor overdispersion on CPM-normalized counts. All three sets came from the same ranking, so the 5,000-gene set is contained in the 8,000-gene set. All other settings were held fixed: the torch HALS solver in full-batch mode on one 80 GB GPU, tol = 1e−8, at most 1,000 epochs, float32, 10 NMF replicates per run, K = 40 and 60, and three random seeds (0, 14, 42). Using all genes instead of a subset of HVGs improved biological enrichment. Compared with 5,000 HVGs at K = 40 (mean of three seeds, density threshold 0.2), it gave 20.4% more enriched GO terms (1,509 vs 1,253), 20.3% more gene sets (831 vs 690), 21.2% more perturbation regulators (175 vs 145) and 21.9% more promoter motif families (117 vs 96). It also changed which programs were found. We paired programs across runs one-to-one by Hungarian matching and called a pair matched if they shared at least 150 of their top 300 genes (50%) and had a spectra Pearson r ≥ 0.7. By that criterion, 40% of the 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+33 all-gene programs (24/60) had a match in the 5,000-HVG run and 77% (46/60) had a match in the 8,000-HVG run (K = 60, seed 14, density threshold 2.0). 
+
+Speedbench mark using genome-wide Perturb-seq K562 data 
+
+To benchmark speed between two models, we downloaded the genome-wide Perturb-seq (GWPS) K562 data from Replogle et al., 2022 65 , with a total of 1,989,578 cells and 8,248 genes. We kept the top 2,000 overdispersed genes and ran 10 iterations of program infer ence with both PerturbNMF and cNMF at K = 10, 20, 30, 40, 50, 80, 100, 150 and 200, using the same seed (14) and the same per-K seed files for both methods. cNMF (CPU backend) ran on a single CPU core of a Sherlock node, with OMP_NUM_THREADS=1 and 4 cores allocated. It used the solver settings of the original 2023 GWPS cNMF run: coordinate descent, Frobenius loss, random initialization, tol = 1e-4, max_iter = 1,000. PerturbNMF (GPU backend) ran on one NVIDIA H100 80 GB GPU with 4 host BLAS threads. It used the HALS solver in mini-batch dataloader mode, where the count matrix stays in host memory and each batch is copied to the GPU. Settings were 100,000 cells per mini-batch (20 batches per epoch), tol = 1e-7, at most 3,000 epochs, and float32 precision. Wall time includes factorization, consensus refit and annotation. Inference took 26.7 h (K = 10) to 988 h (≈41 days, K = 200) for cNMF, versus 0.97 h to 11.5 h for PerturbNMF. That is a 28× to 108× speedup, largest at K = 150. Summed over all nine K values, cNMF took ≈2,920 CPU-hours (≈122 days) and PerturbNMF took ≈34 GPU-hours (≈86× overall). The two methods reached nearly identical prediction error at every K (within 0.6%), and peak GPU memory stayed below 35 GB. 
+
+Comparing program similarity 
+
+Program inference isn't deterministic. Random initialization and the consensus clustering step mean the same biological program can get a different index in each run, so you can't compare two sets of programs by index. Instead, we find the best 1:1 pairing between the two sets based on their gene content. First, we take the top 300 genes of each program, ranked by spectra score. Using only the top genes means the comparison rests on the genes that define each program, not on the long tail of genes with small weights. For every pair of programs (i from set A, j from set B), we count the genes their top-300 lists share. This gives an overlap matrix, where entry (i, j) runs from 0 (no shared genes) to 300 (identical gene sets). Next, we pair programs with the Hungarian algorithm (linear sum assignment, scipy.optimize.linear_sum_assignment). It finds the 1:1 assignment that maximizes the total number of shared genes across all pairs. This is better than picking each program's best match on its own, because that can assign two programs to the same partner. The global assignment guarantees every program in A gets a different partner in B. We then reorder set B's columns so each matched partner sits on the diagonal of the matrix. Strong, one-to-one agreement between the two sets shows up as a bright diagonal with little signal elsewhere. Splits, merges, or programs missing from one set show up as weak diagonal entries or off-diagonal blocks. We call a matched pair reproduced if it shares at least half of its top genes (≥150 of 300). As a check that doesn't depend on picking a top-N cutoff, we repeat the same matching on the Pearson correlation of the full spectra across all 17,472 genes (reproduced if r ≥ 0.7). We then check whether the two metrics choose the same partner for each program. (Table S3 )
+
+Comparing regulator effect similarity 
+
+To check whether two factorizations give the same picture of how each regulator affects the programs, we compare regulator effects at the level of the regulator × program response matrix. First, we build that matrix for each run. We normalize each cell's program usage to sum to 1, so each value is the fraction of that cell's expression explained by a program. For each regulator, we 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+34 take the cells carrying a guide against that target and compute its effect on each program as a log2 fold change: 
+
+𝑙𝑜𝑔 +𝐹𝐶 = 𝑙𝑜𝑔 +[ (𝑚𝑒𝑎𝑛 𝑢𝑠𝑎𝑔𝑒 𝑖𝑛 𝑝𝑒𝑟𝑡𝑢𝑟𝑏𝑒𝑑 𝑐𝑒𝑙𝑙𝑠 + 𝜀)/(𝑚𝑒𝑎𝑛 𝑢𝑠𝑎𝑔𝑒 𝑖𝑛 𝑐𝑜𝑛𝑡𝑟𝑜𝑙 𝑐𝑒𝑙𝑙𝑠 + 𝜀)] 
+
+The reference is the pooled negative-control cells, and ε = 10 ⁻⁹. We keep only regulators with at least 10 perturbed cells. Both runs use the same cells, guide assignments and control set, so their matrices line up row for row. Next, we summarize each regulator's overall effect by averaging its log2FC across programs. We do this two ways: 1. All programs. We average across all K programs in each run. This needs no program matching, so it compares the two runs' overall regulator effects. 2. Selected programs. We average across a chosen subset of programs (here, the six CAD-related programs). We pair each selected program in one run with its matched program in the other run, so the two averages cover the same biological programs even though their indices differ. Finally, we plot each regulator's average effect in one run against its average in the other, one dot per regulator. Agreement is measured by Pearson and Spearman correlation across regulators. If the two runs agree, the points fall along the y = x line. 
+
+Defining EC-specific programs 
+
+To annotate programs as EC-specific, we analysed the degree to which program co-regulated genes were expressed in ECs versus other cell types. We took gene expression TPM data across all available cell types from FANTOM5 and calculated the expression z score of each gene across all cell types. To give each gene an EC specificity score we calculated the average of all z scores for a gene across EC samples. We defined EC specificity scores for each program as the average of the 300 co-regulated genes’ specificity scores and selected 0.19 (90% percentile) as the threshold to call programs as EC-specific ( Table S9 ). 
+
+teloHAEC cell culture. 
+
+The teloHAEC CRISPRi line was cultured as described in Schnitzler et al., 2024 15 . Briefly, teloHAEC were grown in Lifeline VascuLife VEGF Endothelial Medium (LL-0003) and expanded for two passages in the absence of doxycycline to avoid CRISPRi induction. We then dissociated and froze teloHAEC in Bambanker cell freezing media (BB05) before 10x Multiome data generation. 
+
+10x Multiome data generation and processing 
+
+Raw FASTQ files, together with a seqspec-derived read-format specification describing barcode, cDNA, and genomic-insert read structure, were processed using the IGVF Consortium uniform processing single-cell pipeline (https://github.com/IGVF/single-cell-pipeline; IGVF Data Portal workflow IGVFWF6403DVII), a Workflow Description Language (WDL) workflow that calls the analysis modules of IGVF atomic-workflows v1.1 in versioned Docker containers and processes ATAC and RNA modalities independently. Reads were processed against GRCh38 with GENCODE v43. ATAC read pairs were aligned with Chromap v0.2.7: adapters were trimmed, cell barcodes were corrected against the ATAC barcode inclusion list (at most one mismatch, posterior probability >= 0.9), alignments with a mapping quality below 30 were discarded, fragments of up to 2,000bp were kept, and PCR duplicates were removed within each barcode. ATAC barcodes were translated to their paired gene-expression barcodes, so that both modalities 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+35 share cell identifiers, and no Tn5 offset correction was applied at this step. The resulting fragment file was used for pseudobulk peak calling. RNA reads were pseudoaligned and quantified using kallisto|bustools (kb-python v0.29.1) under the "nac" workflow, with an index of mature (spliced) and nascent (unspliced, intron-containing) transcripts built from GRCh38 and GENCODE v43. After barcode correction against the gene expression inclusion list, UMIs were collapsed into counts per gene, and the sum of mature, nascent and ambiguous counts per gene and barcode was used as the count matrix (h5ad), was the input to pseudobulking. The pipeline does not call cells, cells were selected downstream as described below. 
+
+Pseudobulks and per cell QC metrics 
+
+Cells were assigned to pseudobulks with the IGVF Consortium pseudobulking pipeline (https://github.com/kundajelab/igvf_pseudobulking_pipeline) using the IGVF Consortium cell annotations (IGVFFI9326YGBL), in which samples multiplexed in two 10x Multiome pools were identified by MULTI-seq (https://www.protocols.io/view/multi-seq-sample-multiplexing-for-10x-genomics-rna-eq2lyw6yqvx9/v1). For each pseudobulk, the ATAC fragments from annotated cells were pooled and retained at their original coordinates in the output fragment file. For each cell, RNA UMI counts (total transcript counts per barcode) and the number of genes detected (genes with nonzero UMI counts) were computed using Scanpy's calculate_qc_metrics. The percentage of mitochondrial reads per barcode was calculated as the fraction of a cell's total UMI counts from genes with GENCODE symbols prefixed "MT-". ATAC fragment count was defined as the number of unique (deduplicated) fragments assigned to each cell barcode. TSS enrichment was calculated by mapping the two Tn5-shift-corrected insertion sites of each fragment onto a strand-oriented, 4001-bp window (±2000 bp) centered on the nearest transcription start site and taking the ratio of insertion density in the central 11 bp (±5 bp from the TSS) to the mean density in the outermost 100-bp regions at each end of the window (±1901– 2000 bp from the TSS). Nucleosomal signal per barcode was calculated as the ratio of Tn5-shift-corrected fragment lengths consistent with mononucleosomal occupancy (148–294 bp) to those consistent with nucleosome-free chromatin (1–147 bp). 
+
+10x Multiome cell filtering and post-processing 
+
+TeloHAEC cells were filtered on six quality control metrics, retaining 15,555 out of 17,139 cells with at least 3,000 RNA UMIs, 1,500 detected genes, and 1,000 ATAC fragments, a TSS enrichment greater than 3, a nucleosome signal ≤ 1.5, and fewer than 30% mitochondrial reads. The Homo sapiens GRCh38 GENCODE 43 transcriptome (https://data.igvf.org/reference-files/IGVFFI9573KOZR/) was used to map gene Ensembl IDs used by the IGVF Consortium’s uniform processing pipeline to the Gene Symbols expected by the scE2G pipeline, summing counts across Ensembl IDs that share a symbol. Data visualization and filtering was performed according to the Generate-Principal-Pseudobulks repository (https://github.com/EngreitzLab/generate-principal-pseudobulks/releases/tag/v1.0.1). 
+
+Predicting which enhancers regulate which genes with scE2G. 
+
+We used the scE2G model, a logistic regression trained on K562 CRISPRi data 55 ,(https://github.com/EngreitzLab/scE2G/releases/tag/v1.3) to predict enhancer–gene regulatory interactions in the filtered teloHAEC single-cell multiome cluster (15,555 cells, ~395M pseudobulk fragments; Fig.S7a ). As part of the scE2G pipeline, peaks were called with MACS2 (p < 0.1), and the 150,000 strongest peaks were extended to +/-250bp around their summits and merged if 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+36 overlapping. Regions overlapping the GRCh38 unified blacklist (https://www.encodeproject.org/files/ENCFF356LFX/) were removed, and GENCODE v43 TSSs (+/- 250bp) were added, giving 157,551 candidate regions of which 157,494 had at least one candidate gene. Genes with a TPM < 1 were excluded from predictions, and the universe was adapted to use GENCODE v43 gene symbols, renaming 909/20,531 genes from RefSeq-style symbols. Using a quantile normalized E2G score cutoff of 0.177, 60,630 E2G links were predicted out of 11,106,687 candidate pairs, involving 44,279 elements and 11,621 genes. 
+
+ChromBPNet data preparation 
+
+To train ChomBPNet 52 v1.0.1 models, we used the same pseudobulk ATAC fragments and the 15,551 candidate regions as for the scE2G predictions (see above and Data Availability ). Next, we followed the ChromBPNet data preprocessing guidelines (https://github.com/kundajelab/chrombpnet/wiki/Preprocessing), which included removing regions overlapping the ENCODE blacklisted regions extended by 1,057bp on each side yielding 157,503 regions, used five predefined folds for train, test and validation chromosomes, and generated GC-matched background (non-peak) regions for each fold. 
+
+ChromBPNet model training 
+
+For each fold, and a range of bias factors (0.5, 0.6, and 0.7), we trained a Tn5 bias model using the background region set, and selected 0.7 as the bias factor. Next, for each fold, we trained a bias-factorized ChromBPNet model with default parameters. On held out test chromosomes, the models reached a Pearson r of 0.69-0.72 (Spearman 0.61-0.65) for peak counts, and a median JSD of 0.35-0.36 for the profile head. Finally, marginal footprinting of the Tn5 motifs gave a maximum response of at most 0.002 in every fold, confirming successful bias correction. 
+
+ChromBPNet-based motif discovery and annotation 
+
+Using the counts head of the bias corrected models, we computed DeepSHAP contribution scores and averaged them across the five folds. Next, we ran TF-MoDISco-lite 53 v2.0.7 with up to 500,000 seqlets per metacluster and 500 bp window. This yielded 51 positive and 4 negative patterns, which were then merged into a non-redundant set of motifs using MotifCompendium v1.0.16 (similarity threshold 0.95), giving 55 motifs as no patterns were merged. Each motif was matched to the human MotifCompendium database with the match score >=0.8, and the motifs were named after the matched TF, or after the motif family when the label listed more than one TF. The seven unmatched motifs kept their cluster ID. Next, we used Fi-NeMo 54 v0.41 to call motif instances on the fold-averaged contribution scores of the central 1,00bp of the 157,501 regions with a full model input window (2,114bp), using a sparsity penalty 𝜆 =0.7 and a CWM trim threshold 0.3. We kept the motifs that reproduced the input CWM with a similarity score >=0.8 (all 55 motifs). When hits of the same motif overlapped by more than 3 bp, we replaced that hit with the one with the highest similarity score, resulting in 1,607,806 hits across 55 motifs. The 1,296,234 hits of the 51 positive patterns were used for the downstream analyses. 
+
+Linking motifs to gene programs through scE2G 
+
+To test whether TF motifs are enriched in scE2G enhancers of each program’s genes, we followed a previously described strategy 37 . We used the scE2G predictions based on the same multiome data, excluded each gene’s own promoter element ( isSelfPromoter=False rows were kept), and identified scE2G peaks, with a motif hit fully in it. 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+37 For each gene and motif, we computed a score as the sum over hits in the enhancers linked to the gene of the Fi-NeMo 54 v0.41 global hit coefficient ( hit_coefficient_global ) multiplied by the scE2G score of the link. Genes with a score above 0 were considered carriers of the motif. For each program and motif with at least 10 carriers among the program’s top 300 genes (by loading, K = 60, consensus density threshold 2.0) and at least 10 carriers among all other genes in the cNMF gene spectra (17,472 genes), we compared the scores of the two groups using a one-sided Mann-Whitney U test, and reported 𝐴𝑈𝐶 = Y0/0)
+
+as the effect size, where 𝑛 ) and 𝑛 * are the numbers of carriers among the top 300 genes and among the other genes respectively. P-values were adjusted using the Benjamini-Hochberg procedure across all program and motif tests (n=1,512). 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+38 
+
+Data Availability 
+
+Data is available on the IGVF Data Portal (https://data.igvf.org) at the following accessions: ● Schnitzler&Kang programs ○ https://data.igvf.org/analysis-sets/IGVFDS7943IIWZ/ (2024 analysis) ○ https://data.igvf.org/analysis-sets/IGVFDS5172IBOB/ (2026 rerun) ● teloHAEC Multiome ○ Protocol: https://www.protocols.io/view/multi-seq-for-multiome-igvf-round-2-experiment-1-dfqp3mvn ○ Pool 1: https://data.igvf.org/multiplexed-samples/IGVFSM4547BFMA/ ○ Pool 2: https://data.igvf.org/multiplexed-samples/IGVFSM0539NUPM/ ● iPSC-EC ○ D0 https://data.igvf.org/analysis-sets/IGVFDS0463XTUH/ ○ D1 https://data.igvf.org/analysis-sets/IGVFDS0991DBQZ/ ○ D2 https://data.igvf.org/analysis-sets/IGVFDS4402ZGWJ/ ○ D3 https://data.igvf.org/analysis-sets/IGVFDS2307REVJ/ ● scE2G ○ https://data.igvf.org/prediction-sets/IGVFDS4280ZPDO/ ● ChromBPNet ○ https://data.igvf.org/model-sets/IGVFDS2061LVUZ/ ○ https://data.igvf.org/prediction-sets/IGVFDS5978ERMP/ Data from Replogle et al. 2022 14 :● Processed genome-wide perturb-seq data on K562 download from: ○ https://plus.figshare.com/articles/dataset/_Mapping_information-rich_genotype-phenotype_landscapes_with_genome-scale_Perturb-seq_Replogle_et_al_2022_processed_Perturb-seq_datasets/20029387 
+
+Code Availability 
+
+Paper GitHub: https://github.com/EngreitzLab/PerturbNMF-paper PerturbNMF: https://github.com/EngreitzLab/PerturbNMF Torch NMF: https://github.com/ymo6/nmf-torch Torch cNMF: https://github.com/ymo6/torch_based_cNMF 
+
+Acknowledgements 
+
+We thank Maggie Chen, Ronghao Zhou, Daniel Li, Sara Geraghty, Mpathi Nzima, Genevieve Roberts, Narges Rezaie, Olivier Poirion, Gary Yang, Ian Whaling, Jennifer Jou, Chong Park, and others members of the IGVF and MorPhiC Consortia for testing the pipeline, assisting with data submission, and providing feedback; Bram Gorissen for discussions on dense NMF; and Eugenio Mattei, Siddarth Wekhande, Seungbyn Baek, Salil Deshpande, Zhewei Shen, and the IGVF 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+39 Single Cell Focus Group for uniform data processing of 10x Multiome data. We thank Stanford University and the Stanford Research Computing Center for providing computational resources and support as part of the Sherlock High-Performance Compute Cluster. We thank the Stanford Genomics Service Center for sequencing support. 
+
+Funding 
+
+This work was supported by the National Institutes of Health (NIH) National Human Genome Research Institute (NHGRI) through the Impact of Genomic Variation on Function (IGVF) Consortium (UM1HG011972 to J.M.E.) and the Molecular Phenotypes of Null Alleles in Cells (MorPhiC) Consortium (U01HG013176 to J.M.E.), and IGVF awards UM1HG012076 (A.T.S.) and U01HG012059 (H.C.); NIH-NHLBI (R01HL164811 to R.M.G. and J.M.E.; P01HL180323 to J.M.E., R.M.G., and K.R.-H.); an Arc Ignite Award from the Arc Institute (J.M.E.); an Impetus Grant supported in part by the Rosenkranz Foundation and the Hevolution Foundation (J.M.E.); the Applebaum Foundation (J.M.E.); and the Novo Nordisk Foundation (NNF21SA0072102 to J.M.E.). Y.A.M. acknowledges support from the UCSF Quantitative Biosciences Institute (QBI) hackathon mini-grant. O.P. acknowledges support from the Swiss National Science Foundation (SNSF) through a Postdoc.Mobility fellowship (grant number P500-3_235165). X.F. was supported by American Heart Association (Award #916258) and the DiGenova Postdoc Seed Grant (Stanford University). T.C.N. acknowledges support from a fellowship from the American Heart Association and The Children's Heart Foundation (AHA 917090). T.Z. acknowledges support from NIH NIGMS (5T32GM007790) and a Predoctoral Fellowship from the American Heart Association (26PRE1565731). D.A. acknowledges support from American Heart Association / Children's Heart Foundation Postdoctoral Fellowships (821920 and 23POSTCHF1019753) and a Stanford Maternal and Child Health Research Institute (MCHRI) Postdoctoral Fellowship. M.U.S. acknowledges support from an NSF Graduate Research Fellowship (DGE-1656518) and the Knight-Hennessy Scholars program at Stanford University. K.R.-H. is an Investigator of the Howard Hughes Medical Institute. P.G. is supported by a FutureHouse AI-for-Science Independent Postdoctoral Fellowship; work at FutureHouse is supported by the generosity of Eric and Wendy Schmidt. 
+
+Author Contributions 
+
+Y.A.M., O.P., R.G., and J.M.E. designed the study. 
+
+Y.A.M. led the development and testing of PerturbNMF. 
+
+Y.A.M., R.G., and J.M.E. conceptualized the pipeline. 
+
+Y.A.M. and R.G. developed and implemented GPU-accelerated cNMF. 
+
+X.F., Y.A.M., and J.M.E. developed the agentic annotation framework. 
+
+T.C.N. and Y.A.M. developed and implemented the conditional randomization test. 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+40 T.Z. and Y.A.M. developed and implemented the matched program test. 
+
+O.P., P.G., and J.M.E. developed and applied agentic methods for hypothesis generation. 
+
+Y.A.M., A.K., R.G., O.P., A.E., and J.M.E. developed visualizations. 
+
+O.P., X.F., T.Z., T.C.N., A.E., S.H., H.Y.K., and A.K. contributed to testing and improvement of the pipeline. 
+
+Y.A.M., O.P., and J.M.E. designed and conducted re-analysis of the teloHAEC Perturb-seq dataset. 
+
+H.Y.K., G.R.S., R.M.G., and J.M.E. assessed program annotation. 
+
+C.S.M., T.Z., D.A., and O.M.R. generated the 10x Multiome data. 
+
+O.P. and J.M.E. conducted ChromBPNet analyses. 
+
+K.B., M.U.S., and A.R.G. contributed scE2G predictions. 
+
+K.R.-H., A.T.S., S.G.R., R.M.G., and H.C. supervised aspects of the study. 
+
+O.P., Y.A.M., and J.M.E. wrote the manuscript with input from all 
+
+authors. 
+
+J.M.E. supervised the study. 
+
+Conflict of Interest Statement 
+
+J.M.E. has received materials from 10x Genomics unrelated to this study, and has received speaking honoraria from GSK plc, Roche Genentech, and Amgen. A.T.S. is a founder of Immunai, Cartography Biosciences, Santa Ana Bio, and Arpelos Biosciences, an advisor to 10x Genomics and Wing Venture Capital, and receives research funding from Merck Research Laboratories. S.G.R. holds shares in Edison Scientific, a spin-out of FutureHouse. C.S.M. holds patents related to the MULTI-seq technology used to generate data for this study and consults for Cartography Biosciences, Asha Medical, and Iymoo. The remaining authors declare no competing interests. 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+41 
+
+Supplementary Figures 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint 42 
+
+Supplementary Figure 1 | HVG benchmarking with CAD dataset 
+
+bp1 p4 p2 p7 p6 p15 p3 p9 p8 p12 p10 p11 p57 p14 p56 p24 p5 p16 p17 p19 p23 p25 p29 p20 p31 p28 p37 p18 p33 p27 p35 p13 p36 p41 p39 p32 p21 p26 p38 p22 p30 p40 p42 p46 p34 p51 p43 p44 p48 p47 p49 p45 p50 p54 p53 p52 p55 p59 p58 p60 
+
+all genes program 
+
+> p1 p2
+
+p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26 p27 p28 p29 p30 p31 p32 p33 p34 p35 p36 p37 p38 p39 p40 p41 p42 p43 p44 p45 p46 p47 p48 p49 p50 p51 p52 p53 p54 p55 p56 p57 p58 p59 p60 
+
+> 8,000 HVGs program
+> p1 p4 p6 p7 p3 p15 p10 p12 p25 p11 p41 p9 p23 p8 p2 p24 p28 p20 p14 p26 p33 p29 p35 p37 p36 p39 p27 p34 p38 p21 p22 p42 p40 p30 p46 p43 p44 p47 p51 p48 p49 p45 p50 p13 p53 p52 p55 p56 p54 p16 p57 p59 p19 p18 p31 p17 p32 p5 p58 p60
+
+p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26 p27 p28 p29 p30 p31 p32 p33 p34 p35 p36 p37 p38 p39 p40 p41 p42 p43 p44 p45 p46 p47 p48 p49 p50 p51 p52 p53 p54 p55 p56 p57 p58 p59 p60 
+
+c
+
+all genes program 5,000 HVGs program 
+
+> p35→p46 p22→p29 p20→p26 p41→p49 p28→p34 p21→p33 p24→p37 p25→p36 p10→p11 p1→p1 p27→p27 p29→p38 p13→p23 p26→p39 p16→p24 p38→p47 p4→p7 p32→p42 p23→p35 p31→p22 p37→p44 p18→p20 p9→p25 p40→p48 p42→p45 p17→p28 p33→p40 p43→p50 p2→p4 p6→p15 p3→p6 p30→p21 p14→p8 p52→p59 p36→p43 p11→p41 p47→p55 p12→p9 p48→p56 p19→p14 p45→p53 p60→p60 p59→p58 p46→p52 p5→p3 p34→p30 p7→p10 p8→p12 p39→p51 p15→p2 p56→p17 p44→p13 p57→p32 p53→p19 p51→p57 p49→p54 p50→p16 p58→p5 p55→p31 p54→p18
+
+program pair: 5,000 HVGs program all genes program 
+
+050 100 150 200 250 300 
+
+> shared top-300 genes
+
+shared, in both top 300 new, in 5000 universe but not in its top 300 new, outside 5000 universe 
+
+> p1→p1 p29→p33 p44→p46 p33→p36 p27→p37 p30→p27 p35→p39 p23→p29 p39→p38 p51→p49 p12→p11 p38→p26 p16→p24 p4→p7 p31→p35 p36→p32 p43→p42 p20→p19 p21→p23 p24→p20 p50→p47 p42→p40 p9→p8 p22→p25 p49→p48 p26→p28 p45→p34 p48→p44 p6→p15 p19→p17 p3→p2 p53→p50 p58→p59 p47→p43 p2→p4 p40→p22 p34→p41 p5→p6 p37→p21 p8→p9 p57→p55 p41→p30 p60→p60 p18→p16 p32→p13 p59→p58 p14→p14 p56→p52 p52→p45 p55→p53 p10→p12 p25→p31 p7→p3 p46→p51 p11→p10 p17→p5 p28→p18 p15→p56 p54→p54 p13→p57
+
+050 100 150 200 250 300 
+
+> shared top-300 genes
+
+shared, in both top 300 new, in 8000 universe but not in its top 300 new, outside 8000 universe 
+
+0150 300 
+
+> shared genes (top 300)
+
+0150 300 
+
+> shared genes (top 300)
+
+program pair: 8,000 HVGs program all genes program 
+
+more than 50% shared genes inpprogram more than 50% shared genes inpprogram 
+
+5,000 HVGs program 8,000 HVGs program 
+
+2,000 5,000 8,000 all (17,472) 
+
+Genes used for Inference (HVGs) 
+
+0.0 0.5 1.0 1.5 2.0 2.5 3.0 3.5 
+
+> Prediction error (× 10⁹)
+
+Reconstruction error 
+
+2,000 5,000 8,000 all (17,472) 
+
+Genes used for Inference (HVGs) 
+
+0.0 0.2 0.4 0.6 0.8 
+
+> Stability (silhouette)
+
+Stability 
+
+2,000 5,000 8,000 all (17,472) 
+
+Genes used for Inference (HVGs) 
+
+0.0 0.2 0.4 0.6 0.8 
+
+> Explained variance, sum over programs
+
+Explained variance 
+
+2,000 5,000 8,000 all (17,472) 
+
+Genes used for Inference (HVGs) 
+
+025 50 75 100 125 150 175 
+
+> No. unique significant regulators
+
+Perturbation association 
+
+2,000 5,000 8,000 all (17,472) 
+
+Genes used for Inference (HVGs) 
+
+020 40 60 80 100 120 
+
+> No. unique significant motif families
+
+Motif families, promoters 
+
+2,000 5,000 8,000 all (17,472) 
+
+Genes used for Inference (HVGs) 
+
+020 40 60 80 100 120 
+
+> No. unique significant motif families
+
+Motif families, enhancers 
+
+2,000 5,000 8,000 all (17,472) 
+
+Genes used for Inference (HVGs) 
+
+0200 400 600 800 
+
+> No. unique significant gene sets
+
+Gene set enrichment 
+
+2,000 5,000 8,000 all (17,472) 
+
+Genes used for Inference (HVGs) 
+
+0250 500 750 1000 1250 1500 
+
+> No. unique significant GO terms
+
+GO term enrichment 
+
+a
+
+> p24→p46 p11→p26 p21→p34 p28→p49 p17→p29 p1→p1 p26→p47 p14→p37 p20→p33 p10→p23 p7→p25 p15→p36 p16→p39 p19→p42 p25→p44 p12→p24 p18→p35 p29→p45 p5→p22 p8→p11 p9→p6 p27→p48 p4→p17 p2→p4 p30→p50 p23→p40 p13→p20 p33→p53 p34→p59 p36→p27 p31→p28 p22→p43 p55→p58 p3→p3 p52→p55 p59→p13 p35→p52 p6→p12 p41→p21 p58→p32 p44→p41 p32→p38 p39→p57 p56→p2 p51→p19 p60→p60 p42→p30 p43→p7 p48→p9 p57→p14 p49→p10 p38→p18 p47→p15 p46→p51 p37→p16 p40→p8 p45→p31 p54→p5 p53→p54 p50→p56
+
+050 100 150 200 250 300 
+
+> p1 p3 p7 p18 p34 p9 p27 p14 p8 p25 p31 p20 p22 p30 p40 p39 p2 p36 p44 p33 p41 p47 p45 p28 p46 p48 p50 p51 p49 p52 p23 p43 p21 p59 p53 p29 p13 p17 p57 p11 p24 p32 p6 p38 p37 p54 p16 p4 p10 p56 p26 p55 p42 p12 p58 p5 p15 p35 p19 p60
+
+p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26 p27 p28 p29 p30 p31 p32 p33 p34 p35 p36 p37 p38 p39 p40 p41 p42 p43 p44 p45 p46 p47 p48 p49 p50 p51 p52 p53 p54 p55 p56 p57 p58 p59 p60 
+
+0150 300 
+
+> shared genes (top 300)
+> 2,000 HVGs program
+
+2,000 HVGs program 
+
+d
+
+shared, in both top 300 new, in 8000 universe but not in its top 300 new, outside 8000 universe more than 50% shared genes inpprogram 
+
+program pair: 2,000 HVGs program all genes program 
+
+> shared top-300 genes
+
+p1 p2 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint 43 
+
+Figure S1. PerturbNMF is able to capture more biological signals with more training genes. 
+
+a. Comparison of PerturbNMF performance on the CAD dataset using 2,000 HVGs, 5,000 HVGs, 8,000 HVGs, or all 17,472 genes at k = 40, with random seeds 0, 14, and 42. Values for every metric are listed in order from 2,000 HVGs, 5,000 HVGs to 8,000 HVGs to all 17,472 genes. Reconstruction error increased with input matrix size (3.55 × 10⁸, 9.476 × 10⁸, 1.55 × 10⁹, and 3.48 × 10⁹), while stability (0.682, 0.728, 0.733, and 0.731) and explained variance (0.771, 0.812, 0.786, and 0.775) remained similar. As the number of input genes increased, the analyses identified more enriched motifs at promoter (281, 317, 328, and 373.7) and at enhancer (49, 272, 343, and 379.3), as well as more regulators (127, 146.3, 158.7, and 175.3), enriched gene sets (416.3, 695.7, 763, and 845.3), and GO terms (917.7, 1,260, 1,396.3, and 1,529). These results are consistent with broader recovery of annotated pathways when all genes are retained. 
+
+b, c, d. Comparison of PerturbNMF programs trained using the top 2,000 HVGs (b), 5,000 HVGs (c) or 8,000 HVGs (d) with those trained using all genes at k = 60. Left, clustermaps comparing the top 300 genes in each program across training gene sets. Fewer programs are recovered with 2,000 HVGs than with 8,000 HVGs. Right, comparison of the best-matched programs between each HVG set and the all-gene model. More program genes are missing with 2,000 HVGs than with 8,000 HVGs because they fall outside the training gene universe and therefore cannot be identified during model training (For 8000 HVGs, 36 out of 60 programs have less than 50% shared genes; for 5,000 HVGs, 14 out of 60 programs have less than 50% shared genes; for 2,000 HVGs, 4 out of 60 programs have less than 50% shared genes). Gray, genes shared between the top 300 genes of both programs; blue, genes present in the HVG training universe but absent from the HVG program’s top 300 genes; red, genes absent from the HVG training universe. The dashed line, separating program pairs with less than 50% versus at least 50% shared genes. 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+44 
+
+Supplementary Figure 2 | PerturbNMF Evaluation demonstration on new dataset 
+
+Figure S2. PerturbNMF evaluation framework for gene-program selection and calibration of perturbation-program associations. 
+
+a. Expanded overview of the PerturbNMF evaluation module. The dataset profiles iPSC differentiation into endothelial cells, with 300 selected genes targeted for knockdown on day 0. 121,616 cells with 17,588 genes.Samples were collected daily from day 0 through day 3 and sequenced together using circular-capture Perturb-seq. Given the scRNA-seq count matrix, guide assignments, and a user-defined range of program numbers (K), the pipeline performs cNMF using either a GPU- or CPU-based engine. 
+
+b. The user selects an appropriate K by examining complementary statistical and biological metrics. If these metrics do not meet the desired criteria, the range of K values can be adjusted and reevaluated. In this dataset, K is chosen to be at 50, based on the enrichment and stability curves shown here. . 
+
+c. For the selected K, the local-density threshold can then be adjusted to exclude outlier components and determine the final set of programs before proceeding to program interpretation. For this dataset, the density threshold is chosen at 0.2 and 593/5000 outlier programs are filtered before program consensus. 
+
+d. PerturbNMF provides three options for assessing the calibration of perturbation-program associations. Here, the CRT is used with a user-specified set of covariates, which can be revised and retested if calibration is poor. For day 1 samples, adjusting for total counts alone yields a nonuniform null p-value distribution (left). Including additional covariates – guides per cell, percentage of mitochondrial counts, biological sample, UMI counts, and number of detected genes per cell – produces an approximately uniform null p-value distribution, passing the calibration test (right). 
+
+Is test well calibrated for regulator-program association? 
+
+3. Interpretation Outputs: Spreadsheet HTML report 
+
+Density selection 
+
+Filtering out too many/few outlier programs? 
+
+Calibration testing 
+
+2. Evaluation 
+
+> Adjust k range
+
+Poorly calibrated test Well calibrated test 
+
+yes 
+
+yes 
+
+1. Inference 
+
+Input data: Perturb-seq   
+
+> Starting krange
+
+Statistical 
+
+yes No Adjust filtering threshold 
+
+No Adjust covariate selection 
+
+No 
+
+Are statistial fit acceptable? Is biological signal present? 
+
+k-selection 
+
+Biological  
+
+> Selecting density threshold Selecting covarites
+
+Quantile-quantile regulator-program calibration 
+
+k-selection strategy: choosing k at point at saturation of the curves serves as a proxy for whether all signal has been captured Density threshold strategy: choosing density thershold without filtering out majority of programs Covariate selection strategy: Select the smallest set of independent covariates that yields an approximately uniform null p-value distribution while preserving inflated observed p-values.                                   
+
+> covariates used: total counts covariates used: total counts, guides per cell, pct counts mt, biological sample, giude umi counts, number of genes by counts
+> 050 100 150 200 250 300 Number of components (k) 0.0 0.2 0.4 0.6 0.8 Stability (silhouette)
+> Program stability
+> 050 100 150 200 250 300 Number of components (k) 0.0 0.5 1.0 1.5 2.0 Prediction error 1e9 Reconstruction error
+> 050 100 150 200 250 300 Number of components (k) 0500 1000 1500 2000 Unique GO terms
+> GO term enrichment
+> 050 100 150 200 250 300 Number of components (k) 0250 500 750 1000 Unique gene sets
+> Gene set enrichment
+> 050 100 150 200 250 300 Number of components (k) 080 160 240 No. unique regulators
+> Unique regulators for all conditions
+
+ab c d       
+
+> Day 1 Day 1 050 100 150 200 250 300 Number of components (k) 0.00 0.02 0.04 0.06 0.08 0.10 Total explained variance  Explained variance
+> 01000 2000 3000 4000 5000
+> # programs
+
+Density threshold     
+
+> 0.2 0.4 0.6 0.8 1
+> Local density threshold
+> 0100
+> % survived
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint 45 
+
+Supplementary Figure 3 | Benchmarking with CAD in CPU vs GPU 
+
+Figure S3. Benchmarking PerturbNMF on the CAD dataset. 
+
+a. Clustermap comparing the top 300 genes per program between PerturbNMF (GPU, 2026) and the previous cNMF(CPU, 2026) analysis downloaded from Nature, using all genes from 214,000 cells. Best-matched programs are positioned along the diagonal, and six CAD-associated programs are highlighted. 
+
+b. Pairwise Pearson correlations between cell-level program activities inferred by GPU-based PerturbNMF at K = 60. Low correlations indicate limited similarity between programs. 
+
+c. Wall-clock runtime comparison between GPU-based PerturbNMF and CPU-based cNMF using 214, 449 cells and 5,000 genes at K = 10, 20, 30, 40, 50, 80, 100, 150, and 200. The GPU speed advantage increases with K. 
+
+d, e. Comparison of (d) statistical and (e) biological evaluation metrics between GPU-based PerturbNMF and CPU-based cNMF across the K values shown in c. Both methods achieve similar performance across evaluation categories. 
+
+f. Comparison of CPU- and GPU-based results with variability across random seeds. Top, for 1-on-1 matched programs, the differences between methods are comparable to variability across seeds, indicating highly similar results. Bottom, fraction of the program sharing more than 150 genes is consistently high. Orange, differences between CPU-based cNMF runs with two different seeds; blue, differences between PerturbNMF (GPU) and cNMF (CPU) using the same seed. 
+
+baPerturbNMF (GPU) 
+
+> 0150 300
+> shared genes (top 300)
+
+Schnitzler & Kang, et al. (CPU) 
+
+> p48 p44 p50 p28 p47 p49 p25 p32 p8 p4 p10 p11 p19 p12 p45 p35 p36 p57 p52 p56 p60 p39 p37 p30 p22 p29 p26 p24 p15 p1 p6 p43 p17 p21 p23 p13 p27 p51 p54 p53 p58 p55 p59 p38 p46 p34 p42 p40 p41 p20 p5 p2 p3 p9 p18 p7 p16 p33 p14 p31 p48 p44 p50 p28 p47 p49 p25 p32 p8 p4 p10 p11 p19 p12 p45 p35 p36 p57 p52 p56 p60 p39 p37 p30 p22 p29 p26 p24 p15 p1 p6 p43 p17 p21 p23 p13 p27 p51 p54 p53 p58 p55 p59 p38 p46 p34 p42 p40 p41 p20 p5 p2 p3 p9 p18 p7 p16 p33 p14 p31
+
+−1.0 0.0 1.0 Pearson r 
+
+> PerturbNMF (GPU)
+
+PerturbNMF (GPU) 
+
+K (number of programs) 025 h 50 h 75 h 100 h wall-clock time 
+
+214k cells, 5k genes 
+
+cNMF(CPU) PerturbNMF(GPU) 
+
+> 10 20 30 40 50 80 100 150 200
+
+K (number of programs) 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00 Stability (silhouette) 
+
+Stability 
+
+> 10 20 30 40 50 80 100 150 200
+
+K (number of programs) 9.1 9.2 9.3 9.4 9.5 9.6 Prediction error (× 10⁸) 
+
+Prediction error 
+
+cNMF(CPU) PerturbNMF(GPU) 
+
+Explained variance GO term enrichment 
+
+> 10 20 30 40 50 80 100 150 200
+
+K (number of programs) 550 600 650 700 750 800 No. unique significant gene sets 
+
+Gene set enrichment 
+
+> 10 20 30 40 50 80 100 150 200
+
+K (number of programs) 80 100 120 140 160 No. unique significant regulators 
+
+Perturbation association 
+
+cdef
+
+K (number of programs) 050 100 150 200 250 300 matched-pair shared genes (top 300) 
+
+cutoff 250 
+
+cNMF(CPU) seed 14 vs NMF(CPU) seed 42 PerturbNMF(GPU) seed 14 vs PerturbNMF (CPU) seed 14 
+
+cNMF(CPU) PerturbNMF(GPU) cNMF(CPU) PerturbNMF(GPU) cNMF(CPU) PerturbNMF(GPU) 
+
+> p56 p58 p52 p4 p55 p9 p7 p57 p59 p26 p60 p22 p34 p46 p51 p49 p23 p10 p41 p36 p43 p1 p53 p54 p25 p45 p27 p28 p50 p19 p30 p44 p2 p37 p29 p31 p13 p42 p32 p38 p40 p3 p12 p33 p18 p16 p11 p21 p20 p5 p17 p24 p6 p14 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p18 p19 p20 p21 p24 p25 p26 p27 p28 p29 p30 p31 p32 p33 p34 p36 p37 p38 p40 p41 p42 p43 p44 p45 p46 p47 p48 p49 p50 p51 p52 p53 p54 p55 p56 p57 p58 p59 p60
+
+P8 P48 P47 P39 P35 P15 P17 P23 P22 P27 P39 P23 
+
+0.0 0.5 1.0 fraction of shared programs  K (number of programs) 
+
+cNMF(CPU) seed 14 vs NMF(CPU) seed 42 PerturbNMF(GPU) seed 14 vs PerturbNMF (CPU) seed 14 
+
+> 10 20 30 40 50 80 100 150 200
+
+K (number of programs) 900 1000 1100 1200 1300 1400 No. unique significant GO terms cNMF(CPU) PerturbNMF(GPU) 10 20 30 40 50 80 100 150 200 K (number of programs) 0.4 0.5 0.6 0.7 0.8 0.9 1.0 Explained variance, sum over programs  cNMF(CPU) PerturbNMF(GPU) 
+
+10 20 30 40 50 80 100 150 200 10 20 30 40 50 80 100 150 200 10 20 30 40 50 80 100 150 200 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint 46 
+
+Supplementary Figure 4 | CAD dataset calibration .
+
+Figure S4. CAD dataset calibration. a. Quantile-quantile plot assessing the calibration of the nonparametric U-test on the CAD dataset. Red, observed p-values from 2,426 × 60 which is 145,560 perturbation-program tests are shown. Gray, a total of 144,000 null tests were generated by resampling cells with nontargeting guides, aligning the null distribution. 
+
+b. Comparison of average perturbation effects across 2,405 perturbations and 60 programs between PerturbNMF (GPU, 2026) and cNMF (CPU, 2026) on the CAD dataset, perturbation with less than 10 cells are dropped. Highlighted important regulators at CCM pathway in color. Average effect sizes are highly concordant, with a Pearson correlation of 0.991 and a Spearman correlation of 0.988. 
+
+a    
+
+> −0.4 −0.2 0.0 0.2 0.4 Mean log2FC over all 60 programs cNMF( CPU) programs −0.4 −0.2 0.0 0.2 0.4 Mean log2FC over all 60 programs Per t u r b NM F(GPU) programs
+> n = 2405 regulators Pearson r = 0.991 Spearman rho = 0.988
+> Junction/adhesion CCM complex Actin remodelling HMGCR MEK5-ERK5-KLF4 y=x
+
+b     
+
+> 012345expected -log10 p (Uniform distribution) 0510 15 20 25 30 35 40 observed -log10 p
+> null frac p<0.05 = 0.054 Real (145,560 tests) Null (144,000 tests)
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint 47 
+
+Supplementary Figure 5 | CAD variant enriched EC programs 
+
+−1.0 −0.5 0.0 0.5 1.0 
+
+log2FC cNMF (CPU) P20 
+
+−1.0 −0.5 0.0 0.5 1.0 
+
+> log2FC PerturbNMF (GPU) P17
+
+Pearson r = 0.969 Spearman rho = 0.966 n = 2405 
+
+per-regulator log2FC, GPU P17 vs CPU P20 
+
+0.0 0.5 1.0 1.5 
+
+Program specificit y (z-score, × 10 )− 3 
+
+cNMF (CPU) P20 
+
+0.0 0.5 1.0 1.5 
+
+Program specificit y (z-score, × 10 )− 3 
+
+GABBR2 STC1 SH3BP5 RALA CD99 CYB5B ITGA2 MARCKS MTUS1 GNG11 
+
+#1 #2 #6 #8 #10 #4 #9 #7 #3 #12 
+
+PerturbNMF (GPU) P17 
+
+0.0 1.5 3.0 
+
+FDR (-log10) 
+
+cNMF (CPU) P20 GO 
+
+0.0 1.5 3.0 
+
+FDR (-log10) 
+
+Regulation Of Cell Migration Negative Regulation Of Protein Ser... Skeletal System Development Regulation Of Angiogenesis Positive Regulation Of Cell Migrat... Positive Regulation Of Cell Motili... Regulation Of Blood Vessel Endothe... Regulation Of cAMP-dependent Prote... Cardiac Ventricle Morphogenesis Cell-Matrix Adhesion 
+
+#1 #3 #4 #7 #5 #2 #22 #8 #10 #58 
+
+PerturbNMF (GPU) P17 GO a
+
+−2 −1 0 1 2
+
+log2FC cNMF (CPU) P36 
+
+−2 −1 012
+
+> log2FC PerturbNMF (GPU) P39
+
+Pearson r = 0.998 Spearman rho = 0.997 n = 2405 
+
+per-regulator log2FC, GPU P39 vs CPU P36 
+
+0123
+
+Program specificit y (z-score, × 10 )− 3 
+
+cNMF (CPU) P36 
+
+0 1 2 3
+
+Program specificit y (z-score, × 10 )− 3 
+
+KLF2 KRT18 IGFBP5 PODXL LMO7 PMP22 HYAL2 PTHLH ADAMTS1 LIMS2 
+
+#1 #2 #3 #4 #6 #5 #7 #8 #9 #10 
+
+PerturbNMF (GPU) P39 
+
+0.0 2.5 5.0 7.5 
+
+FDR (-log10) 
+
+cNMF (CPU) P36 GO 
+
+0.0 2.5 5.0 7.5 
+
+FDR (-log10) 
+
+Regulation Of Cell Migration Positive Regulation Of Cell Migrat... Positive Regulation Of Cell Motili... Negative Regulation Of Cellular Pr... Endothelial Cell Differentiation Protein Localization To Cell Perip... Establishment Of Endothelial Barri... Heart Development Endothelial Cell Development Skin Development 
+
+#1 #2 #3 #4 #5 #6 #7 #8 #9 #10 
+
+PerturbNMF (GPU) P39 GO b
+
+−1.5 −1.0 −0.5 0.0 0.5 1.0 1.5 
+
+log2FC cNMF (CPU) P17 
+
+−1.5 
+
+ −1.0 −0.5 0.0 0.5 1.0 1.5 
+
+> log2FC PerturbNMF (GPU) P30
+
+Pearson r = 0.576 Spearman rho = 0.547 n = 2405 
+
+per-regulator log2FC, GPU P30 vs CPU P17 
+
+0.0 1.5 3.0 4.5 
+
+Program specificit y (z-score, × 10 )− 3 
+
+cNMF (CPU) P17 
+
+0.0 1.5 3.0 4.5 
+
+Program specificit y (z-score, × 10 )− 3 
+
+APLN PALM2-AKAP2 PLAT CCND1 THBS1 LOXL2 FSTL1 NEAT1 ENG SPARC 
+
+#1 #9 #83 #23 #133 #183 #4962 #2858 #58 #96 
+
+PerturbNMF (GPU) P30 
+
+0.0 2.5 5.0 7.5 
+
+FDR (-log10) 
+
+cNMF (CPU) P17 GO 
+
+0.0 2.5 5.0 7.5 
+
+FDR (-log10) 
+
+Transforming Growth Factor Beta Re... Regulation Of Cell Migration Transmembrane Receptor Protein Ser... Cellular Response To Transforming... Negative Regulation Of Protein Pro... Negative Regulation Of Plasminogen... Regulation Of Transmembrane Recept... Positive Regulation Of Cell Migrat... Regulation Of Plasminogen Activati... Integrin-Mediated Signaling Pathwa... 
+
+#21 #1 #25 #22 #54 #16 #5 #2 #64 #163 
+
+PerturbNMF (GPU) P30 GO 
+
+c
+
+−2 −1 0 1 2
+
+log2FC cNMF (CPU) P28 
+
+−2 −1 012
+
+> log2FC PerturbNMF (GPU) P27
+
+Pearson r = 0.997 Spearman rho = 0.997 n = 2405 
+
+per-regulator log2FC, GPU P27 vs CPU P28 
+
+0.0 0.8 1.6 2.4 
+
+Program specificit y (z-score, × 10 )− 3 
+
+cNMF (CPU) P28 
+
+0.0 0.8 1.6 2.4 
+
+Program specificit y (z-score, × 10 )− 3 
+
+ADGRF5 IGFBP4 HTRA1 LYVE1 SLCO2B1 IGFBP5 IL32 NEAT1 SPARC CD93 
+
+#1 #2 #3 #5 #4 #9 #8 #7 #6 #11 
+
+PerturbNMF (GPU) P27 
+
+0510 15 
+
+FDR (-log10) 
+
+cNMF (CPU) P28 GO 
+
+0 5 10 15 
+
+FDR (-log10) 
+
+Extracellular Matrix Organization Regulation Of Angiogenesis Positive Regulation Of Angiogenesi... Regulation Of Endothelial Cell Mig... Extracellular Structure Organizati... External Encapsulating Structure O... Negative Regulation Of Cellular Pr... Negative Regulation Of Angiogenesi... Regulation Of Cell Migration Negative Regulation Of Endothelial... 
+
+#1 #2 #3 #8 #4 #5 #6 #7 #9 #20 
+
+PerturbNMF (GPU) P27 GO d
+
+−1.5 −1.0 −0.5 0.0 0.5 1.0 1.5 
+
+log2FC cNMF (CPU) P21 
+
+−1.5 −1.0 −0.5 0.0 0.5 1.0 1.5 
+
+> log2FC PerturbNMF (GPU) P23
+
+Pearson r = 0.988 Spearman rho = 0.986 n = 2405 
+
+per-regulator log2FC, GPU P23 vs CPU P21 
+
+0.0 0.6 1.2 1.8 
+
+Program specificit y (z-score, × 10 )− 3 
+
+cNMF (CPU) P21 
+
+0.0 0.6 1.2 1.8 
+
+Program specificit y (z-score, × 10 )− 3 
+
+MTUS1 MMRN1 NR2F2 CALCRL PIR MGP THBS1 NRP2 KCTD12 TGM2 
+
+#2 #7 #8 #6 #4 #10 #1 #5 #3 #9 
+
+PerturbNMF (GPU) P23 
+
+0.0 1.5 3.0 
+
+FDR (-log10) 
+
+cNMF (CPU) P21 GO 
+
+0.0 1.5 3.0 
+
+FDR (-log10) 
+
+Regulation Of Endothelial Cell Mig... Regulation Of Platelet Aggregation Regulation Of Focal Adhesion Assem... Negative Regulation Of Multicellul... Regulation Of Cell Migration Invol... Positive Regulation Of Cell Popula... Blood Vessel Morphogenesis Negative Regulation Of Endothelial... Regulation Of Cell Population Prol... Regulation Of Cell Migration 
+
+#1 #3 #4 #5 #6 #9 #2 #10 #7 #11 
+
+PerturbNMF (GPU) P23 GO e
+
+−1.0 −0.5 0.0 0.5 1.0 
+
+log2FC cNMF (CPU) P23 
+
+−1.0 −0.5 0.0 0.5 1.0 
+
+> log2FC PerturbNMF (GPU) P22
+
+Pearson r = 0.996 Spearman rho = 0.995 n = 2405 
+
+per-regulator log2FC, GPU P22 vs CPU P23 
+
+0123
+
+Program specificit y (z-score, × 10 )− 3 
+
+cNMF (CPU) P23 
+
+0 1 2 3
+
+Program specificit y (z-score, × 10 )− 3 
+
+RNASE1 HSPG2 CD93 FSTL1 PRNP CPD ITGA5 MMRN2 SPARC TIMP2 
+
+#1 #3 #2 #5 #4 #6 #7 #8 #9 #11 
+
+PerturbNMF (GPU) P22 
+
+0.0 1.5 3.0 4.5 
+
+FDR (-log10) 
+
+cNMF (CPU) P23 GO 
+
+0.0 1.5 3.0 4.5 
+
+FDR (-log10) 
+
+Extracellular Matrix Organization Regulation Of Cell Migration Collagen Fibril Organization Regulation Of Cell Adhesion Endodermal Cell Differentiation Skeletal System Development Integrin-Mediated Signaling Pathwa... Positive Regulation Of Cell Adhesi... Proteolysis Endoderm Formation 
+
+#1 #2 #3 #4 #5 #12 #6 #7 #8 #9 
+
+PerturbNMF (GPU) P22 GO f
+
+Junction/adhesion CCM complex Actin remodelling HMGCR MEK5-ERK5-KLF4 y=x Junction/adhesion CCM complex Actin remodelling HMGCR MEK5-ERK5-KLF4 y=x Junction/adhesion CCM complex Actin remodelling HMGCR MEK5-ERK5-KLF4 y=x Junction/adhesion CCM complex Actin remodelling HMGCR MEK5-ERK5-KLF4 y=x Junction/adhesion CCM complex Actin remodelling HMGCR MEK5-ERK5-KLF4 y=x Junction/adhesion CCM complex Actin remodelling HMGCR MEK5-ERK5-KLF4 y=x 
+
+cNMF (CPU, 2026) PerturbNMF (GPU, 2026) PerturbNMF (GPU, 2026) matched with cNMF(CPU, 2026) cNMF (CPU, 2026) PerturbNMF (GPU, 2026) PerturbNMF (GPU, 2026) matched with cNMF(CPU, 2026) cNMF (CPU, 2026) PerturbNMF (GPU, 2026) PerturbNMF (GPU, 2026) matched with cNMF(CPU, 2026) cNMF (CPU, 2026) PerturbNMF (GPU, 2026) PerturbNMF (GPU, 2026) matched with cNMF(CPU, 2026) cNMF (CPU, 2026) PerturbNMF (GPU, 2026) PerturbNMF (GPU, 2026) matched with cNMF(CPU, 2026) cNMF (CPU, 2026) PerturbNMF (GPU, 2026) PerturbNMF (GPU, 2026) matched with cNMF(CPU, 2026) 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint 48 
+
+Figure S5. CAD program comparison between GPU and CPU. 
+
+a-f. Comparison of CPU-based cNMF and GPU-based PerturbNMF across six CAD programs. Left, scatterplots comparing the effects of 2,405 regulators on matched programs, highlighting important CCM pathway regulators in color. Middle, the top 10 genes ranked by loading for cNMF (left) and reordered to align matching names for PerturbNMF (right). Genes shared between both top 10 lists are highlighted in purple and PerturbNMF genes ranks are stated. Right, the top 10 significantly enriched GO terms for cNMF (left) and PerturbNMF (right) reordered to align matching terms. Terms shared between both top 10 lists are highlighted in purple and PerturbNMF GO term ranks are stated. 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+49 
+
+Supplementary Figure 6 | CAD pathway 
+
+Figure S6. CCM pathway 
+
+a. Diagram of core CCM regulators and downstream program responses. P39, P22, are upregulated, whereas P30, P27, P23, and P17 are downregulated. 
+
+b. Comparison of regulators associated with the six CAD programs for Schnitzler & Kang et al. (2024), cNMF (CPU, 2026) – a rerun of cNMF (CPU, 2026), and PerturbNMF (GPU, 2026). P8-P20-P17 and P35-P17-P30 are starred as it has weak correlation between the Schnitzler & Kang et al. (2024) and PerturbNMF (GPU, 2026). Regulator names and the direction of their effects are indicated. 
+
+Cell adhesion and flow sensing CDH5 ITGB1 CTNNB1 CTNNA1 HEG1 ITGB1BP1 KRIT1 CCM2 PDCD10 RHOA CDC42 CCM complex Actin remodelling 
+
+New pathway member TLNRD1 HMGCR MAP3K3– MEK5–ERK5 signalling MAP3K3 MAP2K5 MAPK7 TFs KLF2 KLF4 SP1 *
+
+Program 39, 22 Program 30, 27, 23, 17 
+
+−1.5 −1.0 −0.5 0.0 0.5 1.0 1.5 
+
+log2FC No tested 
+
+a b
+
+015 30 # significant regulators 
+
+9 8 6
+
+P8 · P20 · P17 * 
+
+015 30 
+
+5 7 9
+
+P35 · P17 · P30 * 
+
+015 30 
+
+20 28 29 
+
+P15 · P36 · P39 
+
+015 30 
+
+4 6 6
+
+P39 · P28 · P27 
+
+015 30 
+
+719 20 
+
+P47 · P21 · P23 
+
+015 30 
+
+615 15 
+
+P48 · P23 · P22 
+
+CPU 2021 CPU 2026 GPU 2026 
+
+CDH5 DNM2 EGFL7 HDAC7 P2RX7 TAOK1 CTNND1 PDCD7 CCM2 CTNNA1 HMGCR ITGB1BP1 MEAF6 MESDC1 XPO5 
+
+CPU 2021 CPU 2026 GPU 2026 
+
+EGFL7 CDKN1A TP53 CLTC DNM2 MRPL33 PLRG1 USP8 YLPM1 MNT NME6 RPS27 XPO7 CTNND1 HDAC7 MESDC1 PDCD7 
+
+CPU 2021 CPU 2026 GPU 2026 
+
+ACAD11 C7orf26 CCM2 CDH5 CTNNA1 CUL3 EGFL7 EIF3E EIF3M HEG1 INTS10 ITGB1BP1 KIAA1429 KRIT1 MAP2K5 MAPK7 MEAF6 MESDC1 SYVN1 ARPC2 CHD4 LOC730183 NUDC NUFIP2 PIK3CA SP1 TAOK1 XPO5 HMGCR TNFAIP8 
+
+CPU 2021 CPU 2026 GPU 2026 
+
+DHX38 HDAC7 SF3B3 MEAF6 EGFL7 PI4KB MED9 NUP93 MESDC1 
+
+CPU 2021 CPU 2026 GPU 2026 
+
+DNM2 ELOF1 HDAC7 ITGB1BP1 UPF2 C7orf26 CCDC174 DHX38 Ecscr FOSL1 JUN LSM8 NUFIP2 PLCG1 PRPF3 SPRY4 SYVN1 HBS1L CDH5 INTS10 EGFL7 QRICH2 
+
+CPU 2021 CPU 2026 GPU 2026 
+
+CCM2 EGFL7 HMGCR HNRNPM MESDC1 CDH5 HDAC7 HSPA5 ITGB1BP1 LDLR MAP2K5 MEAF6 NRAS PDCD7 SOD2 FLI1 
+
+Schnitzler & Kang, et al. (CPU, 2024) cNMF(CPU, 2026) PerturbNMF (GPU, 2026) significant, log2FC > 0 significant, log2FC < 0 not significant 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint 50 
+
+Supplementary Figure 7 | TeloHAEC 10x multiome and ChromBPNet 
+
+Figure S7 | ChromBPNet model of TeloHAEC chromatin accessibility a. Total number of ATAC fragments used to train ChromBPNet model (394.8 million fragments from 15, 555 cells). 
+
+b. Number of ATAC peaks used as ChromBPNet input regions, showing the proportion of scE2G candidate elements (44,269 of 157,503). 
+
+c. Observed vs predicted total Tn5 insertion counts per peak (ln(counts + 1),1000bp) on test chromosomes, pooled across five folds. Color represents point density. 
+
+a b c de f
+
+TeloHAEC 050 100 150 200 250 300 350 400 ATAC fragments (10 6)395M Sequencing depth n = 15,555 cells 
+
+0 2 4 6 8 10 12 Observed ln(counts + 1) 0246810 12 Predicted ln(counts + 1) r = 0.706 n = 157,492 peaks 123 with 0 observed counts TeloHAEC, test chromosomes; 5 folds 
+
+0.0 0.1 0.2 0.3 0.4 0.5 Density TeloHAEC 0.0 0.2 0.4 0.6 0.8 1.0 Pearson's r 0.71 Counts TeloHAEC 0.0 0.2 0.4 0.6 0.8 1.0 Median JSD 0.36 Profile 
+
+Test chromosomes; n = 5 folds 
+
+TeloHAEC 020000 40000 60000 80000 100000 120000 TF-MoDISco seqlets 132,646 TF-MoDISco seqlets Positive; 51 patterns Negative; 4 patterns Positive Negative 0.0 0.2 0.4 0.6 0.8 1.0 CWM similarity (mean of hits vs compendium CWM)  n=51 n=4 Fi-NeMo motif QC 
+
+λ = 0.7 (hit similarity ≥ 0.7) Threshold = 0.8 TeloHAEC 020000 40000 60000 80000 100000 120000 140000 160000 ATAC peaks 44,269 (28%) 113,234 (72%) Input peaks n = 157,503 scE2G-linked Not linked 
+
+gh ABI3BP locus 100.78 100.84 100.90 100.96 101.02 101.08 
+
+chr3 (Mb) 
+
+TFG ABI3BP 
+
+Genes scE2G links 0.5 1.0 scE2G score 
+
+ATAC peaks scE2G-linked not linked 
+
+0.0 0.5 ATAC 0.0 0.1 ChromBPNet contribution FiNeMo hits  
+
+> NFI ETV-ELF-NFAT-ELK FOS-JUN SP2 ATF-CREB-JUN GATA FOXE1 IRF other
+> 1,2 n=2 3n=1
+
+NFI sites 
+
+NFI site 1 (+) 
+
+> (pattern 23)
+> 100,875,340 0.0 0.1
+
+NFI site 2 (−) 
+
+> (pattern 23)
+> 100,875,359
+
+NFI site 3 (−) 
+
+> (pattern 23)
+> 101,077,793
+
+Compendium NFI CWM 
+
+> pattern 23 (+), n=3 sites
+> 0.00 0.05
+
+ChromBPNet contribution 
+
+ADAMTS18 locus 77.20 77.28 77.36 77.44 77.52 chr16 (Mb) 
+
+MON1B SYCE1L ADAMTS18 
+
+Genes scE2G links 0.5 1.0 scE2G score 
+
+ATAC peaks scE2G-linked not linked 
+
+0.0 2.5 ATAC 0.00 0.15 ChromBPNet contribution FiNeMo hits     
+
+> NFI FOS-JUN ETV-ELF-NFAT-ELK CTCF RFX SP2 ZNF813 unnamed pattern other
+> 1n=1 2,3,4 n=3 5,6 n=2 7n=1 8n=1 9,10 n=2
+
+NFI sites ChromBPNet contribution 
+
+NFI site 1 (−) 
+
+> (pattern 23)
+> 77,172,172 0.00 0.05
+
+NFI site 2 (−) 
+
+> (pattern 23)
+> 77,213,369
+
+NFI site 3 (−) 
+
+> (pattern 23)
+> 77,213,877
+
+NFI site 4 (+) 
+
+> (pattern 23)
+> 77,213,934
+> 0.00 0.05
+
+ChromBPNet contribution 
+
+NFI site 5 (+) 
+
+> (pattern 23)
+> 77,402,308
+
+NFI site 6 (+) 
+
+> (pattern 23)
+> 77,402,354
+
+NFI site 7 (+) 
+
+> (pattern 35)
+> 77,499,686
+
+NFI site 8 (+) 
+
+> (pattern 23)
+> 77,574,955
+
+NFI site 9 (+) 
+
+> (pattern 23)
+> 77,579,562
+
+NFI site 10 (−) 
+
+> (pattern 23)
+> 77,579,935
+
+Compendium NFI CWM 
+
+> pattern 23 (+), n=9 sites
+> 0.00 0.05
+> pattern 35 (+), n=1 sites
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint 51 
+
+d. Performance of count (Pearson r between observed and predicted log counts) and profile (median Jensen-Shanon distance (JSD) between observed and predicted profiles) predictions on test chromosomes. Each point shows the performance of an individual fold, the bar height corresponds to the average across five folds. 
+
+e. Number of seqlets mapped with TF-MoDISco from the averages across folds counts head contribution scores. The color shows positive (n=51) and negative (n=4) patterns. 
+
+f. Fi-NeMo motif quality control. For each motif, the cosine similarity between the contribution weight matrix (CWM) averaged over all its hits and its reference CWM in the MotifCompendium. Motifs with CWM similarity below 0.8, indicated with the dashed line, were excluded from downstream analysis. 
+
+g. Locus plot for ADAMTS18 gene showing from to bottom: genes; scE2G links colored by scE2G score; ATAC peaks; normalized ATAC signal; ChromBPNet contribution scores; TF motif hits identified with Fi-NeMo based on the MotifCompendium database; NFI family TFBSs; zoom-in ChromBPNet contribution scores, and underlying contribution weight matrices (CWMs) for the NFI motif patterns. 
+
+h. Locus plot for ABI3BP gene showing from top to bottom: genes; scE2G links colored by scE2G score; ATAC peaks; normalized ATAC signal; ChromBPNet contribution scores; TF motif hits identified with Fi-NeMo based on the MotifCompendium database; NFI family TFBSs; zoom-in ChromBPNet contribution scores, and underlying contribution weight matrices (CWMs) for the NFI motif patterns. 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+52 
+
+Supplementary Tables 
+
+Table S1: Table_S1_computational_analysis_summary.xlsx 
+
+Reproducible parameters and performance comparison for computational benchmarking and analysis for Weissman dataset and CAD dataset. 
+
+Table S2: Table_S2_iPSC-EC_CRT_PerturbNMF_output.xlsx 
+
+CRT outputs for real p-value estimation and fake p-value estimation for iPSC to EC differentiation at Day 0 to Day 3. 
+
+Table S3: Table_S3_CAD_cNMF_CPU_2026_vs_PerturbNMF_GPU_2026_program_match.xlsx 
+
+Compare program match between cNMF(CPU, 2026) and PerturbNMF (GPU, 2026) 
+
+Table S4: Table_S4_Summary_report_PerturbNMF_GPU_2026_output.xlsx 
+
+Pipeline summarization output for CAD dataset, PerturbNMF(GPU,2026) 
+
+Table S5: Table_S5_Summary_report_cNMF_CPU_2026_output.xlsx 
+
+Pipeline summarization output for CAD dataset, cNMF(CPU,2026) 
+
+Table S6: Table_S6_program_manual_labels_VS_agent_labels.xlsx 
+
+Comparing manual and agentic programm annotation labels 
+
+Table S7: Table_S7_program38_top300_gene_annotated.xlsx 
+
+Program38 top 300 gene ranking, scores and their annotations 
+
+Table S8: Table_S8_NFI_program38_motif_test.xlsx 
+
+Program38 motif test results 
+
+Table S9: Table_S9_PerturbNMF_GPU_2026_program_EC_specificity.xlsx 
+
+EC specificity score per program 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+53 
+
+References 
+
+1. IGVF Consortium. Deciphering the impact of genomic variation on function. Nature 633 , 47– 57 (2024). 2. Adli, M. et al. MorPhiC Consortium: towards functional characterization of all human genes. 
+
+Nature 638 , 351–359 (2025). 3. Dixit, A. et al. Perturb-seq: Dissecting molecular circuits with scalable single-cell RNA profiling of pooled genetic screens. Cell 167 , 1853-1866.e17 (2016). 4. Adamson, B. et al. A multiplexed single-cell CRISPR screening platform enables systematic dissection of the unfolded protein response. Cell 167 , 1867-1882.e21 (2016). 5. Datlinger, P. et al. Pooled CRISPR screening with single-cell transcriptome readout. Nat. Methods 14 , 297–301 (2017). 6. Xie, S., Duan, J., Li, B., Zhou, P. & Hon, G. C. Multiplexed Engineering and Analysis of Combinatorial Enhancer Activity in Single Cells. Mol. Cell 66 , 285-299.e5 (2017). 7. Jaitin, D. A. et al. Dissecting immune circuits by linking CRISPR-pooled screens with single-cell RNA-seq. Cell 167 , 1883-1896.e15 (2016). 8. Kotliar, D. et al. Identifying gene expression programs of cell-type identity and cellular activity with single-cell RNA-Seq. Elife 8, e43803 (2019). 9. Zhou, Y., Luo, K., Liang, L., Chen, M. & He, X. A new Bayesian factor analysis method improves detection of genes and biological processes affected by perturbations in single-cell CRISPR screening. Nat. Methods 20 , 1693–1703 (2023). 10. Karpurapu, A., Gersbach, C. & Singh, R. DeltaNMF: A two-stage neural NMF for differential gene program discovery. bioRxiv (2026) doi:10.64898/2026.01.22.701049. 11. Chang, S. et al. PertSpectra: Interpretable matrix factorization for predicting functional impact of genetic perturbation experiments. Pac. Symp. Biocomput. 31 , 465–479 (2026). 12. Schnitzler, G. R. et al. Convergence of coronary artery disease genes onto endothelial cell programs. Nature 626 , 799–807 (2024). 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+54 13. Yao, D. et al. Scalable genetic screening for regulatory circuits using compressed Perturb-seq. Nat. Biotechnol. https://doi.org/10.1038/s41587-023-01964-9 (2023) doi:10.1038/s41587-023-01964-9. 14. Replogle, J. M. et al. Mapping information-rich genotype-phenotype landscapes with genome-scale Perturb-seq. Cell 185 , 2559-2575.e28 (2022). 15. Schnitzler, G. R. et al. Convergence of coronary artery disease genes onto endothelial cell programs. Nature 626 , 799–807 (2024). 16. Tao, M. et al. Consensus nonnegative matrix factorization reveals metastatic gene expression program and identifies E74-like ETS transcription factor 3 confers to the lymph nodes metastasis in papillary thyroid cancer. Endocrine 88 , 798–819 (2025). 17. Zhang, L. et al. Mapping transcription factor functions in astrocytes using in vivo gain-of-function Perturb-seq. Science 392 , eadw2156 (2026). 18. Gogate, A. et al. Systematic CRISPRi perturbation of 1,408 autism risk genes maps multilevel transcriptional convergence in human cortical neurons. bioRxivorg (2026) doi:10.64898/2026.09.02.748925. 19. Fan, X. et al. A Perturb-seq screen guided by species divergence uncovers pathways for collateral artery formation. bioRxivorg (2026) doi:10.64898/2026.04.29.721711. 20. Zhu, R. et al. Genome-scale perturb-seq in primary human CD4+ T cells maps context-specific regulators of T cell programs and human immune traits. Cell 189 , 6988-7012.e17 (2026). 21. Takeuchi, C. et al. Comprehensive perturbation of transcription factors in human cardiomyocytes reveals the regulatory architecture of congenital heart disease. bioRxivorg 
+
+(2026) doi:10.64898/2025.12.15.694070. 22. Squiers, G. T. et al. Perturb-seq resolves physiologic programs and bidirectional regulation of non-canonical NF-κB signaling in epidermal organoids. bioRxiv (2026) doi:10.64898/2026.07.22.739901. 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+55 23. Nguyen, T. C. et al. Mapping the regulatory wiring of endothelial cell differentiation reveals a critical role for Hippo mechanosignaling. bioRxiv 2026.11.04.763740 (2026) doi:10.64898/2026.11.04.763740. 24. Ma, X. R. et al. Interpreting variants associated with congenital heart disease with a regulatory map of the human fetal heart. Genetic and Genomic Medicine (2024). 25. Ota, M. et al. Causal modelling of gene effects from regulators to programs to traits. Nature 
+
+650 , 399–408 (2026). 26. Turhan, B. et al. Perturbation-induced gene programs map the hidden regulatory architecture of complex diseases. bioRxiv 2026.11.03.762080 (2026) doi:10.64898/2026.11.03.762080. 27. Li, D. et al. The IGVF catalog-from genetic variation to function. Nucleic Acids Res. 54 ,D1437–D1445 (2026). 28. Data Generation Project-CM4AI – BRIDGE2AI. https://bridge2ai.org/data-cm4ai/. 29. Bradu, A. et al. Genome-wide single-cell perturbation screens with VIPerturb-seq. bioRxivorg 
+
+(2026) doi:10.64898/2026.02.12.705613. 30. Zhang, J. et al. Tahoe-100M: Mapping drug-induced molecular phenotypes at single-cell resolution. Cell 189 , 5945-5961.e8 (2026). 31. Wang, C. et al. X-cell: Scaling causal perturbation prediction across diverse cellular contexts via diffusion language models. bioRxiv 2026.03.18.712807 (2026) doi:10.64898/2026.03.18.712807. 32. Przybyla, L. & Gilbert, L. A. A new era in functional genomics screens. Nat. Rev. Genet. 23 ,89–103 (2022). 33. Sivakumar, S. et al. Benchmarking and optimizing Perturb-seq in differentiating human pluripotent stem cells. Stem Cell Reports 20 , 102713 (2025). 34. Song, B. et al. Decoding heterogeneous single-cell perturbation responses. Nat. Cell Biol. 
+
+27 , 493–504 (2025). 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+56 35. Kimura, K., Tanaka, Y. & Kudo, M. A fast hierarchical alternating least squares algorithm for orthogonal nonnegative matrix factorization. in Asian Conference on Machine Learning (eds. Phung, D. & Li, H.) vol. 39 129–141 (PMLR, Nha Trang City, Vietnam, 26--28 Nov 2015). 36. Pedregosa, F. et al. Scikit-learn: Machine Learning in Python. arXiv [cs.LG] 2825–2830 (2012) doi:10.48550/arXiv.1201.0490. 37. Nguyen, T. C. et al. Mapping the regulatory wiring of endothelial cell differentiation reveals a critical role for Hippo mechanosignaling. bioRxivorg (2026) doi:10.64898/2026.11.04.763740. 38. Lála, J. et al. PaperQA: Retrieval-augmented generative agent for scientific research. arXiv [cs.CL] (2023) doi:10.48550/arXiv.2312.07559. 39. Narayanan, S. et al. Aviary: training language agents on challenging scientific tasks. arXiv [cs.AI] (2024) doi:10.48550/arXiv.2412.21154. 40. Skarlinski, M. D. et al. Language agents achieve superhuman synthesis of scientific knowledge. arXiv [cs.CL] (2024) doi:10.48550/arXiv.2409.13740. 41. Mitchener, L. et al. Kosmos: An AI scientist for autonomous discovery. arXiv [cs.AI] (2025) doi:10.48550/arXiv.2511.02824. 42. Alvandi, Z. & Bischoff, J. Endothelial-mesenchymal transition in cardiovascular disease. 
+
+Arterioscler. Thromb. Vasc. Biol. 41 , 2357–2369 (2021). 43. Zamani, M. et al. Single-cell transcriptomic census of endothelial changes induced by matrix stiffness and the association with atherosclerosis. Adv. Funct. Mater. 32 , 2203069 (2022). 44. Nassiri, M. et al. Repressors NFI and NFY participate in organ-specific regulation of von Willebrand factor promoter activity in transgenic mice. Arterioscler. Thromb. Vasc. Biol. 30 ,1423–1429 (2010). 45. Mojiri, A. et al. Endothelial cells of different organs exhibit heterogeneity in von Willebrand factor expression in response to hypoxia. Atherosclerosis 282 , 1–10 (2019). 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+57 46. Rossi, P. et al. A nuclear factor 1 binding site mediates the transcriptional activation of a type I collagen promoter by transforming growth factor-beta. Cell 52 , 405–414 (1988). 47. Becker-Santos, D. D., Lonergan, K. M., Gronostajski, R. M. & Lam, W. L. Nuclear factor I/B: A master regulator of cell differentiation with paradoxical roles in cancer. EBioMedicine 22 ,2–9 (2017). 48. Cheng, R., Gao, S., Hu, W., Liu, Y. & Cao, Y. Nuclear factor I/B mediates epithelial-mesenchymal transition in human melanoma cells through ZEB1. Oncol. Lett. 21 , 81 (2021). 49. Shen, L. et al. NFIB suppresses cell migration, invasion and EMT of bladder cancer through the PI3K-AKT signaling pathway. Cytotechnology 78 , 33 (2026). 50. Lu, X., Gong, J., Dennery, P. A. & Yao, H. Endothelial-to-mesenchymal transition: Pathogenesis and therapeutic targets for chronic pulmonary and vascular diseases. 
+
+Biochem. Pharmacol. 168 , 100–107 (2019). 51. Hall, I. F., Aikawa, E., Sluimer, J., Baker, A. H. & Kovacic, J. C. Endothelial to mesenchymal transition in cardiovascular diseases: molecular insights and clinical perspectives. Eur. Heart J. 47 , 1144–1158 (2026). 52. Pampari, A. et al. ChromBPNet: bias factorized, base-resolution deep learning models of chromatin accessibility reveal cis-regulatory sequence syntax, transcription factor footprints and regulatory variants. bioRxivorg (2025) doi:10.1101/2024.12.25.630221. 53. Shrikumar, A. et al. Technical note on Transcription Factor Motif Discovery from Importance Scores (TF-MoDISco) version 0.5.6.5. arXiv [cs.LG] (2018) doi:10.48550/arXiv.1811.00416. 54. kundajelab, Wang, A., Yun, C. M. & Sinha, R. Fi-NeMo: Identifying Transcription Factor Binding Sites from Neural Network Contribution Scores . (Github). 55. Sheth, M. U. et al. Mapping enhancer-gene regulatory interactions from single-cell data. Nat. Genet. 58 , 1941–1952 (2026). 56. Heumos, L. et al. Pertpy: an end-to-end framework for perturbation analysis. Nat. Methods 
+
+23 , 350–359 (2026). 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 10, 2026. ;https://doi.org/10.64898/2026.12.09.772704 doi: bioRxiv preprint
+
+58 57. Li, D. et al. Abstract Or137: Systematic mapping of smooth muscle cell gene programs that drive genetic risk for coronary artery disease. Arterioscler. Thromb. Vasc. Biol. 46 , (2026). 58. Lotfollahi, M. et al. Predicting cellular responses to complex perturbations in high-throughput screens. Mol. Syst. Biol. 19 , e11517 (2023). 59. Roohani, Y., Huang, K. & Leskovec, J. Predicting transcriptional outcomes of novel multigene perturbations with GEARS. Nat. Biotechnol. 42 , 927–935 (2024). 60. DeTomaso, D. & Yosef, N. Hotspot identifies informative gene modules across modalities of single-cell genomics. Cell Syst. 12 , 446-456.e9 (2021). 61. Morabito, S., Reese, F., Rahimzadeh, N., Miyoshi, E. & Swarup, V. hdWGCNA identifies co-expression networks in high-dimensional transcriptomics data. Cell Rep. Methods 3, 100498 (2023). 62. Chevalley, M., Roohani, Y. H., Mehrjou, A., Leskovec, J. & Schwab, P. A large-scale benchmark for network inference from single-cell perturbation data. Commun. Biol. 8, 412 (2025). 63. Kunes, R. Z., Walle, T., Land, M., Nawy, T. & Pe’er, D. Supervised discovery of interpretable gene programs from single-cell data. Nat. Biotechnol. 42 , 1084–1095 (2024). 64. Skarlinski, M. D. et al. Language agents achieve superhuman synthesis of scientific knowledge. arXiv [cs.CL] (2024) doi:10.48550/arXiv.2409.13740. 65. Replogle, J. M. et al. Mapping information-rich genotype-phenotype landscapes with genome-scale Perturb-seq. Cell 185 , 2559-2575.e28 (2022).

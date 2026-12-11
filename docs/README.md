@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-01 ~ 2026-12-10</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-02 ~ 2026-12-11</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 9 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 8 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>5</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>4</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-10 18:45:15 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-11 18:44:15 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,9 +69,9 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>12月1日至10日共筛出9篇文献（精读5篇、速读4篇），重点聚焦小模型预测扰动响应与因果表征学习两条主线。</p>
-<p>最值得看的是满分10.0的《A Small-Model Approach to Zero-Shot Perturbation Response Prediction》，它用轻量模型做零样本扰动响应预测；另一篇9.0的《CrispyDrug》则尝试用因果框架统一基因与化学扰动的共享表征，两篇都指向“小模型+因果”这一高效路线。</p>
-<p>普通读者可先读这两篇的摘要与图示理解思路，再按需翻阅速读里的单细胞先导编辑与空间细胞嵌入工作，判断是否与自己的数据场景相关。</p>
+<p>8篇文献日报已收官：精读5篇、速读3篇，聚焦虚拟细胞、空间组学与单细胞扰动分析。</p>
+<p>最值得看的是两篇10分精读——FlashCellGemma 的“单次logit读出+保形校准”，以及 HERO-ST 的“结构条件空间传播预测空间基因表达”。</p>
+<p>普通读者可先读这两篇满分工作，再按兴趣速读单细胞prime editing、轨迹风险传播或PerturbNMF。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -83,9 +83,9 @@
     <strong class="dpr-home-dashboard-count">5 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="A Small-Model Approach to Zero-Shot Perturbation Response Prediction">A Small-Model Approach to Zero-Shot Perturbation Response Prediction</span></li><li><span class="dpr-home-dashboard-paper-title" title="CrispyDrug: A Causal Framework for Learning Shared Representations of Genetic and Chemical Perturbations">CrispyDrug: A Causal Framework for Learning Shared Representations of Genetic and Chemical Perturbations</span></li><li><span class="dpr-home-dashboard-paper-title" title="Uncertainty-Aware Heterogeneous Graph Learning for Spatial Transcriptomics Prediction from Histology">Uncertainty-Aware Heterogeneous Graph Learning for Spatial Transcriptomics Prediction from Histology</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="FlashCellGemma: Single-Pass Logit Readout and Conformal Calibration for Autoregressive Virtual-Cell Models">FlashCellGemma: Single-Pass Logit Readout and Conformal Calibration for Autoregressive Virtual-Cell Models</span></li><li><span class="dpr-home-dashboard-paper-title" title="HERO-ST: structure-conditioned spatial propagation for histology-based prediction of spatial gene expression">HERO-ST: structure-conditioned spatial propagation for histology-based prediction of spatial gene expression</span></li><li><span class="dpr-home-dashboard-paper-title" title="Morphology-Guided Conditional Autoregressive Negative Binomial Models for Predicting Spatial Gene Expression from Histology">Morphology-Guided Conditional Autoregressive Negative Binomial Models for Predicting Spatial Gene Expression from Histology</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>4</strong></span><span class="dpr-home-dashboard-tag">spatial-gene <strong>1</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>3</strong></span><span class="dpr-home-dashboard-tag">spatial-gene <strong>2</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -93,12 +93,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">4 篇</strong>
+    <strong class="dpr-home-dashboard-count">3 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Single-cell prime editing for high-resolution phenotyping of variant effects">Single-cell prime editing for high-resolution phenotyping of variant effects</span></li><li><span class="dpr-home-dashboard-paper-title" title="SpatialCell-JEPA: do pathology foundation-model cell embeddings already encode neighborhood context?">SpatialCell-JEPA: do pathology foundation-model cell embeddings already encode neighborhood context?</span></li><li><span class="dpr-home-dashboard-paper-title" title="A Generative Model for Synthesizing Single-Cell Proteomic Datasets for Dynamic Modeling of Cell Signaling Pathways">A Generative Model for Synthesizing Single-Cell Proteomic Datasets for Dynamic Modeling of Cell Signaling Pathways</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Single-cell prime editing for high-resolution phenotyping of variant effects">Single-cell prime editing for high-resolution phenotyping of variant effects</span></li><li><span class="dpr-home-dashboard-paper-title" title="Treatment-aware multiscale graph neural networks for trajectory-informed risk propagation in single-cell transcriptomics">Treatment-aware multiscale graph neural networks for trajectory-informed risk propagation in single-cell transcriptomics</span></li><li><span class="dpr-home-dashboard-paper-title" title="PerturbNMF: Scalable inference, analysis, and annotation of gene programs from Perturb-seq experiments">PerturbNMF: Scalable inference, analysis, and annotation of gene programs from Perturb-seq experiments</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>3</strong></span><span class="dpr-home-dashboard-tag">spatial-gene <strong>1</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>3</strong></span></div>
 </section>
 </div>
 

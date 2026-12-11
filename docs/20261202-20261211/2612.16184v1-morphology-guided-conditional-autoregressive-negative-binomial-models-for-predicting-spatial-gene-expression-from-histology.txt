@@ -1,0 +1,1837 @@
+Morphology-Guided Conditional Autoregressive
+Negative Binomial Models for Predicting Spatial Gene
+Expression from Histology
+Amin Abed
+Department of Community Health and Epidemiology, Faculty of Medicine
+Dalhousie University, Canada
+Amin.Abed@Dal.ca
+Abstract
+Spatial transcriptomics measures gene expression at many locations in a tissue section, while
+routine haematoxylin and eosin (H&E) images show the tissue structure at the same locations.
+Most methods that predict expression from histology treat spots as independent regression units,
+model transformed expression rather than counts, and give no measure of predictive uncertainty.
+We propose a morphology-guided conditional autoregressive negative binomial model (MG-CAR-
+NB) for within-section prediction of spot-level counts. Counts follow a negative binomial dis-
+tribution with a library-size offset and image covariates, and a spatial random effect follows a
+proper conditional autoregressive (CAR) prior. The weights of the neighbourhood graph decay
+with the distance between image embeddings of neighbouring spots, at a rate set by a single mor-
+phology parameter, so that spatial smoothing is reduced across visible tissue borders. When this
+parameter is zero, the model reduces to the usual distance-only CAR model, which is therefore
+nested within MG-CAR-NB. The precision matrix is rescaled for every value of the morphol-
+ogy parameter so that the variance parameter keeps the same meaning. Hyperparameters are
+estimated by maximising a Laplace approximation to the marginal likelihood, and predictions
+at held-out spots are scored by the log predictive density, correlation, error and randomised
+probability integral transform. In a simulation study, morphology weighting reduced prediction
+error at tissue boundaries by up to 13.5% when image features carried information on tissue
+compartments, and it had almost no cost when they did not. In 22 Visium sections of prostate
+cancer from HEST-1k, with foundation model embeddings as image features, the spatial models
+raised the mean held-out Pearson correlation from at most 0.59 for image-only models to 0.71,
+with calibrated predictive distributions. Morphology weighting gave a small further gain that
+was consistent across sections when neighbouring spots were measured (better on 18 of 22 sec-
+tions), and the estimated weight was largest for smooth muscle and stromal genes. The gain was
+less consistent when whole tissue regions were held out.
+Keywords: conditional autoregressive model; negative binomial; spatial transcriptomics; compu-
+tational pathology; Gaussian Markov random field; Laplace approximation; predictive calibration
+1
+arXiv:2612.16184v1  [stat.ME]  10 Dec 2026
+
+
+1
+Introduction
+Spatially resolved transcriptomics measures gene expression at known locations in a tissue section
+(Ståhl et al., 2016). On the 10x Genomics Visium platform, expression is recorded at spots about
+55 µm across, placed on a hexagonal grid with a centre to centre distance of 100 µm, and each
+spot is matched to the haematoxylin and eosin (H&E) image of the same section. These data have
+changed how tissue architecture is studied (Rao et al., 2021; Moses and Pachter, 2022). The H&E
+image is cheap and routine, whereas the expression measurement is costly, and parts of a section
+may fail quality control or may not be profiled. We therefore ask how well expression at a spot
+can be predicted from the image together with the expression measured at other spots of the same
+section.
+A large body of work predicts expression from histology. Schmauch et al. (2020) showed that
+bulk RNA sequencing profiles of tumours can be predicted in part from whole slide images, and
+Fu et al. (2020) linked image features to genomic and transcriptomic changes across many cancer
+types. At spot level, ST-Net (He et al., 2020) trained a convolutional network on image patches to
+predict the expression of each spot in breast cancer sections. HisToGene (Pang et al., 2021) replaced
+the convolutional network with a vision transformer, and Hist2ST (Zeng et al., 2022) combined a
+transformer with a graph neural network so that information from nearby spots is used. BLEEP
+(Xie et al., 2023) learned a joint embedding of image patches and expression profiles by contrastive
+learning and predicted expression by retrieving similar reference spots. A second group of methods
+uses measured expression together with the image. XFuse (Bergenstråhle et al., 2022) is a deep
+generative model with a count likelihood that combines the image and the measured spots to infer
+expression at higher resolution, and TESLA (Hu et al., 2023) and iStar (Zhang et al., 2024) also
+produce super-resolution expression maps guided by histology. The image features themselves have
+improved with pathology foundation models. Phikon is a vision transformer (Dosovitskiy et al.,
+2021) trained by masked image modelling on more than 40 million histology tiles (Filiot et al.,
+2023), UNI is a larger model trained on a broad collection of tissue types (Chen et al., 2024), and
+the HEST-1k resource collects paired spatial transcriptomics and histology for many organs, with
+ridge regression on such embeddings as a standard baseline (Jaume et al., 2024). Most of these
+methods regress a transformed expression value, such as log normalised counts, on image features.
+They give point predictions without a calibrated predictive distribution for the counts, and when
+they use spatial information, they do so through learned network layers whose behaviour is hard
+to interpret. The super-resolution methods target resolution within measured areas rather than
+prediction at unmeasured spots with calibrated uncertainty.
+Statistical models for spatial data take a different approach. Spot counts are overdispersed, and
+the negative binomial distribution is a standard model for them (Hafemeister and Satija, 2019).
+Spatial models have been used to find genes with spatial patterns, with Gaussian processes in
+SpatialDE (Svensson et al., 2018) and count models with spatial kernels in SPARK (Sun et al.,
+2020), and BayesSpace (Zhao et al., 2021) uses a Markov random field prior on cluster labels to find
+spatial domains. SpaGCN (Hu et al., 2021) builds a graph whose edge weights combine physical
+2
+
+
+distance and histology colour and uses it in a graph convolutional network to find spatial domains.
+Like our approach, it brings image similarity into the graph, but it is a clustering method and
+has no explicit likelihood for predicting counts. Gaussian Markov random fields, and conditional
+autoregressive (CAR) models in particular, describe spatial dependence through a sparse precision
+matrix built from a neighbourhood graph (Besag, 1974; Rue and Held, 2005). The intrinsic CAR
+model and its combination with unstructured effects (Besag et al., 1991), and the model of Leroux
+et al. (2000), are widely used in disease mapping and fit naturally with count likelihoods. Because
+the intrinsic CAR precision is singular and its scale depends on the graph, Sørbye and Rue (2014)
+proposed scaling it so that the geometric mean of the marginal variances equals one. This makes the
+precision parameter interpretable and comparable across graphs, which is essential when the graph
+itself depends on a parameter, and penalised complexity priors build on this scaling (Simpson et al.,
+2017). Inference for such latent Gaussian models is commonly based on Laplace approximations
+(Tierney and Kadane, 1986; Rue et al., 2009).
+In a CAR model the neighbourhood weights decide where smoothing happens.
+With equal
+weights, the prior smooths across every edge of the graph, including edges that cross the border
+between two different tissue types, where expression may change sharply. The choice of weights
+is known to affect CAR estimates (Earnest et al., 2007). Lee and Mitchell (2012) let the weights
+depend on dissimilarity between neighbouring areas through unknown parameters, so that weights
+can drop to zero where neighbours differ, which identifies boundaries in disease risk, and Lee and
+Mitchell (2013) treated the weights as unknown quantities to be estimated, which gives locally
+adaptive smoothing. In tissue, a border between compartments, such as epithelium and stroma,
+is usually visible in the H&E image. This suggests that the similarity of the histology between
+neighbouring spots should set the weights of the graph. To our knowledge, no existing method
+for spatial transcriptomics combines a count likelihood, an explicit Gaussian Markov random field
+whose edge weights are learned from histology, a nested comparison with the distance-only model,
+and calibrated predictive distributions at unmeasured spots.
+In this paper we develop this idea into a full predictive model, which we call the morphology-
+guided conditional autoregressive negative binomial model (MG-CAR-NB). Counts follow a negative
+binomial distribution with a library-size offset and image covariates, and a proper CAR random
+effect has edge weights that decay with the distance between image embeddings of neighbouring
+spots. A single parameter λ controls how strongly morphology shapes the graph, and λ = 0 gives the
+distance-only model, which is therefore nested within MG-CAR-NB. Unlike the dissimilarity models
+of Lee and Mitchell (2012, 2013), the dissimilarity comes from high-dimensional image embeddings,
+the weights are continuous, and the aim is calibrated prediction at held-out spots. We rescale the
+CAR precision for each value of λ (Sørbye and Rue, 2014), so that the variance parameter has
+the same meaning across graphs, and we estimate all hyperparameters by a Laplace approximation
+to the marginal likelihood. Predictions are assessed with proper scoring rules and the randomised
+probability integral transform for counts (Gneiting and Raftery, 2007; Czado et al., 2009), separately
+at boundary and interior spots. We study the method in a simulation that varies how much the
+3
+
+
+image features know about tissue compartments, and in 22 Visium sections of prostate cancer from
+HEST-1k (Erickson et al., 2022; Jaume et al., 2024), with embeddings from a pathology foundation
+model as image features.
+We consider within-section prediction, in which expression is measured at some spots of a section
+and predicted at the others. This setting covers spots lost to quality control and regions that were
+not profiled, and it shows how much the image adds to expression prediction once spatial dependence
+is taken into account. Prediction for a section with no measured spots is a different problem that
+we do not address here. The rest of the paper is organised as follows. Section 2 describes the
+model, inference, prediction and evaluation. Section 3 reports the simulation study, and Section 4
+the analysis of the prostate cancer sections. Section 5 discusses the results, limitations and possible
+extensions.
+2
+Methods
+Consider one tissue section with N spots. For spot i, let yig be the count of gene g, Li the library
+size (total count of the spot) and zi ∈RK a vector of image features computed from the H&E patch
+centred on the spot. Let i ∼j denote that spots i and j are neighbours. For Visium data we use the
+six neighbours of the hexagonal grid, defined by the array row and column indices. Spots are split
+into a training set T , with observed counts, and a test set H, whose counts are predicted. Each
+gene is modelled separately, and the gene index is dropped where this causes no confusion.
+2.1
+The MG-CAR-NB model
+The counts are modelled as
+yi | µi ∼NB(µi, θ),
+E(yi | µi) = µi,
+Var(yi | µi) = µi + µ2
+i /θ,
+(1)
+log µi = log Li + x⊤
+i β + ϕi,
+(2)
+where xi = (1, z⊤
+i )⊤, β is a vector of regression coefficients with prior β ∼N(0, 100 I), and ϕ =
+(ϕ1, . . . , ϕN)⊤is a spatial random effect defined on all N spots, both training and test. The random
+effect follows a proper CAR prior,
+ϕ ∼N
+(︂
+0, (τ cλ Qλ)−1)︂
+,
+Qλ = Dw −Wλ + κI,
+(3)
+where Wλ has entries wij for i ∼j and zero otherwise, Dw is diagonal with entries ∑︁
+j wij, and
+κ = 0.01 is a small constant that makes the precision matrix positive definite. The full conditional
+distribution of ϕi has mean ∑︁
+j∼i wijϕj/(∑︁
+j∼i wij + κ), so the weights decide how strongly each
+neighbour pulls ϕi towards its own value.
+4
+
+
+2.2
+Morphology-weighted graph
+The edge weights of the neighbourhood graph in (3) are
+wij = exp
+(︄
+−λ ∥zi −zj∥2
+s2z
+)︄
+,
+i ∼j,
+(4)
+where s2
+z is the median of ∥zi −zj∥2 over edges between training spots and λ ≥0 is estimated.
+With λ = 0 all weights equal one and the model reduces to a distance-only CAR model, which we
+call Dist-CAR-NB. As λ grows, edges between spots that look different receive small weights, so
+the random effect can change sharply across a visible border while it stays smooth within regions
+of similar appearance. Because ∥zi −zj∥2 is divided by its median, λ is easy to read; with λ = 1,
+an edge of typical image distance gets weight e−1 ≈0.37. The same image features enter the mean
+through xi and the graph through (4), but in different roles. The covariates explain the level of
+expression from the image, and the weights decide where the residual spatial effect may change.
+2.3
+Scaling of the precision matrix
+The marginal variances implied by Q−1
+λ
+depend on the graph and therefore on λ. Without correction,
+τ and λ would be confounded, because a change in λ also changes the overall scale of the field.
+Following Sørbye and Rue (2014), we set cλ to the geometric mean of the diagonal of Q−1
+λ ,
+cλ = exp
+{︄
+1
+N
+N
+∑︂
+i=1
+log
+[︁(Q−1
+λ )ii
+]︁
+}︄
+,
+(5)
+so that the geometric mean of the marginal variances of ϕ equals 1/τ for every λ. In the simulation
+study the diagonal of Q−1
+λ
+is computed exactly. For the real sections, with up to about 4,000 spots,
+it is estimated by the Monte Carlo average
+ˆ︂
+(Q−1
+λ )ii = 1
+R
+R
+∑︂
+r=1
+(C−⊤
+λ
+vr)2
+i ,
+(6)
+where Cλ is the lower triangular sparse Cholesky factor of Qλ = CλC⊤
+λ and v1, . . . , vR are R = 32
+standard normal probe vectors, since C−⊤
+λ
+vr has covariance matrix Q−1
+λ
+(Bekas et al., 2007). The
+probes are drawn once and kept fixed for all values of λ, so that the objective function stays smooth
+in λ.
+2.4
+Inference
+Let u = (β⊤, ϕ⊤)⊤be the latent vector and ψ = (τ, θ, λ) the hyperparameters. Only training spots
+enter the likelihood, while test spots enter through the prior on ϕ. For fixed ψ, the posterior mode ˆu
+is found by Fisher scoring with a step-halving line search. Write P = blockdiag(I/100, τcλQλ) for
+the prior precision, J for the design matrix that maps u to the linear predictors of the training spots,
+5
+
+
+and H = J⊤VJ + P, with V diagonal with entries µiθ/(θ + µi), the negative binomial expected
+information for the log mean. The log marginal likelihood is approximated by
+log p(yT | ψ) ≈
+∑︂
+i∈T
+log p(yi | ˆu, θ) −1
+2 ˆu⊤Pˆu + 1
+2 log |P| −1
+2 log |H|,
+(7)
+which is a Laplace approximation (Tierney and Kadane, 1986; Rue et al., 2009). All matrices are
+sparse, and the determinants and solves use sparse Cholesky factorisations.
+The hyperparameters are estimated by maximising (7) over (log τ, log θ, log λ) with the simplex
+algorithm of Nelder and Mead (1965). For Dist-CAR-NB, λ is fixed at zero. MG-CAR-NB is started
+from the Dist-CAR-NB estimates of τ and θ, with λ = 0.01. Because Dist-CAR-NB is nested within
+MG-CAR-NB, the maximised marginal likelihood of MG-CAR-NB cannot be lower; if the search
+ends at a lower value, it has failed to converge and the Dist-CAR-NB solution is kept with ˆλ = 0.
+In the simulation study, the search for MG-CAR-NB started at λ = 0.5 with default values of τ
+and θ, without this safeguard. In the real data, the dispersion was bounded by θ ≤1000, at which
+point the negative binomial is close to the Poisson distribution.
+To test whether morphology weighting is needed, we compare MG-CAR-NB with Dist-CAR-NB
+by the likelihood ratio statistic
+LR = 2{log p(yT | ˆψ) −log p(yT | ˆψ0)},
+(8)
+where ˆψ0 is the estimate under λ = 0. Since λ = 0 lies on the boundary of the parameter space, the
+reference distribution of LR under the null hypothesis is the mixture 1
+2χ2
+0 + 1
+2χ2
+1, with a 5% critical
+value of 2.71 (Self and Liang, 1987). We check this reference distribution by a parametric bootstrap
+in Section 3.
+2.5
+Prediction
+Predictions at test spots use the Gaussian approximation u | yT ≈N(ˆu, H−1) at the estimated
+hyperparameters. Since ϕ is defined on all spots, the approximate posterior of ϕi for a test spot
+i combines the CAR conditional on its measured neighbours with the information carried through
+the graph. We draw M = 300 samples u(m) and form the predictive distribution
+p(y∗
+i | yT ) ≈1
+M
+M
+∑︂
+m=1
+NB
+(︂
+y∗
+i ; µ(m)
+i
+, ˆθ
+)︂
+,
+µ(m)
+i
+= Li exp(x⊤
+i β(m) + ϕ(m)
+i
+).
+(9)
+The point prediction on the normalised scale is log(1 + 104 exp(x⊤
+i ˆβ + ˆϕi)), which corresponds to
+log transformed counts per 10,000 (CP10k).
+2.6
+Comparison models
+We compare MG-CAR-NB with three models fitted to the same training spots and the same image
+features. The first, NB-GLM, is the negative binomial generalised linear model (1) and (2) without
+6
+
+
+ϕ, so that prediction uses the image alone; its predictive distributions are formed as in (9), with
+draws of β from its approximate posterior.
+In the simulation study it was fitted by maximum
+likelihood. The second, Dist-CAR-NB, is model (1) to (3) with λ = 0. The third is ridge regression
+of log(1+CP10k) on the same image features, with the penalty chosen by generalised cross validation.
+This follows the baseline of the HEST benchmark (Jaume et al., 2024), gives point predictions only
+and is used only for the real data. In the simulation study we also fit two variants of MG-CAR-NB:
+MG-CAR-NB-PC, with a penalised complexity (PC) prior on τ such that the probability that the
+marginal standard deviation of ϕi exceeds one is 0.01 (Simpson et al., 2017), and MG-CAR-NB-
+joint, in which one value of λ is shared by all genes and chosen on the grid {0, 0.25, 0.5, 1, 2} by the
+summed profile marginal likelihood.
+2.7
+Evaluation
+All scores are computed at test spots. The main criterion is the log predictive density
+lpd = |H|−1 ∑︂
+i∈H
+log p(yi | yT ),
+(10)
+measured in nats per spot; it is a strictly proper scoring rule (Gneiting and Raftery, 2007), and
+higher is better. We also report the Pearson correlation and the root mean squared error (RMSE)
+between predicted and observed log(1 + CP10k) in the real data, and the RMSE between predicted
+and true log rates in the simulation. Calibration is assessed with the randomised probability integral
+transform (Czado et al., 2009),
+ui = Fi(yi −1) + ξi pi(yi),
+(11)
+with ξi ∼U(0, 1), where Fi and pi are the predictive distribution and probability mass functions.
+Under a calibrated model the ui are uniform, so their histogram is flat at height one and the share
+of ui in (0.05, 0.95), reported as PIT 90 in the tables, should be close to 0.90. We also report the
+width of the central 90% predictive interval in counts. Plain interval coverage is not used because
+it is inflated by the discreteness of counts.
+Scores are reported for all test spots and separately for boundary and interior spots. In the
+simulation, a boundary spot is a spot with at least one neighbour in the other true compartment.
+In the real data, the true compartments are unknown. We therefore clustered the image features
+into three groups by k-means (MacQueen, 1967), smoothed the labels by three passes of majority
+vote over graph neighbours, and called a spot a boundary spot if at least two of its neighbours
+belonged to another cluster. These clusters are used only for evaluation and play no role in fitting.
+7
+
+
+3
+Simulation study
+3.1
+Design
+Each replicate consisted of three sections, each a hexagonal grid of 22×22 spots, giving 1,452 spots.
+Each section contained one irregular compartment, such as a tumour region, whose border was a
+star-shaped curve with a random centre and orientation. Six image features were generated for each
+spot. Three carried the compartment with strength s, as s·⊮(compartment) plus a smooth random
+field (standard deviation 0.3) and independent noise (standard deviation 0.6). The other three were
+smooth nuisance fields (standard deviation 0.7) plus noise (standard deviation 0.5). All features were
+standardised. Smooth fields were drawn by random Fourier features that approximate a Gaussian
+process with squared exponential covariance. The feature strength took the values s ∈{0, 0.75, 1.5};
+with s = 0 the features carry no information about the compartment.
+For each of three genes per replicate, the true log rate was
+ηi = a + z⊤
+i β + δ ⊮(compartmenti) + fi,
+with a ∼U(−7.2, −6.2), βk ∼N(0, 0.12), a compartment effect δ of random sign and size U(0.8, 1.4),
+and a smooth field f drawn separately inside and outside the compartment, with standard deviation
+0.5, so that the field is discontinuous at the border. Library sizes were log normal with median
+3,000 and log scale standard deviation 0.5, and counts were negative binomial with θ ∼U(2, 8).
+In a null scenario, used with s = 1.5, there was neither a compartment effect nor a spatial field
+(ηi = a + z⊤
+i β). In each section, 30% of spots were held out at random.
+The true spatial field is not a CAR field, so the simulation tests the model under misspecification,
+as is the case for real tissue.
+The method is implemented in R with the packages Matrix for
+sparse matrix computation, MASS and hdf5r to read HEST-1k files, and the image embeddings were
+computed in Python with PyTorch.
+3.2
+Results
+Table 1 gives the accuracy of each model, averaged over the 10 replicates and 3 genes of each setting.
+Table 2 and Figure 1a,b give, for each replicate, the reduction in RMSE relative to Dist-CAR-NB
+averaged over genes, so that positive values favour the morphology-weighted model; Table 2 also
+gives the share of replicates with a positive reduction. In Figure 1, MG, MG-PC and MG-joint
+denote MG-CAR-NB with a gene-specific λ, with the PC prior on τ, and with a shared λ. Most of
+the improvement over the image-only model came from the spatial random effect, and Dist-CAR-
+NB reduced the RMSE of NB-GLM by 41% to 49% across settings. When the features carried
+no compartment information (s = 0), MG-CAR-NB and Dist-CAR-NB gave practically the same
+accuracy at boundary and interior spots, with differences of 0.001 or less in RMSE (Table 2). When
+the features were informative, MG-CAR-NB was better than Dist-CAR-NB in every replicate. With
+s = 0.75 the boundary RMSE fell by 0.018 (3.4%) and the interior RMSE by 0.006 (1.9%). With
+8
+
+
+Table 1: Simulation study: accuracy at held-out spots by feature strength s.
+s
+Model
+RMSE
+RMSE boundary
+RMSE interior
+lpd
+PIT 90
+0
+NB-GLM
+0.698
+0.771
+0.677
+−2.620
+0.909
+Dist-CAR-NB
+0.353
+0.570
+0.275
+−2.420
+0.903
+MG-CAR-NB
+0.354
+0.570
+0.276
+−2.422
+0.902
+MG-CAR-NB-PC
+0.354
+0.571
+0.276
+−2.422
+0.902
+MG-CAR-NB-joint
+0.354
+0.570
+0.275
+−2.420
+0.904
+0.75
+NB-GLM
+0.646
+0.685
+0.635
+−2.597
+0.903
+Dist-CAR-NB
+0.353
+0.532
+0.293
+−2.412
+0.906
+MG-CAR-NB
+0.344
+0.513
+0.288
+−2.408
+0.906
+MG-CAR-NB-PC
+0.344
+0.513
+0.288
+−2.407
+0.908
+MG-CAR-NB-joint
+0.344
+0.514
+0.287
+−2.407
+0.906
+1.5
+NB-GLM
+0.553
+0.567
+0.549
+−2.497
+0.903
+Dist-CAR-NB
+0.328
+0.436
+0.295
+−2.357
+0.904
+MG-CAR-NB
+0.296
+0.377
+0.272
+−2.342
+0.906
+MG-CAR-NB-PC
+0.296
+0.377
+0.272
+−2.343
+0.905
+MG-CAR-NB-joint
+0.298
+0.382
+0.274
+−2.343
+0.905
+Table 2: Simulation study: reduction in RMSE relative to Dist-CAR-NB, with standard errors in paren-
+theses.
+s
+Model
+Boundary spots
+Interior spots
+Gain (SE)
+Better
+Gain (SE)
+Better
+0
+MG-CAR-NB
+−0.0001 (0.0008)
+50%
+−0.0010 (0.0005)
+30%
+MG-CAR-NB-PC
+−0.0004 (0.0008)
+40%
+−0.0009 (0.0006)
+30%
+MG-CAR-NB-joint
+0.0000 (0.0008)
+30%
+−0.0005 (0.0005)
+20%
+0.75
+MG-CAR-NB
+0.0182 (0.0024)
+100%
+0.0056 (0.0010)
+100%
+MG-CAR-NB-PC
+0.0188 (0.0024)
+100%
+0.0055 (0.0010)
+100%
+MG-CAR-NB-joint
+0.0174 (0.0019)
+100%
+0.0059 (0.0010)
+100%
+1.5
+MG-CAR-NB
+0.0590 (0.0055)
+100%
+0.0223 (0.0030)
+100%
+MG-CAR-NB-PC
+0.0595 (0.0055)
+100%
+0.0223 (0.0029)
+100%
+MG-CAR-NB-joint
+0.0546 (0.0051)
+100%
+0.0210 (0.0027)
+100%
+s = 1.5 the boundary RMSE fell by 0.059 (13.5%) and the interior RMSE by 0.022 (7.6%). As
+expected, the gain was larger at boundaries, where the distance-only model smooths across the
+border. The PC prior on τ and the shared λ gave almost the same results as the gene-specific
+model.
+The estimated λ followed the information in the features (Figure 1c). Table 3 gives the median
+and interquartile range (IQR) of ˆλ over replicates and genes, and the share of fits in which the
+likelihood ratio statistic exceeded the critical value of 2.71. The median of ˆλ was 0.12 with s = 0,
+0.61 with s = 0.75 and 1.16 with s = 1.5, and it was close to zero in the null scenario (median 0.00,
+upper quartile 0.02). All models were well calibrated. The share of PIT values in (0.05, 0.95) lay
+between 0.90 and 0.91 in every setting, and the PIT histograms of Dist-CAR-NB and MG-CAR-NB
+at s = 1.5 were flat (Figure 1d). In the null scenario, where there was no spatial field, the spatial
+models predicted almost as well as NB-GLM (lpd −2.209 against −2.208; RMSE 0.063 to 0.066
+9
+
+
+0.00
+0.02
+0.04
+0.06
+0.08
+RMSE gain over Dist−CAR−NB
+Boundary spots
+s = 0
+s = 0.75
+s = 1.5
+Feature strength
+MG
+MG−PC
+MG−joint
+a
+0.00
+0.02
+0.04
+0.06
+0.08
+RMSE gain over Dist−CAR−NB
+Interior spots
+s = 0
+s = 0.75
+s = 1.5
+Feature strength
+b
+s = 0
+s = 0.75
+s = 1.5
+null
+0.0
+0.5
+1.0
+1.5
+2.0
+λ^
+Estimated morphology weight
+c
+0.05
+0.15
+0.25
+0.35
+0.45
+0.55
+0.65
+0.75
+0.85
+0.95
+Calibration (s = 1.5)
+Randomised PIT
+Density
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+1.2
+1.4
+Dist−CAR−NB
+MG−CAR−NB
+d
+Figure 1: Simulation study. (a, b) Reduction in RMSE relative to Dist-CAR-NB at boundary and interior
+spots. (c) Estimated λ. (d) Randomised PIT histograms at s = 1.5.
+Table 3: Simulation study: estimated λ for MG-CAR-NB and rejection rate of the likelihood ratio test.
+Setting
+Fits
+ˆλ, median (IQR)
+LR > 2.71
+s = 0
+30
+0.12 (0.03, 0.25)
+23%
+s = 0.75
+30
+0.61 (0.42, 0.74)
+77%
+s = 1.5
+30
+1.16 (0.96, 1.30)
+97%
+Null
+15
+0.00 (0.00, 0.02)
+0%
+against 0.058), so the cost of including the random effect when it is not needed was small.
+The dispersion parameter was recovered without bias in the null scenario (median ratio of
+estimated to true θ between 1.02 and 1.06 for all models). In the main scenario, the CAR models
+overestimated θ (median ratio 2.2 to 2.4), whereas NB-GLM underestimated it (median ratio 0.36).
+The non-spatial model absorbs the unexplained spatial variation into extra dispersion, while the
+CAR models absorb part of the true overdispersion, and of the discontinuous field, into ϕ. The
+dispersion should therefore be viewed as a nuisance parameter under misspecification.
+With s = 0, the likelihood ratio test rejected λ = 0 in 23% of fits, well above the nominal 5%.
+To find out whether this came from a wrong reference distribution or from misspecification, we ran
+a parametric bootstrap for ten cases. In each case we fitted Dist-CAR-NB, simulated 49 data sets
+from the fitted model with a CAR field drawn from its prior, and refitted both models. In the
+eight cases in which λ should not matter (s = 0 and null), the 2.71 cut-off rejected on average 3.6%
+of the bootstrap samples, and the median bootstrap 95% point was 0.91. The mixture reference
+distribution is therefore valid, or slightly conservative, when the CAR model is correct. The excess
+rejection at s = 0 arises because the true field is not a CAR field. The morphology weights then
+add some flexibility that the marginal likelihood rewards even when it does not improve prediction.
+For this reason we use predictive scores, not the likelihood ratio test, to judge whether morphology
+weighting is useful, and we treat ˆλ as a descriptive measure.
+10
+
+
+4
+Application to prostate cancer sections
+4.1
+Data
+We used the prostate cancer Visium sections of Erickson et al. (2022) as distributed in HEST-1k
+version 1.3.0 (Jaume et al., 2024). HEST-1k provides, for each section, the spot by gene count
+matrix with spot locations and, for each spot, a 224 × 224 pixel H&E patch at 0.5 µm per pixel,
+which covers 112 µm and is centred on the spot. The cohort in HEST-1k contains 23 sections from
+two patients, 8 from patient 1 (MEND154 and MEND156 to MEND162) and 15 from patient 2
+(MEND139 to MEND153).
+Spots under the tissue with at least 200 counts were kept. Edges were defined by the hexagonal
+grid. Detached pieces of tissue with fewer than 20 connected spots were removed, because their
+random effects are informed only by the small constant κ. The analysis includes 22 sections with
+55,699 spots in total (1,394 to 4,044 per section, median 2,517).
+Each patch was embedded with Phikon (Filiot et al., 2023), a ViT-Base model trained by masked
+image modelling on histology, using the class token of the last layer (768 dimensions) after ImageNet
+normalisation. Within each section and hold-out design, a principal component analysis was fitted
+to the training spots, and the first K = 8 standardised components were used both as covariates
+and in the weights (4).
+For each section and hold-out design, we selected the 20 genes with the largest variance of
+log(1 + CP10k) among genes detected in at least 10% of training spots, excluding mitochondrial
+and ribosomal protein genes. Gene selection used training spots only. Over all sections, 126 distinct
+genes were analysed. The most frequent were MSMB, TAGLN, ACTG2, ACTA2, MYH11, ACPP
+and IGKC, which mark prostatic epithelium, smooth muscle stroma and plasma cells.
+Two designs were used for each section (Figure 2). In the random design, 30% of spots were held
+out at random, so most held-out spots have measured neighbours. In the block design, the section
+was divided into an 8 × 8 grid of tiles, and whole tiles were held out in random order until at least
+30% of spots were held out. This design mimics the loss of whole regions and is harder, because
+many held-out spots have no measured neighbours.
+Each section and design has its own fixed
+random seed, so the partition of a section does not depend on which other sections are analysed.
+Genes within a section share the same spots, partition and tissue, so their scores are not inde-
+pendent. We therefore summarise each comparison by the mean difference over the 20 genes of each
+section and test whether these 22 section-level differences are centred at zero with the Wilcoxon
+signed rank test. We also report the share of the 440 section and gene pairs in which a model was
+strictly better; pairs in which the two models give the same value, which happens when ˆλ ≈0,
+count as not better.
+Figure 3 shows the method on section MEND154 of patient 1.
+The H&E image (panel a),
+rebuilt by placing the HEST-1k patches at their spot positions, shows prostatic glands within a
+fibromuscular stroma. The first three principal components of the Phikon embedding, shown as
+red, green and blue (panel b), and the morphology clusters (panel c, boundary spots ringed) follow
+11
+
+
+random hold−out: 771 of 2569 spots
+1000 µm
+block hold−out: 791 of 2569 spots
+1000 µm
+Figure 2: Random and block hold-out designs on section MEND154.
+this structure. Across sections, 13% to 39% of spots were classed as boundary spots (median 21%);
+Figure 4 shows the clusters of all sections. Panel d shows the graph in the boxed region of panel
+a, with weights computed at the median ˆλ of the section; thick dark edges have weights near one
+and thin red edges have weights near zero. The weights are small on edges that cross from gland
+to stroma and around gland lumens, and large within each compartment. Over the whole section,
+edges across clusters had lower weights than edges within clusters (panel e). Panel f gives ˆλ for each
+gene of this section in the random design, with open circles for ˆλ ≤0.01.
+Figure 5a shows, for each morphology cluster, the six patches closest to the cluster centre in the
+embedding space, and Figure 5b the mean log(1 + CP10k) of the modelled genes in each cluster,
+standardised across clusters for each gene. The clusters match recognisable tissue types, and they
+differ in the expression of epithelial, stromal and immune genes.
+4.2
+Prediction accuracy
+Table 4 gives the accuracy of the four models, averaged over the 440 section and gene pairs of each
+design; ridge regression gives point predictions only, so it has no lpd, PIT or interval width. The
+two spatial models were much more accurate than the image-only models. In the random design,
+the mean Pearson correlation rose from 0.584 for NB-GLM and 0.594 for ridge regression to 0.707
+for Dist-CAR-NB and 0.708 for MG-CAR-NB; in the block design it rose from 0.530 and 0.540 to
+0.637 and 0.638 (Figure 6a,b). Compared with NB-GLM, Dist-CAR-NB improved the lpd for 99.5%
+of section and gene pairs in the random design and 95.9% in the block design, and its mean Pearson
+correlation was higher in all 22 sections in both designs (Wilcoxon p < 0.001). The 90% predictive
+intervals of the CAR models were also narrower (average width about 13.6 against 20.0 counts in
+the random design). All count models were well calibrated, with 89% to 90% of randomised PIT
+values in (0.05, 0.95) and close to flat PIT histograms (Figure 7).
+12
+
+
+H&E, MEND154 (P1)
+1000 µm
+a
+Image embedding (PCs 1 to 3 as RGB)
+1000 µm
+b
+Morphology clusters; boundary spots ringed
+Cluster 1
+Cluster 2
+Cluster 3
+c
+Graph weights wij (λ^ = 0.58)
+w = 1 (strong)
+w = 0.5
+w near 0 (cut)
+200 µm
+d
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+0.0
+0.5
+1.0
+1.5
+2.0
+Edges within vs across clusters
+Edge weight wij
+Density
+within (median 0.57)
+across (median 0.45)
+e
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+1.2
+Estimated morphology weight per gene
+λ^
+LTF
+IGKC
+TFF3
+MSMB
+IGHA1
+NEFH
+CST1
+ACPP
+NPY
+DES
+KLK3
+MT1G
+TAGLN
+KLK2
+ACTA2
+ACTG2
+MYL9
+MGP
+MYH11
+TPM2
+f
+Figure 3: MG-CAR-NB on section MEND154. (a) H&E image. (b) Image embedding. (c) Morphology
+clusters and boundary spots. (d) Morphology-weighted graph in the boxed region of (a). (e) Edge weights
+within and across clusters. (f) Estimated λ per gene.
+13
+
+
+MEND154 (P1): 2569 spots, 25% boundary
+MEND156 (P1): 2632 spots, 20% boundary
+MEND157 (P1): 2746 spots, 23% boundary
+MEND158 (P1): 2464 spots, 15% boundary
+MEND159 (P1): 3243 spots, 27% boundary
+MEND160 (P1): 3502 spots, 24% boundary
+MEND161 (P1): 2140 spots, 20% boundary
+MEND162 (P1): 1917 spots, 15% boundary
+MEND139 (P2): 3739 spots, 37% boundary
+MEND140 (P2): 1931 spots, 28% boundary
+MEND142 (P2): 2996 spots, 30% boundary
+MEND143 (P2): 3809 spots, 22% boundary
+MEND144 (P2): 4044 spots, 13% boundary
+MEND145 (P2): 1394 spots, 16% boundary
+MEND146 (P2): 1846 spots, 18% boundary
+MEND147 (P2): 2266 spots, 26% boundary
+MEND148 (P2): 1498 spots, 29% boundary
+MEND149 (P2): 1842 spots, 13% boundary
+MEND150 (P2): 1747 spots, 39% boundary
+MEND151 (P2): 2591 spots, 20% boundary
+MEND152 (P2): 3037 spots, 17% boundary
+MEND153 (P2): 1746 spots, 15% boundary
+Figure 4: Morphology clusters and boundary spots in all 22 sections.
+14
+
+
+Cluster 1 (1384 spots): most typical patches
+a
+Cluster 2 (549 spots): most typical patches
+Cluster 3 (636 spots): most typical patches
+Mean expression by cluster (row z−score)
+Cluster 1
+Cluster 2
+Cluster 3
+TFF3
+NPY
+KLK3
+KLK2
+MT1G
+CST1
+ACPP
+NEFH
+MSMB
+LTF
+IGHA1
+IGKC
+DES
+TPM2
+MYH11
+TAGLN
+ACTG2
+ACTA2
+MYL9
+MGP
+b
+Figure 5: Morphology clusters of section MEND154. (a) Typical patches of each cluster. (b) Mean expres-
+sion of the modelled genes in each cluster.
+4.3
+Morphology weighting
+Table 5 compares MG-CAR-NB with Dist-CAR-NB. For each score it gives the mean gain per spot
+over all section and gene pairs, the share of pairs in which MG-CAR-NB was strictly better, the
+number of sections with a positive mean gain, and the p-value of the Wilcoxon signed rank test on
+the 22 section means; its last rows give the gain of Dist-CAR-NB over NB-GLM for comparison. In
+the random design, MG-CAR-NB improved the lpd in 18 of 22 sections (mean gain 0.0030 per spot;
+p = 0.0002), and the Pearson correlation and RMSE in 18 of 22 sections (p = 0.0004 and p = 0.002).
+The gain was present at both boundary and interior spots. The gains were small in absolute terms,
+about 0.001 in Pearson correlation, but consistent across sections and in both patients (mean lpd
+gain 0.0029 in patient 1 and 0.0030 in patient 2). For genes with ˆλ close to zero the two models
+give almost the same predictions, which partly explains why the share of section and gene pairs in
+which MG-CAR-NB was strictly better is lower than the share of sections.
+In the block design, MG-CAR-NB improved the lpd in 17 of 22 sections (p = 0.006), with a
+larger mean gain at boundary spots (0.0117; 16 of 22 sections, p = 0.002) than at interior spots
+(0.0023; 14 of 22, p = 0.10). The Pearson correlation also improved (18 of 22, p = 0.005), but the
+RMSE did not (12 of 22, p = 0.77). Figure 6c,d shows the mean gain of each section with a 95%
+confidence interval over genes, and the mean over all sections as a diamond. The boundary gains
+in the block design varied widely between sections, with large intervals for some sections of patient
+1. Table 6 gives the size, number of edges, share of boundary spots in the random design and mean
+15
+
+
+Table 4: Accuracy at held-out spots in 22 prostate cancer sections. n.a.: not applicable.
+Design
+Model
+Pearson r
+RMSE
+lpd
+PIT 90
+Width
+Random
+Ridge
+0.594
+0.961
+n.a.
+n.a.
+n.a.
+NB-GLM
+0.584
+1.077
+−2.431
+0.898
+20.04
+Dist-CAR-NB
+0.707
+0.872
+−2.248
+0.902
+13.63
+MG-CAR-NB
+0.708
+0.871
+−2.245
+0.903
+13.55
+Block
+Ridge
+0.540
+0.980
+n.a.
+n.a.
+n.a.
+NB-GLM
+0.530
+1.101
+−2.391
+0.892
+19.34
+Dist-CAR-NB
+0.637
+0.920
+−2.288
+0.898
+16.37
+MG-CAR-NB
+0.638
+0.920
+−2.284
+0.898
+16.20
+0.0
+0.2
+0.4
+0.6
+0.8
+Correlation with observed expression
+Pearson r (held−out spots)
+random hold−out
+block hold−out
+Ridge
+NB−GLM
+Dist−CAR−NB
+MG−CAR−NB
+a
+−0.2
+0.0
+0.2
+0.4
+0.6
+Gain from the spatial field
+lpd gain over NB−GLM (per spot)
+random hold−out
+block hold−out
+b
+0.00
+0.05
+0.10
+0.15
+0.20
+MG vs Dist by slide: boundary spots
+lpd gain, MG over Dist (mean, 95% CI)
+All slides
+MEND153 (P2)
+MEND152 (P2)
+MEND151 (P2)
+MEND150 (P2)
+MEND149 (P2)
+MEND148 (P2)
+MEND147 (P2)
+MEND146 (P2)
+MEND145 (P2)
+MEND144 (P2)
+MEND143 (P2)
+MEND142 (P2)
+MEND140 (P2)
+MEND139 (P2)
+MEND162 (P1)
+MEND161 (P1)
+MEND160 (P1)
+MEND159 (P1)
+MEND158 (P1)
+MEND157 (P1)
+MEND156 (P1)
+MEND154 (P1)
+random hold−out
+block hold−out
+c
+0.00
+0.05
+0.10
+0.15
+0.20
+MG vs Dist by slide: interior spots
+lpd gain, MG over Dist (mean, 95% CI)
+d
+Figure 6: Accuracy in 22 sections. (a) Pearson correlation by model. (b) Gain in lpd over NB-GLM. (c, d)
+Gain in lpd of MG-CAR-NB over Dist-CAR-NB per section at boundary (c) and interior (d) spots.
+lpd gain of each section.
+Figure 8 shows predictions in the block design of MEND154 for an epithelial gene (KLK3), a
+smooth muscle gene (MYH11) and an immunoglobulin gene (IGKC), on the log(1 + CP10k) scale,
+with training spots in grey and the Pearson correlation and lpd of each model under its panel. Both
+spatial models recover the large-scale pattern of each gene inside the held-out tiles much better
+than NB-GLM, and the differences between the two spatial models are small and spread over the
+held-out region.
+4.4
+Which genes follow tissue borders
+The estimated morphology weight was above 0.01 for 85% of section and gene pairs in the random
+design and 88% in the block design, with median 0.39 and 0.37 (Figure 9a). It varied between genes
+in a consistent way across sections. Figure 9c gives the median and interquartile range of ˆλ for the
+25 genes with the largest median among those analysed in at least 11 section and design pairs, with
+the number of pairs in parentheses. The largest values were found for genes of smooth muscle and
+fibromuscular stroma: MYLK (median ˆλ = 0.99), MYL9 (0.89), TPM2 (0.81), TAGLN (0.80),
+DES (0.73), MYH11 (0.71), CNN1 (0.68) and FLNA (0.65). In the prostate, the fibromuscular
+stroma surrounds the glands and is clearly separated from them in H&E images, so a sharp change
+16
+
+
+NB−GLM, random hold−out
+Randomised PIT
+Density
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+0.0
+0.5
+1.0
+1.5
+a
+Dist−CAR−NB, random hold−out
+Randomised PIT
+Density
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+0.0
+0.5
+1.0
+1.5
+MG−CAR−NB, random hold−out
+Randomised PIT
+Density
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+0.0
+0.5
+1.0
+1.5
+NB
+Dist
+MG
+0.86
+0.88
+0.90
+0.92
+0.94
+Coverage per slide x gene, random
+Coverage of 90% interval
+b
+NB−GLM, block hold−out
+Randomised PIT
+Density
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+0.0
+0.5
+1.0
+1.5
+Dist−CAR−NB, block hold−out
+Randomised PIT
+Density
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+0.0
+0.5
+1.0
+1.5
+MG−CAR−NB, block hold−out
+Randomised PIT
+Density
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+0.0
+0.5
+1.0
+1.5
+NB
+Dist
+MG
+0.84
+0.86
+0.88
+0.90
+0.92
+0.94
+Coverage per slide x gene, block
+Coverage of 90% interval
+Figure 7: Calibration in 22 sections. (a) Randomised PIT histograms. (b) Share of PIT values in (0.05, 0.95).
+in these genes at the border is expected. The smallest values were found for secretory epithelial
+genes such as KLK3, AZGP1 and KLK2 and for immunoglobulin genes. Across all section and gene
+pairs, larger ˆλ went with larger lpd gains at boundary spots (Spearman correlation 0.20; Figure 9b,
+with lowess curves), although this correlation is computed on pairs that are not independent.
+Genes also differed in the estimated dispersion. The dispersion parameter reached its upper
+bound of 1000 in 13% of Dist-CAR-NB fits and 16% of MG-CAR-NB fits, almost always for highly
+expressed secretory epithelial genes (ACPP, KLK3, AZGP1, KLK2, MSMB). For these genes, the
+spatial random effect accounts for nearly all of the extra variation, and the count distribution given
+ϕ is close to Poisson. This agrees with the simulation, in which the CAR models overestimated θ.
+4.5
+Sensitivity to image features
+In a pilot analysis of four sections (MEND142, MEND151, MEND154 and MEND158), we compared
+Phikon embeddings with 17 handcrafted features of colour, stain intensity from colour deconvolution
+(Ruifrok and Johnston, 2001) and texture. With handcrafted features, the median ˆλ was 0.04 and
+MG-CAR-NB and Dist-CAR-NB had the same mean Pearson correlation in the random design
+(0.741 for both).
+With Phikon embeddings on the same sections, the median ˆλ was 0.58 and
+MG-CAR-NB was better than Dist-CAR-NB for 71% of genes in the random design. As in the
+simulation, the benefit of morphology weighting depends on how much the image features know
+about tissue compartments.
+17
+
+
+Table 5: MG-CAR-NB compared with Dist-CAR-NB in 22 sections; positive gains favour MG-CAR-NB.
+Design
+Score
+Gain
+Genes better
+Sections better
+p
+Random
+lpd, all spots
+0.0030
+68.0%
+18/22
+0.0002
+lpd, boundary
+0.0029
+57.0%
+18/22
+0.007
+lpd, interior
+0.0031
+64.5%
+19/22
+0.001
+Pearson r
+0.0008
+59.3%
+18/22
+0.0004
+RMSE, all spots
+0.0010
+58.9%
+18/22
+0.002
+RMSE, boundary
+0.0015
+54.8%
+16/22
+0.002
+RMSE, interior
+0.0008
+54.3%
+16/22
+0.009
+Block
+lpd, all spots
+0.0041
+59.1%
+17/22
+0.006
+lpd, boundary
+0.0117
+56.4%
+16/22
+0.002
+lpd, interior
+0.0023
+58.6%
+14/22
+0.10
+Pearson r
+0.0008
+56.1%
+18/22
+0.005
+RMSE, all spots
+0.0000
+45.5%
+12/22
+0.77
+RMSE, boundary
+0.0004
+52.0%
+11/22
+0.75
+RMSE, interior
+−0.0001
+44.5%
+13/22
+0.77
+Dist-CAR-NB compared with NB-GLM
+Random
+lpd / Pearson r
+0.183 / 0.123
+99.5% / 98.4%
+22/22
+< 0.001
+Block
+lpd / Pearson r
+0.103 / 0.107
+95.9% / 96.6%
+20/22 / 22/22
+< 0.001
+Table 6: Sections analysed and mean lpd gain of MG-CAR-NB over Dist-CAR-NB.
+Section
+Patient
+Spots
+Edges
+Boundary
+lpd gain
+Random
+Block
+MEND154
+1
+2569
+7477
+24.5%
+0.0042
+0.0065
+MEND156
+1
+2632
+7654
+20.4%
+0.0032
+0.0162
+MEND157
+1
+2746
+8004
+23.5%
+0.0118
+0.0093
+MEND158
+1
+2464
+7057
+14.6%
+−0.0006
+0.0205
+MEND159
+1
+3243
+9424
+27.0%
+0.0014
+0.0018
+MEND160
+1
+3502
+10162
+23.7%
+0.0032
+0.0116
+MEND161
+1
+2140
+6109
+19.9%
+−0.0018
+−0.0080
+MEND162
+1
+1917
+5274
+15.3%
+0.0015
+0.0024
+MEND139
+2
+3739
+10902
+37.2%
+0.0026
+0.0016
+MEND140
+2
+1931
+5552
+27.7%
+0.0077
+0.0082
+MEND142
+2
+2996
+8711
+30.1%
+0.0078
+0.0051
+MEND143
+2
+3809
+11153
+22.0%
+0.0057
+−0.0002
+MEND144
+2
+4044
+11763
+12.9%
+0.0001
+−0.0016
+MEND145
+2
+1394
+3792
+16.1%
+−0.0014
+0.0001
+MEND146
+2
+1846
+5204
+18.1%
+0.0011
+0.0006
+MEND147
+2
+2266
+6262
+26.3%
+0.0015
+−0.0034
+MEND148
+2
+1498
+4080
+29.0%
+−0.0006
+0.0002
+MEND149
+2
+1842
+5234
+13.2%
+0.0043
+−0.0010
+MEND150
+2
+1747
+5000
+39.2%
+0.0038
+0.0113
+MEND151
+2
+2591
+7441
+20.0%
+0.0051
+0.0052
+MEND152
+2
+3037
+8784
+17.1%
+0.0018
+0.0002
+MEND153
+2
+1746
+4992
+14.9%
+0.0031
+0.0026
+18
+
+
+H&E
+1000 µm
+a
+Observed (held−out)
+KLK3 (λ^ = 0.28)
+b
+NB−GLM
+r = 0.72, lpd = −4.90
+Dist−CAR−NB
+r = 0.81, lpd = −4.87
+MG−CAR−NB
+r = 0.81, lpd = −4.87
+2
+3
+4
+5
+log1p
+(CP10k)
+|error Dist| − |error MG|
+MG closer at 49% of held−out spots
+c
+−0.06
+−0.04
+−0.02
+0.00
+0.02
+0.04
+0.06
+blue:
+MG better
+Held−out spots (block design)
+Observed (held−out)
+MYH11 (λ^ = 1.19)
+NB−GLM
+r = 0.85, lpd = −2.61
+Dist−CAR−NB
+r = 0.85, lpd = −2.56
+MG−CAR−NB
+r = 0.85, lpd = −2.57
+0
+1
+2
+3
+log1p
+(CP10k)
+|error Dist| − |error MG|
+MG closer at 49% of held−out spots
+−0.05
+0.00
+0.05
+blue:
+MG better
+Morphology clusters
+Observed (held−out)
+IGKC (λ^ = 0.14)
+NB−GLM
+r = 0.32, lpd = −3.35
+Dist−CAR−NB
+r = 0.51, lpd = −3.47
+MG−CAR−NB
+r = 0.51, lpd = −3.45
+0
+1
+2
+3
+4
+log1p
+(CP10k)
+|error Dist| − |error MG|
+MG closer at 52% of held−out spots
+−0.04
+−0.02
+0.00
+0.02
+0.04
+blue:
+MG better
+Figure 8: Predictions for three genes in the block design of section MEND154. (a) H&E image, held-out
+spots and morphology clusters. (b) Observed and predicted expression at held-out spots. (c) Spots where
+MG-CAR-NB (blue) or Dist-CAR-NB (red) is closer to the observed value.
+0.0
+0.5
+1.0
+1.5
+0
+20
+40
+60
+80
+Estimated morphology weight
+λ^
+Genes x slides
+random: 85% > 0.01, median 0.39
+block: 88% > 0.01, median 0.37
+a
+0.0
+0.5
+1.0
+1.5
+−0.02
+0.00
+0.02
+0.04
+0.06
+0.08
+Larger weight, larger boundary gain?
+λ^
+lpd gain at boundary spots, MG over Dist
+random hold−out
+block hold−out
+Spearman rho = 0.20, p = 2.4e−09
+b
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+1.2
+Genes most guided by morphology
+median λ^ (IQR)
+KLK3 (21)
+AZGP1 (19)
+KLK2 (20)
+IGKC (26)
+NPY (22)
+IGHA1 (15)
+LTF (14)
+ACPP (29)
+FOS (14)
+PLA2G2A (14)
+MSMB (36)
+PTGDS (16)
+CD74 (14)
+ACTA2 (31)
+ACTG2 (35)
+MGP (20)
+FLNA (23)
+CNN1 (20)
+MYH11 (30)
+DES (24)
+TAGLN (36)
+TPM2 (26)
+MYL9 (26)
+MYLK (12)
+c
+Figure 9: Estimated morphology weight ˆλ in 22 sections. (a) Distribution by design. (b) Relation to the
+lpd gain at boundary spots. (c) Genes with the largest median ˆλ.
+19
+
+
+5
+Discussion
+We proposed MG-CAR-NB, a negative binomial model with a CAR random effect whose neigh-
+bourhood weights are set by the similarity of histology between neighbouring spots. The model has
+a small number of interpretable parameters, contains the distance-only CAR model as the special
+case λ = 0, and gives calibrated predictive distributions for counts at unmeasured spots.
+Most of the gain over image-only prediction came from the spatial random effect itself. In the
+prostate sections, the spatial models raised the mean Pearson correlation from at most 0.59 to 0.71 in
+the random design and narrowed the predictive intervals, while staying calibrated. Ridge regression
+on foundation model embeddings, a standard benchmark for this task (Jaume et al., 2024), was
+less accurate when measured spots were available in the same section. Morphology weighting gave
+a further gain that was small but reproducible across sections when held-out spots had measured
+neighbours. Its size in the real data (about 0.001 in Pearson correlation and 0.003 nats per spot in
+lpd) is much smaller than in the simulation. In the simulation the compartment effect was large,
+sharp and fully visible in the features. In real tissue many borders are gradual, Visium spots mix cell
+types, and only part of the expression change at a border is captured by eight principal components
+of an embedding. The estimated weight also had a clear biological reading. It was largest for smooth
+muscle and stromal genes and smallest for secretory epithelial and immunoglobulin genes, which
+gives a gene-level measure of how closely spatial variation follows visible tissue structure. Neither
+image-only models nor distance-only spatial models provide such a measure.
+The block design results are less clear. When whole regions are held out, many test spots have
+no measured neighbour, and their predictions depend on the covariates and on the conditional mean
+carried through the graph from distant observed spots. The weights then change which observed
+spots inform a test spot, but the information is weak. In our analysis the block design showed
+gains in lpd and correlation, but not in RMSE, and the gains varied widely between sections. The
+evidence that morphology weighting helps to fill in whole missing regions is therefore weak.
+The likelihood ratio test for λ = 0 has a valid boundary reference distribution when the CAR
+model is correct, as the bootstrap showed, but it rejects too often when the true field is not a
+CAR field, which is the usual situation in real tissue. We therefore recommend predictive scores
+rather than this test to decide whether morphology weighting is useful. The dispersion parameter
+was overestimated under misspecification and often reached its bound for highly expressed epithe-
+lial genes. This does not harm calibration, which was good in all analyses, but ˆθ should not be
+interpreted as the biological overdispersion of a gene.
+This study has several limitations. The real data come from one cohort, one platform and two
+patients, so the results may not hold for other tissues or for higher resolution platforms. Each
+section and design used one random partition, and the block design results may depend on it;
+repeated partitions would give more stable estimates. Boundary spots in the real data were defined
+from image clusters, which only approximate the true tissue compartments. Hyperparameters were
+estimated by maximising the approximate marginal likelihood, so their uncertainty is not carried
+into the predictions, and the Laplace approximation may be less accurate for genes with very low
+20
+
+
+counts. We used 20 highly variable genes per section and one foundation model, Phikon.
+The model can be extended in several ways.
+A shared λ across genes, which gave similar
+accuracy in the simulation, or a hierarchical prior over genes would pool information across genes.
+A full Bayesian treatment of the hyperparameters, for example with integrated nested Laplace
+approximations (Rue et al., 2009), would propagate their uncertainty. Larger pathology foundation
+models, such as UNI (Chen et al., 2024), may describe tissue compartments better, which the
+simulation and the pilot comparison suggest would increase the benefit of morphology weighting.
+Applying the model to platforms with smaller spots, where tissue borders are sharper relative
+to the spot size, would require faster approximations for the scaling constant and for the sparse
+factorisations, but it may also be the setting in which morphology-guided smoothing is most useful.
+MG-CAR-NB gives accurate and calibrated predictions of spot-level counts from histology and
+measured neighbouring spots, and its morphology weight shows which genes follow visible tissue
+borders. Because the distance-only model is a special case, morphology weighting can be added at
+little risk, and its benefit is expected to grow as image features improve.
+Data availability
+The HEST-1k data are publicly available from Hugging Face (https://huggingface.co/datasets/
+MahmoodLab/hest). The 22 sections analysed, from the prostate cancer study of Erickson et al.
+(2022), are MEND139, MEND140 and MEND142 to MEND162, excluding MEND155. The Phikon
+model weights are available from Hugging Face (https://huggingface.co/owkin/phikon).
+Ethics approval
+This study is a secondary analysis of publicly available, de-identified data.
+No new data were
+collected from human participants. Ethical approval for the original data collection was obtained
+by the original investigators, as reported by Erickson et al. (2022). No further ethical approval was
+required for this analysis.
+Competing interests
+The author declares no competing interests.
+References
+C. Bekas, E. Kokiopoulou, and Y. Saad.
+An estimator for the diagonal of a matrix.
+Applied
+Numerical Mathematics, 57(11–12):1214–1229, 2007. doi: 10.1016/j.apnum.2007.01.003.
+Ludvig Bergenstråhle, Bryan He, Joseph Bergenstråhle, Xesús Abalo, Reza Mirzazadeh, Kim
+Thrane, Andrew L. Ji, Alma Andersson, Ludvig Larsson, Nathalie Stakenborg, Guy Boeck-
+21
+
+
+xstaens, Paul Khavari, James Zou, Joakim Lundeberg, and Jonas Maaskola.
+Super-resolved
+spatial transcriptomics by deep data fusion. Nature Biotechnology, 40(4):476–479, 2022. doi:
+10.1038/s41587-021-01075-3.
+Julian Besag. Spatial interaction and the statistical analysis of lattice systems. Journal of the Royal
+Statistical Society: Series B (Methodological), 36(2):192–225, 1974. doi: 10.1111/j.2517-6161.
+1974.tb00999.x.
+Julian Besag, Jeremy York, and Annie Mollié. Bayesian image restoration, with two applications
+in spatial statistics. Annals of the Institute of Statistical Mathematics, 43(1):1–20, 1991. doi:
+10.1007/BF00116466.
+Richard J. Chen, Tong Ding, Ming Y. Lu, Drew F. K. Williamson, Guillaume Jaume, An-
+drew H. Song, Bowen Chen, Andrew Zhang, Daniel Shao, Muhammad Shaban, Mane Williams,
+Lukas Oldenburg, Luca L. Weishaupt, Judy J. Wang, Anurag Vaidya, Long Phi Le, Georg
+Gerber, Sharifa Sahai, Walt Williams, and Faisal Mahmood.
+Towards a general-purpose
+foundation model for computational pathology.
+Nature Medicine, 30(3):850–862, 2024.
+doi:
+10.1038/s41591-024-02857-3.
+Claudia Czado, Tilmann Gneiting, and Leonhard Held. Predictive model assessment for count data.
+Biometrics, 65(4):1254–1261, 2009. doi: 10.1111/j.1541-0420.2009.01191.x.
+Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas
+Unterthiner, Mostafa Dehghani, Matthias Minderer, Georg Heigold, Sylvain Gelly, Jakob Uszko-
+reit, and Neil Houlsby. An image is worth 16x16 words: Transformers for image recognition at
+scale. In International Conference on Learning Representations, 2021.
+Arul Earnest, Geoff Morgan, Kerrie Mengersen, Louise Ryan, Richard Summerhayes, and John
+Beard. Evaluating the effect of neighbourhood weight matrices on smoothing properties of con-
+ditional autoregressive (CAR) models. International Journal of Health Geographics, 6:54, 2007.
+doi: 10.1186/1476-072X-6-54.
+Andrew Erickson, Mengxiao He, Emelie Berglund, Maja Marklund, Reza Mirzazadeh, Niklas
+Schultz, Linda Kvastad, Alma Andersson, Ludvig Bergenstråhle, Joseph Bergenstråhle, Lud-
+vig Larsson, Leire Alonso Galicia, Alia Shamikh, Elisa Basmaci, Teresita Díaz de Ståhl, Timothy
+Rajakumar, Dimitrios Doultsinos, Kim Thrane, Andrew L. Ji, Paul A. Khavari, Firaz Tarish,
+Anna Tanoglidi, Jonas Maaskola, Richard Colling, Tuomas Mirtti, Freddie C. Hamdy, Dan J.
+Woodcock, Thomas Helleday, Ian G. Mills, Alastair D. Lamb, and Joakim Lundeberg.
+Spa-
+tially resolved clonal copy number alterations in benign and malignant tissue. Nature, 608(7922):
+360–367, 2022. doi: 10.1038/s41586-022-05023-2.
+Alexandre Filiot, Ridouane Ghermi, Antoine Olivier, Paul Jacob, Lucas Fidon, Axel Camara, Alice
+Mac Kain, Charlie Saillard, and Jean-Baptiste Schiratti.
+Scaling self-supervised learning for
+histopathology with masked image modeling. medRxiv, 2023. doi: 10.1101/2023.07.21.23292757.
+22
+
+
+Yu Fu, Alexander W. Jung, Ramon Viñas Torne, Santiago Gonzalez, Harald Vöhringer, Artem
+Shmatko, Lucy R. Yates, Mercedes Jimenez-Linan, Luiza Moore, and Moritz Gerstung. Pan-
+cancer computational histopathology reveals mutations, tumor composition and prognosis. Nature
+Cancer, 1(8):800–810, 2020. doi: 10.1038/s43018-020-0085-8.
+Tilmann Gneiting and Adrian E. Raftery.
+Strictly proper scoring rules, prediction, and es-
+timation.
+Journal of the American Statistical Association, 102(477):359–378, 2007.
+doi:
+10.1198/016214506000001437.
+Christoph Hafemeister and Rahul Satija. Normalization and variance stabilization of single-cell
+RNA-seq data using regularized negative binomial regression. Genome Biology, 20:296, 2019.
+doi: 10.1186/s13059-019-1874-1.
+Bryan He, Ludvig Bergenstråhle, Linnea Stenbeck, Abubakar Abid, Alma Andersson, Åke Borg,
+Jonas Maaskola, Joakim Lundeberg, and James Zou. Integrating spatial gene expression and
+breast tumour morphology via deep learning.
+Nature Biomedical Engineering, 4(8):827–834,
+2020. doi: 10.1038/s41551-020-0578-x.
+Jian Hu, Xiangjie Li, Kyle Coleman, Amelia Schroeder, Nan Ma, David J. Irwin, Edward B. Lee,
+Russell T. Shinohara, and Mingyao Li. SpaGCN: Integrating gene expression, spatial location and
+histology to identify spatial domains and spatially variable genes by graph convolutional network.
+Nature Methods, 18(11):1342–1351, 2021. doi: 10.1038/s41592-021-01255-8.
+Jian Hu, Kyle Coleman, Daiwei Zhang, Edward B. Lee, Humam Kadara, Linghua Wang, and
+Mingyao Li. Deciphering tumor ecosystems at super resolution from spatial transcriptomics with
+TESLA. Cell Systems, 14(5):404–417.e4, 2023. doi: 10.1016/j.cels.2023.03.008.
+Guillaume Jaume, Paul Doucet, Andrew H. Song, Ming Y. Lu, Cristina Almagro-Pérez, Sophia J.
+Wagner, Anurag J. Vaidya, Richard J. Chen, Drew F. K. Williamson, Ahrong Kim, and Faisal
+Mahmood.
+HEST-1k:
+A dataset for spatial transcriptomics and histology image analysis.
+arXiv:2406.16192, 2024.
+Duncan Lee and Richard Mitchell. Boundary detection in disease mapping studies. Biostatistics,
+13(3):415–426, 2012. doi: 10.1093/biostatistics/kxr036.
+Duncan Lee and Richard Mitchell.
+Locally adaptive spatial smoothing using conditional auto-
+regressive models. Journal of the Royal Statistical Society: Series C (Applied Statistics), 62(4):
+593–608, 2013. doi: 10.1111/rssc.12009.
+Brian G. Leroux, Xingye Lei, and Norman Breslow. Estimation of disease rates in small areas: A
+new mixed model for spatial dependence. In M. Elizabeth Halloran and Donald Berry, editors,
+Statistical Models in Epidemiology, the Environment, and Clinical Trials, The IMA Volumes in
+Mathematics and its Applications, pages 179–191. Springer, New York, 2000.
+doi: 10.1007/
+978-1-4612-1284-3_4.
+23
+
+
+James MacQueen. Some methods for classification and analysis of multivariate observations. In
+Lucien M. Le Cam and Jerzy Neyman, editors, Proceedings of the Fifth Berkeley Symposium on
+Mathematical Statistics and Probability, volume 1, pages 281–297, Berkeley, 1967. University of
+California Press.
+Lambda Moses and Lior Pachter.
+Museum of spatial transcriptomics.
+Nature Methods, 19(5):
+534–546, 2022. doi: 10.1038/s41592-022-01409-2.
+J. A. Nelder and R. Mead. A simplex method for function minimization. The Computer Journal,
+7(4):308–313, 1965. doi: 10.1093/comjnl/7.4.308.
+Minxing Pang, Kenong Su, and Mingyao Li. Leveraging information in spatial transcriptomics to
+predict super-resolution gene expression from histology images in tumors. bioRxiv, 2021. doi:
+10.1101/2021.11.28.470212.
+Anjali Rao, Dalia Barkley, Gustavo S. França, and Itai Yanai. Exploring tissue architecture using
+spatial transcriptomics. Nature, 596(7871):211–220, 2021. doi: 10.1038/s41586-021-03634-9.
+Håvard Rue and Leonhard Held.
+Gaussian Markov Random Fields: Theory and Applications.
+Chapman and Hall/CRC, Boca Raton, 2005. doi: 10.1201/9780203492024.
+Håvard Rue, Sara Martino, and Nicolas Chopin. Approximate Bayesian inference for latent Gaus-
+sian models by using integrated nested Laplace approximations. Journal of the Royal Statistical
+Society: Series B (Statistical Methodology), 71(2):319–392, 2009. doi: 10.1111/j.1467-9868.2008.
+00700.x.
+Arnout C. Ruifrok and Dennis A. Johnston.
+Quantification of histochemical staining by color
+deconvolution. Analytical and Quantitative Cytology and Histology, 23(4):291–299, 2001.
+Benoît Schmauch, Alberto Romagnoni, Elodie Pronier, Charlie Saillard, Pascale Maillé, Julien
+Calderaro, Aurélie Kamoun, Meriem Sefta, Sylvain Toldo, Mikhail Zaslavskiy, Thomas Clozel,
+Matahi Moarii, Pierre Courtiol, and Gilles Wainrib. A deep learning model to predict RNA-Seq
+expression of tumours from whole slide images. Nature Communications, 11(1):3877, 2020. doi:
+10.1038/s41467-020-17678-4.
+Steven G. Self and Kung-Yee Liang.
+Asymptotic properties of maximum likelihood estimators
+and likelihood ratio tests under nonstandard conditions.
+Journal of the American Statistical
+Association, 82(398):605–610, 1987. doi: 10.1080/01621459.1987.10478472.
+Daniel Simpson, Håvard Rue, Andrea Riebler, Thiago G. Martins, and Sigrunn H. Sørbye. Penalising
+model component complexity: A principled, practical approach to constructing priors. Statistical
+Science, 32(1):1–28, 2017. doi: 10.1214/16-STS576.
+Sigrunn Holbek Sørbye and Håvard Rue. Scaling intrinsic Gaussian Markov random field priors in
+spatial modelling. Spatial Statistics, 8:39–51, 2014. doi: 10.1016/j.spasta.2013.06.004.
+24
+
+
+Patrik L. Ståhl, Fredrik Salmén, Sanja Vickovic, Anna Lundmark, José Fernández Navarro, Jens
+Magnusson, Stefania Giacomello, Michaela Asp, Jakub O. Westholm, Mikael Huss, Annelie Moll-
+brink, Sten Linnarsson, Simone Codeluppi, Åke Borg, Fredrik Pontén, Paul Igor Costea, Pelin
+Sahlén, Jan Mulder, Olaf Bergmann, Joakim Lundeberg, and Jonas Frisén. Visualization and
+analysis of gene expression in tissue sections by spatial transcriptomics.
+Science, 353(6294):
+78–82, 2016. doi: 10.1126/science.aaf2403.
+Shiquan Sun, Jiaqiang Zhu, and Xiang Zhou. Statistical analysis of spatial expression patterns for
+spatially resolved transcriptomic studies. Nature Methods, 17(2):193–200, 2020. doi: 10.1038/
+s41592-019-0701-7.
+Valentine Svensson, Sarah A. Teichmann, and Oliver Stegle. SpatialDE: identification of spatially
+variable genes. Nature Methods, 15(5):343–346, 2018. doi: 10.1038/nmeth.4636.
+Luke Tierney and Joseph B. Kadane. Accurate approximations for posterior moments and marginal
+densities. Journal of the American Statistical Association, 81(393):82–86, 1986. doi: 10.1080/
+01621459.1986.10478240.
+Ronald Xie, Kuan Pang, Sai W. Chung, Catia T. Perciani, Sonya A. MacParland, Bo Wang, and
+Gary D. Bader. Spatially resolved gene expression prediction from histology images via bi-modal
+contrastive learning. In Advances in Neural Information Processing Systems, volume 36, 2023.
+Yuansong Zeng, Zhuoyi Wei, Weijiang Yu, Rui Yin, Yuchen Yuan, Bingling Li, Zhonghui Tang,
+Yutong Lu, and Yuedong Yang. Spatial transcriptomics prediction from histology jointly through
+Transformer and graph neural networks. Briefings in Bioinformatics, 23(5):bbac297, 2022. doi:
+10.1093/bib/bbac297.
+Daiwei Zhang, Amelia Schroeder, Hanying Yan, Haochen Yang, Jian Hu, Michelle Y. Y. Lee,
+Kyung S. Cho, Katalin Susztak, George X. Xu, Michael D. Feldman, Edward B. Lee, Emma E.
+Furth, Linghua Wang, and Mingyao Li. Inferring super-resolution tissue architecture by inte-
+grating spatial transcriptomics with histology. Nature Biotechnology, 42(9):1372–1377, 2024. doi:
+10.1038/s41587-023-02019-9.
+Edward Zhao, Matthew R. Stone, Xing Ren, Jamie Guenthoer, Kimberly S. Smythe, Thomas
+Pulliam, Stephen R. Williams, Cedric R. Uytingco, Sarah E. B. Taylor, Paul Nghiem, Jason H.
+Bielas, and Raphael Gottardo. Spatial transcriptomics at subspot resolution with BayesSpace.
+Nature Biotechnology, 39(11):1375–1384, 2021. doi: 10.1038/s41587-021-00935-2.
+25
