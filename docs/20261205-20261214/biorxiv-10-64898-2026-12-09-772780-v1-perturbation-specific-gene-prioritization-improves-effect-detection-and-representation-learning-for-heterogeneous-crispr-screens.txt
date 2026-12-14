@@ -1,0 +1,1593 @@
+Title: Perturbation-specific gene prioritization improves effect detection and representation learning for heterogeneous CRISPR screens
+
+URL Source: https://www.biorxiv.org/content/10.64898/2026.12.09.772780v1.full.pdf
+
+Number of Pages: 42
+
+Markdown Content:
+# Perturbation-specific gene prioritization improves effect detection and representation learning for heterogeneous CRISPR screens 
+
+Florian Hugi 1,2,3,4 , Julius von Kügelgen 5, Yannik Collenberg 2, Antoine Argante 2,Randall J. Platt 1,6,7 , Gunnar Rätsch 2,3,4,* , and Tanmay Tanna 1,3,4,* 
+
+> 1Department of Biosystems Science and Engineering, ETH Zurich, Basel, Switzerland.
+> 2Department of Computer Science, ETH Zurich, Zurich, Switzerland.
+> 3AI Center, ETH Zurich, Zurich, Switzerland.
+> 4SIB Swiss Institute of Bioinformatics, Lausanne, Switzerland.
+> 5Seminar for Statistics, ETH Zurich, Zurich, Switzerland.
+> 6Basel Research Center for Child Health, Basel, Switzerland.
+> 7Department of Chemistry, University of Basel, Basel, Switzerland.
+> *Corresponding authors: Gunnar Rätsch: raetsch@inf.ethz.ch; Tanmay Tanna: ttanna@ethz.ch; tanmay@tanmaytanna.com
+
+Abstract 
+
+In single-cell CRISPR screens, perturbation effects range from broad transcriptional shifts to changes confined to a few genes. We develop pertscan, a statistical procedure that detects perturbations with transcriptomic effects by operating in each perturbation’s most discriminative gene space instead of a shared feature space. Across 13 in vivo and in vitro screens, pertscan matches or exceeds shared-space tests at a 5% false discovery rate, recovering more experimentally validated effects in a focused cortical screen and up to 2.2 times as many effects in larger screens. We also introduce a gene-prioritized autoencoder (gpAE) that retains perturbation-specific signal within a shared latent representation by prioritizing responsive genes. gpAE embeddings separate perturbations with detected effects from controls more effectively than comparable autoencoders trained without gene prioritization and existing embedding methods, most clearly for weak and intermediate effects. A quantile-based decoder that we introduce reconstructs population structure better than widely used (variational) autoencoders. 
+
+Pooled CRISPR screens with single-cell transcriptomic readouts (Perturb-seq) allow inducing and measuring many genetic perturbations in parallel, with each cell labeled by its detected guide RNA (guide) 1–4 . As Perturb-seq experiments have expanded from focused gene panels to genome-scale atlases 5–8 , and from cultured cells to heterogeneous in vivo tissues 9–11 , the goal has grown from detecting and characterizing individual perturbation effects to building predictive models of perturbation response under unmeasured conditions 12–24 .Perturbation effect sizes span orders of magnitude. A few perturbations trigger broad transcriptional changes, many shift only a small number of genes, and a substantial fraction has no detectable effect. Methods for perturbation-level significance testing that operate in shared feature spaces 5,25,26 or pool differential expression across all genes 27 often lack the sensitivity to detect effects confined to a few genes. The same limitation affects dimensionality reduction and representation learning, as widely used methods such as principal component analysis (PCA), autoencoders (AEs) or variational autoencoders (VAEs) encode dominant axes of variation, which can leave weak perturbation effects unresolved. A perturbation effect that is not captured in 1
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+the representation can neither be modeled nor predicted, regardless of the sophistication of the downstream model. We address this with two complementary methods built on the principle that effects of weak perturbations are best resolved or detected by prioritizing their most responsive genes. We develop pertscan, a permutation-based statistical testing procedure that selects discriminative genes per perturbation and evaluates separation in that perturbation-specific feature space. While searching for effects in responding genes has previously been used to classify or score individual cells 28–30 , here we apply it to a perturbation-level test with false discovery rate (FDR) estimation. We also introduce a gene-prioritized autoencoder (gpAE) that retains perturbation-specific signal within a shared latent representation by prioritizing responsive genes in the reconstruction loss. We implement gpAE with a negative-binomial (NB) VAE decoder 31,32 and introduce a hurdle decoder on deterministic (non-variational) latent codes trained under the continuous ranked probability score (CRPS) 33,34 . Our hurdle–CRPS decoder models gene-level distributions without parametric count assumptions and preserves population structure better than widely used (variational) autoencoders. We evaluate both pertscan and gpAE on semi-synthetic screens with known effects and five published screens spanning two in vivo and three in vitro settings 5,10,11,35 ,and further benchmark pertscan on eight additional in vitro screens. 
+
+## Results 
+
+Pertscan identifies perturbations with weak transcriptomic effects 
+
+Pertscan selects the m most discriminative genes for each perturbation within a cell type, condition or other analysis stratum (hereafter, we use “perturbation” to mean a perturbation within a stratum). Genes are ranked using a variance-moderated Welch statistic, and m is a chosen feature-set size. It then computes the ℓ2 distance of feature means in that perturbation-specific gene space between guide-labeled and control populations. This distance is standardized against a label-permutation null in which gene selection is repeated, so that selection-induced optimism enters the null. Here, labels are shuffled jointly across guide-labeled and control cells within each cell type (blocking by confounding covariates is also supported (Methods)). The standardized distances are pooled within each cell type, and the FDR is estimated as the ratio of mean null to observed exceedances at different thresholds 36 . Perturbations reaching significance at 5% FDR are classified as effect-detected (ED), the rest as not-detected (ND) (Fig. 1a, Methods). We first evaluated pertscan on two sets of semi-synthetic screens with planted perturbations, systematically testing perturbation effects ranging from broad transcriptomic shifts to changes confined to a few genes (Methods). The number of cells per perturbation was crossed either with the magnitude of the planted effects (set A) or with their breadth (set B, number of affected genes), and different values of m were tested. Each screen also contained over 100 null perturbations (groups of control cells without a planted effect), on which realized FDR was measured. Power increased with the number of affected genes, effect magnitude and cells per perturbation, and was highest with the smallest m (50). Power at high m fell most for perturbations affecting fewer genes, and realized FDR tracked the nominal level overall (Fig. 1b,c, Extended Data Fig. 1a–d, Supplementary Fig. 1). We kept the default m = 100 for all subsequent analyses, as 2
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+bc                                    
+
+> regularized Welch statistic Fk
+> cells for perturbation k
+> controls guide-labeled SAM-style FDR calibration q-values per k
+> δ
+> permutations real one z per k,nulls pooled across k
+> measure separation on feature set F k
+> select top mgenes (F k)
+> ℓdistance 2
+> control guide labeled Δk:
+> Δk
+> perturbation labels effect detected (ED) qk< α no effect detected (ND) qk≥ α per perturbation k
+> permutation null for Δ k
+> observed Δkzk(F kre-selected per π i)
+> permutations π 1… π nz
+> 210.5 0.25
+> magnitude, | log 2FC | (set A)
+> 1000 200 50 10
+> breadth, affected genes (set B)
+> 25 50 100 250 500
+> cells per perturbation effect perturbations control null perturbations
+> 50 200 1000
+> affected genes per perturbation
+> 00.2 0.4 0.6 0.8 1.0
+> power (q < 0.05)
+> pooled ± 95% CI pertscan E-test thin: cells per perturbation 25 500 00.05 0.10 0.15 0.20
+> nominal q
+> 00.05 0.10 0.15 0.20
+> realized FDR
+> simulated screen sets, ± 95% CI set A (magnitude) set B (breadth) 024
+> pertscan z-score
+> Deep layer neurons
+> 0510 15 20
+> Interneurons
+> 024
+> Sup. layer neurons
+> 100 1000
+> # cells per perturbation (log)
+> 0510 15
+> E-test E-distance  165 175 100 1000
+> # cells per perturbation (log)
+> 010 20 30
+> 100 1000
+> # cells per perturbation (log)
+> −1 0123
+> Santinha
+> called (q < 0.05) not called validated (named) not validated
+> Dgcr14 Gnb1l Dgcr8 Ufd1l Ufd1l Dgcr8 Gnb1l Dgcr14 Dgcr14 Dgcr8 Ufd1l Gnb1l Gnb1l Ufd1l Dgcr14 Dgcr8 Ufd1l Gnb1l Dgcr14 Dgcr8 Ufd1l Gnb1l Dgcr14 Dgcr8
+
+ab cdFigure 1: Pertscan detects perturbation effects in perturbation-specific gene spaces. a , Pertscan tests each perturbation separately within a cell type or condition. For each perturbation k in that group, the top m genes ranked by a regularized Welch statistic define its gene set Fk, in which the ℓ2 distance between guide-labeled and control group means ( ∆k) is calculated. A null distribution is generated by permuting guide and control labels, with gene selection repeated independently for every permutation. Observed and permuted distances are standardized to 
+
+z-scores using the null for that perturbation, and FDR calibration over the nulls pooled within the same group, as in significance analysis of microarrays 36 , yields a q-value for each perturbation, which is classified as effect detected (ED) or not detected (ND) at a given α. b, Simulated screen setup. One screen drawn to scale with circle area proportional to cell number. c, Left, power ( q < 0.05 ) of pertscan and the scPerturb E-test (50 PCs of all genes) by number of affected genes on set A (five screens per number of affected genes; each point pools their 100 planted perturbations over all effect sizes and cell numbers; Wilson 95% CIs; thin lines, planted perturbations with the fewest (25) and most (500) cells). Right, realized FDR of pertscan against nominal q, pooled over the screens of each set (80 screens of set A, 120 of set B; 95% bootstrap CIs over screens). d, Pertscan and E-test statistics versus cells per perturbation per cell type in the Santinha dataset (pertscan, z-scores; E-test, E-distances). 
+
+its power came close to that of m = 50 (Extended Data Fig. 1d, Supplementary Fig. 1). To isolate the contribution of perturbation-specific feature selection, we compared pertscan with the scPerturb E-test 25 , which compares guide-labeled and control populations by energy distance 37,38 
+
+in a space shared by all perturbations, the top 50 principal components (PCs) of all genes (the published number of components; Methods, Supplementary Table 1). Across all three tested 3
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint effect breadths, pertscan detected more planted perturbations than the E-test at 50 PCs or at a matched number of features, also when both tests were held to the same number of null calls (Fig. 1c, Supplementary Fig. 1e,f, Supplementary Note 1). We then analyzed 13 published Perturb-seq datasets. Five are shown here because they range from focused panels to genome-scale libraries, include heterogeneous in vivo tissue and allow the calls to be checked against true-negative perturbations or arrayed validation. They cover 29 DiGeorge-syndrome-associated genes in mouse cortical neurons (Santinha et al. 10 ), 1,947 disease-associated genes in three well-covered neuronal populations of the young mouse brain (Shi et al. 11 ), 248 knockouts in melanoma cells under three conditions (Frangieh et al. 35 ) and essential-gene and genome-scale knockdowns in K562 cells (Replogle et al. 5). The other eight, all in cultured cells 4,28,39–43 , are summarized at the end of this section. On the Santinha dataset, pertscan detected eight of the 12 perturbation–cell type pairs that the authors reported and validated (Fig. 1d, Supplementary Table 2), while the remaining four ranked immediately below the cutoff ( q = 0 .09 –0.16 ). The E-test and a shared-space ablation, which applies the pertscan FDR framework to energy distance in a 50-PC space (Methods), each detected four reported pairs (additional settings shown in Extended Data Fig. 2a and Supplementary Table 1). The knockout of Dgcr8 , which has only 7–25 Wilcoxon differentially expressed genes (DEGs) per cell type, illustrates a perturbation effect too weak to shape the leading PCs. Pertscan detected it in interneurons and deep-layer neurons, and the E-test in none of the three cell types. On Shi, pertscan identified 410 ED pairs and the E-test 185 (nominal 
+
+q < 0.05 , Benjamini–Hochberg for the E-test; Fig. 2a). In Frangieh, pertscan detected 137 pairs and the E-test 99. In Replogle essential, each detected about 1,450 of 1,957 pairs, and in Replogle genome-wide, pertscan detected 4,557 of 9,771 perturbations and the E-test 3,512. With 100 PCs, the matched number of features, the E-test and the shared-space pertscan ablation each detected seven reported Santinha pairs and still called fewer pairs than pertscan in Shi and Frangieh (Extended Data Fig. 2a,b). Across the five datasets, perturbations detected by both pertscan and the E-test had a median of 2–195 Wilcoxon DEGs, against 1–28 for pertscan-only calls and zero for E-test-only calls and undetected perturbations (Fig. 2b). For pertscan-only calls, the PCs used by the E-test captured a smaller fraction of the transcriptional shift than for perturbations detected by both methods (Extended Data Fig. 2c). The additional calls thus carry gene-level evidence in the intended weak-effect regime, and ED pairs are generally not biased toward perturbations with more cells (Extended Data Fig. 1e). Pertscan-only calls were technically reproducible. When assessed using disjoint guide sets or on separate halves of the cells, 46–61% of them replicated, against 74–98% of perturbations called by both tests and 4–9% of negative-control perturbations (Fig. 2c). They also had biological support. In Shi, 54% of the pertscan-only calls with a tested protein-complex partner had another complex member detected by both methods in the same cell type, against 55% for calls made by both tests and 17% for ND pairs. In Replogle essential, 20% of the pertscan-only calls with a growth measurement exhibited a strong growth defect in an independent screen 44 (ND pairs, 6%). In Replogle genome-wide, pertscan-only calls were more depleted than ND pairs, with an area under the receiver operating characteristic curve (AUC) of 0.59 (95% confidence interval (CI) 0.56–0.61), unlike E-test-only calls (0.51, 0.45–0.57), although few in either group had a 4
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+strong defect (1%). Further, pertscan generally recovered more externally supported effects than the E-test (Extended Data Fig. 2d). False discoveries stayed rare. Pertscan made only 1 call in 250 negative-control tests in Shi, 4 in 91 in Frangieh and 2 in 46 in Replogle essential at q < 0.05 (E-test 0, 2 and 6; Fig. 2d). Both tests sometimes made more negative-control calls than a calibrated test would, which may reflect small effects of the control constructs themselves. This was clearest in Replogle genome-wide (pertscan 16 and E-test 12 of 249, about 2.7 times the expected number; Methods), whose authors reported that some non-targeting constructs have detectable effects. Pooled over the four screens, pertscan made 2.5 times the expected number of true-negative calls (23 against about 9) and the E-test 2.8 times (20 against about 7). Pertscan’s lead held at the same number of true-negative calls: it made 1.15–1.27 times as many calls as the E-test in all four screens that provide true-negative perturbations, and with 100 PCs, where the E-test made about as many calls, pertscan’s calls still included more replicated and biologically supported perturbations (Supplementary Note 1). Additional benchmarks covering eight published screens spanning CRISPR activation/inhibition, primary immune cells and iPSC-derived neurons are reported in Supplementary Table 3. 5
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+perturbations detected (q < 0.05) Shi    
+
+> 6043 tested 226 184 1pertscan 410 E-test 185
+
+Santinha    
+
+> 84 tested 440pertscan 8 E-test 4
+
+Frangieh    
+
+> 755 tested 42 95 4pertscan 137 E-test 99
+
+Replogle essential   
+
+> 1957 tested 71 1377 74 pertscan 1448 E-test 1451
+
+Replogle genome-wide       
+
+> 9771 tested 1198 3359 153 pertscan 4557 E-test 3512 # perturbations pertscan only both E-test only not detected 226 184 15632 44076 42 95 4614 71 1377 74 435 1198 3359 153 5061
+
+# Wilcoxon DEGs per perturbation           
+
+> 01520 100 400 2000
+> 025 50 75 100
+
+technical evidence 
+
+> held-out guide held-out half of cells Shi Frangieh Shi Replogle essential
+
+biological evidence 
+
+> complex partner called strong growth defect Shi Replogle genome-wide Replogle essential
+
+% with support        
+
+> pertscan only both E-test only not detected true-negative perturbations pertscan E-test
+> 1/250 0/250
+> pertscan E-test
+> 4/91 2/91
+> pertscan E-test
+> 2/46 6/46
+> 010 20 30 pertscan E-test
+> 16/249 12/249
+
+Shi safe-targeting controls 
+
+Frangieh intergenic controls 
+
+Replogle essential non-targeting controls 
+
+Replogle genome-wide non-targeting controls 
+
+% of true-negative perturbations called 
+
+a bc dFigure 2: Pertscan detects weak perturbation effects. a , Perturbations detected ( q < 0.05 ) by pertscan only, by the scPerturb E-test 25 only (50 PCs of all genes) or by both tests in five datasets. Each perturbation is counted separately in each cell type or condition. Brackets give totals per test. b, Number of Wilcoxon differentially expressed genes (DEGs) for perturbations grouped by their detection status; black marks, medians. c, Share of each detection group’s perturbations with support from split-sample replication or external data (pairs with more than 75 cells; Wilson 95% CIs; groups under five perturbations omitted). Technical evidence was assessed by measuring perturbation effects in disjoint guide sets (held-out guide) or cell halves (held-out half of cells). If the two perturbation signatures across all genes correlated more strongly than for 95% of ND pairs, the effect was defined as replicated. Biological evidence was assessed for genes with either a tested complex partner (Complex Portal 45 , CORUM 46 ) or a growth measurement. 
+
+d, Percentage of true-negative perturbations called by pertscan (blue) and the E-test (green), with exact 95% CIs. 
+
+6
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint gpAE encodes weak perturbation effects in a shared latent space 
+
+While pertscan allows the detection of weak effects in perturbation-specific feature spaces, down-stream tasks such as perturbation-response modeling often require a common low-dimensional representation of a dataset. In an effort to consolidate signal from multiple perturbations with weak effects, we developed gpAE, an encoder–decoder whose reconstruction loss prioritizes perturbation-responsive genes. This directs the encoder to allocate latent capacity to their variation even when it constitutes a minor axis of the overall data variance. Here, perturbation-responsive genes are identified through differential expression (DE) testing (Fig. 3a). Because guide-labeled cells are a mixture of perturbed and unperturbed states — guide detection is itself uncertain 47–51 and even correctly detected guides may not produce a transcriptional re-sponse 5,6,10,28–30 — gpAE can weight cells in these tests by evidence for a response (Methods). Cell weights can come from guide counts, which track response strength in some screens 6 (Supple-mentary Fig. 2), or from a quantity we term the pseudo-posterior ˜pc,k , a score of the evidence that cell c exhibits the transcriptional response to perturbation k in its cell type or condition. gpAE obtains pseudo-posteriors from non-negative negative-unlabeled (nnNU) classifiers trained in its latent space that exploit the asymmetry between unperturbed control cells and the mixed guide-labeled pool 52,53 (Methods). Unlike responder scores computed in gene expression space 28,29 ,they reflect the part of a response that is measurable in the gpAE latent space. An optional refinement step re-estimates the gene weights from pseudo-posterior-weighted tests and continues autoencoder training (not used for the main results; Supplementary Fig. 3). The two variants, gpAE–NB and gpAE–CRPS, use the NB VAE and hurdle–CRPS decoders introduced above. We first compared both gpAE variants with their architecture-matched baseline autoencoders (CRPS, NB–VAE) and with scVI 32 , the most widely used single-cell VAE, in semi-synthetic screens (Methods). We scored how each perturbation’s guide-labeled cells separate from controls in latent space using the squared ℓ2 distance between their centroids, z-scored against size-matched random subsets of all guide-labeled cells to correct for cell numbers and latent scale (Methods). Since only perturbations with a transcriptomic effect should separate, the area under the precision–recall curve (AUPRC) of this score for planted against null perturbations (ℓ2 AUPRC) measures how much perturbation structure a representation retains. gpAE gene weighting raised the ℓ2 AUPRC, pooled over effect sizes, by 0.53 (gpAE–NB) and 0.56 (gpAE– CRPS) over the unweighted architectures. gpAE gained most over the baselines at intermediate effects ( | log 2 FC | of 0.5 and 1; Fig. 3b). At | log 2 FC | = 0 .5, gpAE was the only method that resolved any effects (most clearly with 200 cells or more; Fig. 3c). We then applied gpAE and its unweighted ablations to the Santinha dataset, whose reported effects were validated in arrayed experiments and can therefore serve as positive references (Methods). To visualize how much perturbation information different latent spaces contain, we trained classifier probes to discriminate perturbed from control cells and colored cells by the resulting response evidence, the pseudo-posterior. Guide-labeled cells formed more clearly defined high-pseudo-posterior populations in the gpAE latent space than in the unweighted one (CRPS; Fig. 3d, Extended Data Fig. 3a), indicating that gpAE retains more perturbation signal. Energy distance in latent space showed greater separation of validated perturbations from both controls and perturbations with no reported effect (Fig. 3e). 7                                  
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint input gene counts Xreconstructed counts X
+> shared encoder shared decoder output perturbation-aware latent embedding z
+> nnNU classifier
+> gene weights across all k
+> per-cell pseudo-posteriors weighted reconstruction
+> differential genes for perturbation k
+> guide counts optional optional Welch tests
+> per perturbation k
+> 0.25 0.5 12
+> | log 2FC |
+> 0.0 0.2 0.4 0.6 0.8 1.0
+> ℓ2 AUPRC
+> 100 200 400
+> cells per perturbation
+> 0.0 0.2 0.4 0.6 0.8 1.0
+> ℓ2 AUPRC  gpAE-NB gpAE-CRPS NB-VAE CRPS scVI-NB (budget-matched) oracle chance
+> UMAP 1 UMAP 2
+> Deep layer Interneurons Sup. layer
+> UMAP 1 UMAP 2
+> Deep layer Interneurons Sup. layer
+> 0.0 0.2 0.4 0.6 0.8 1.0
+> pseudo-posterior CRPS gpAE-CRPS
+> CRPS gpAE-CRPS
+> 020 40 60 80
+> energy distance (z-score)
+> validated not validated
+> Ufd1l Dgcr8 Ufd1l Dgcr8
+> not validated (n=72) validated (n=12)
+> −1.0 −0.5 0.0 0.5 1.0
+> Spearman  ρ (perturbation score vs pseudo-posterior)
+> not validated (n=72) validated (n=12)
+> −1.0 −0.5 0.0 0.5 1.0
+> CRPS gpAE-CRPS
+> 1230.0 0.2 0.4 0.6 0.8 1.0
+> pseudo-posterior  ρ= 0.823
+> 0.5 1.0 1.5
+> perturbation score
+> 0.0 0.2 0.4 0.6 0.8 1.0 ρ= 0.417
+> 0.5 1.0 1.5 0.0 0.2 0.4 0.6 0.8 1.0 ρ= 0.806
+> CRPS -Ufd1l CRPS -Dgcr8 gpAE-CRPS -Dgcr8
+
+ab cd efFigure 3: gpAE selectively resolves weak perturbation structure. a , gpAE. Welch tests of guide-labeled cells against controls, with cells optionally weighted by their guide counts, set the gene weights of a shared encoder–decoder’s reconstruction loss. After training, per-perturbation nnNU classifiers in the latent space give per-cell pseudo-posteriors that weight gene-level Welch tests (gpAE–Welch) and, optionally, the re-estimation of the gene weights (refinement). Dashed arrows, optional steps. 
+
+b,c, Simulated screens: ℓ2 AUPRC of planted perturbations versus effect size ( b, 150 cells) and cells per perturbation ( c,
+
+| log 2 FC | = 0 .5), mean ± s.d. over five screens. For each planted perturbation, the oracle assigns weight 1,000 to its 200 affected genes and 1 to all other genes. d–f, Santinha, one training run. The same nnNU classifier procedure is applied to both embeddings. Blue denotes perturbations with effects validated by Santinha et al. and gray those with no effect reported. 
+
+d, UMAP 54 projections of latent embeddings for control and guide-labeled cells colored by pseudo-posterior. e, Latent energy distance between guide-labeled cells and controls for each perturbation within a cell type, as a z-score (Methods). Each point represents one pair and box plots show medians and interquartile ranges. f, Spearman ρ between pseudo-posterior and perturbation score (mean absolute control-standardized z-score across the top Wilcoxon-ranked genes, Methods), one value per pair (12 validated pairs from four perturbations across three cell types, 72 with no effect reported), and pseudo-posterior versus perturbation score for guide-labeled cells for a strong ( Ufd1l ) and a weaker ( Dgcr8 ) response in interneurons. Spearman ρ is annotated. 
+
+8
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint To verify that latent space separability correlates with perturbation effect strength, we compared pseudo-posteriors with a per-cell perturbation score computed from expression data alone (Methods). In interneurons, the correlation between pseudo-posteriors and this score was already high in the baseline embedding for Ufd1l , a perturbation with >1,000 Wilcoxon DEGs. For the weaker Dgcr8 , it rose drastically with gpAE (Fig. 3f, right). More broadly, the median Spearman ρ increased from 0.54 to 0.71 for the validated pairs and remained near zero for the rest (0.06 to 0.04, Fig. 3f, left). 
+
+gpAE reproducibly retains perturbation-specific signal 
+
+We next compared the perturbation signal retained in the gpAE latent space with that retained by other methods widely used for single-cell datasets, architecture-matched autoencoders, the disentanglement methods contrastiveVI 55 and contrastiveVI+ 56 , and zero-shot foundation models (STATE 17 , TranscriptFormer 57 , UCE 58 ) on Santinha, Shi, Frangieh, Replogle essential and Replogle genome-wide. For Santinha, the 12 validated effects were treated as positives. For the other datasets, pertscan classifications (ED/ND) were used as labels. Besides the energy distance, we scored each perturbation with two complementary metrics, the squared ℓ2 distance between group means and silhouette, which measures how cleanly individual perturbed and control cells separate. A gpAE variant ranked first, or tied for first, on every metric in every dataset (Fig. 4a, Extended Data Fig. 4a, Supplementary Fig. 4). Notably, scVI was generally the strongest published baseline, also outperforming the two supervised extensions contrastiveVI 55 and con-trastiveVI+ 56 in most comparisons. When many perturbations have no detectable effect, defining perturbation variation from guide labels could allocate salient capacity to target groups that are indistinguishable from controls. This affected contrastiveVI+ the most. Full results are provided in Supplementary Tables 4 and 5. Comparing each gpAE variant with its architecture-matched unweighted counterpart isolates the contribution of gene prioritization (Fig. 4b,c, Extended Data Fig. 4). We classified ED pairs into weak, intermediate (mid) and strong tiers by their number of Wilcoxon DEGs ( ≤5, 6–49, 
+
+≥50; Supplementary Table 2). Both gpAE variants improved most over the baselines in the mid tier on Shi. On both Replogle screens and Frangieh, where most methods approached the ceiling for strong perturbations, improvements, where present, were concentrated in the weak and mid tiers (Extended Data Fig. 4b). These results are consistent with strong effects already occupying major axes of variation. Because not every guide-labeled cell responds to its perturbation, we also scored only the top half of the cells assigned to each perturbation by a perturbation score computed on genes chosen in the other half of the cells (Methods). For perturbations without an effect, this selects on noise. On these cells, both gpAE variants generally kept their leads over scVI–NB, CRPS and NB–VAE (Extended Data Fig. 4c). As in Santinha, pseudo-posteriors correlated more with a cross-fitted perturbation score (Methods) for ED than for ND pairs (Extended Data Fig. 3b), and more for gpAE than for its unweighted counterparts (Extended Data Fig. 3c). Permuting the gpAE gene weights, which keeps their distribution and overall sparsity, reduced gpAE performance, often below that of the unweighted counterparts, indicating that the gains 9
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+Shi  
+
+> Energy Silhouette
+
+Frangieh  
+
+> Energy Silhouette
+
+Replogle essential  
+
+> Energy Silhouette
+
+Replogle genome-wide  
+
+> Energy Silhouette
+
+AUPRC                                                                                     
+
+> gpAE-NB 0.87 ±0.01 0.65 ±0.01 0.88 ±0.01 0.72† ±0.01 0.991 ±0.000 0.956 ±0.004 0.940 ±0.001 0.77 ±0.01
+> gpAE-CRPS 0.86 ±0.01 0.60 ±0.00 0.81 ±0.01 0.51 ±0.01 0.992 ±0.000 0.961 ±0.000 0.942 ±0.001 0.84 ±0.00 NB-VAE 0.85 ±0.00 0.59 ±0.01 0.82 ±0.01 0.48 ±0.01 0.990 ±0.000 0.949 ±0.003 0.930 ±0.000 0.78 ±0.01
+> CRPS 0.76 ±0.01 0.43 ±0.01 0.83 ±0.00 0.48 ±0.00 0.988 ±0.000 0.955 ±0.000 0.911 ±0.002 0.81 ±0.00
+> MSE-AE 0.76 ±0.01 0.43 ±0.01 0.84 ±0.01 0.41 ±0.01 0.989 ±0.000 0.953 ±0.002 0.918 ±0.003 0.81 ±0.00
+> scVI-NB 0.84 ±0.00 0.56 ±0.01 0.84 ±0.01 0.48 ±0.01 0.989 ±0.000 0.954 ±0.002 0.928 ±0.003 0.78 ±0.01
+> contrastiveVI 0.63 ±0.09 0.47 ±0.00 0.73 ±0.02 0.45 ±0.01 0.960 ±0.007 0.954 ±0.001 0.654 ±0.056 0.78 ±0.03
+> PCA 0.66 0.37 0.80 0.42 0.987 0.954 0.921 0.80
+> STATE 0.73 0.36 0.73 0.38 0.990 0.947 0.904 0.77 chance 0.070 0.070 0.162 0.162 0.746 0.746 0.459 0.459
+> gpAE-NB −NB-VAE
+> all strong mid weak
+> gpAE-CRPS −CRPS
+> all strong mid weak
+
+Energy Replogle essential Replogle genome-wide Shi Frangieh Δ AUPRC (95% CI)                      
+
+> 0+0.04 +0.08 0+0.04 +0.08 +0.12 0+0.08 +0.16 +0.24 −0.10 0+0.10 +0.20 CI above 0 CI covers 0 both AUPRC ≥ 0.999 0.0 0.2 0.4 0.6 0.8 1.0
+
+Recall 
+
+> 0.0 0.2 0.4 0.6 0.8 1.0
+> Precision
+
+Replogle essential (Energy, weak)      
+
+> 0.0 0.2 0.4 0.6 0.8 1.0
+
+Recall 
+
+> 0.0 0.2 0.4 0.6 0.8 1.0
+> Precision
+
+Replogle genome-wide (Energy, weak)      
+
+> 0.0 0.2 0.4 0.6 0.8 1.0
+
+Recall 
+
+> 0.0 0.2 0.4 0.6 0.8 1.0
+> Precision
+
+Shi (Energy, mid) 
+
+> gpAE-NB gpAE-CRPS NB-VAE CRPS MSE-AE scVI-NB STATE chance
+
+abcFigure 4: Latent-space benchmarking across methods. a , AUPRC for the energy distance and silhouette metrics on Shi, Frangieh, Replogle essential and Replogle genome-wide. Values are mean ±s.d. across five seeds for stochastic trainable methods. Darker blue denotes AUPRC rank within each column. Row labels are colored by method family: gpAE variants (dark blue) and their architecture-matched unweighted or linear baselines (blue), published variational baselines (orange) and a zero-shot foundation model (gray); bold, highest value in the column. †, highest value that is partly in-sample (lower on held-out cells; Supplementary Table 7). Full AUPRC values for all methods, datasets and metrics, including ℓ2 and Santinha, are given in Supplementary Tables 4 and 5. b, Difference in energy-distance AUPRC between each gpAE variant and its unweighted counterpart, for all positive pairs and by tier (five-seed means; 95% bootstrap CIs over pairs and seeds; open, CI covering zero; gray diamonds, both at AUPRC ≥ 0.999 ); ℓ2 and silhouette, Extended Data Fig. 4b. c, Precision–recall curves (energy distance) for weak-tier perturbations in Replogle essential and Replogle genome-wide and mid-tier perturbations in Shi, averaged across five seeds (bands, ±1 s.d.). Fixed representations are evaluated once. The dotted line marks the chance level. 
+
+depend on upweighting the right genes (Supplementary Table 6). When gpAE was retrained on a random half of the cells, held-out cells were scored about as well as the training half on Shi, Santinha and both Replogle screens, but worse on Frangieh (Supplementary Table 7). Because both gpAE gene weights and the pertscan ED/ND labels come from tests on the same cells, results could partly reflect noise. To assess this, we derived ED/ND labels on one half of the cells 10 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint and evaluated separation in the other half. gpAE generally retained its lead, with no greater loss in AUPRC than its unweighted counterparts (Supplementary Table 8). Two further checks changed how perturbations are scored and labeled. The separation for each perturbation is 
+
+z-scored against random groups of guide-assigned cells (Methods), and drawing these groups from held-out control cells instead left a gpAE variant first on every metric in every dataset tested (Supplementary Table 9). The same held when ED and ND pairs were defined without pertscan, as pairs with and without at least one Wilcoxon DEG other than the target (Supplementary Table 10). gpAE also generally ranked first across training budgets (Supplementary Table 11). 
+
+Pseudo-posterior weighting can improve differential expression tests 
+
+To investigate the usefulness of our pseudo-posteriors for gene-level DE testing, we compared the weighted Welch test (here referred to as gpAE–Welch; Methods) with unweighted Welch and Wilcoxon rank-sum tests. For each perturbation, we ranked genes by p-value and compared the mean − log 10 (p) of the top 10, 50 or 100 genes between perturbations with and without detectable effects (DE evidence ratio; Methods). gpAE–Welch had the highest ratio in 17 of 18 combinations of cell type and rank cutoff on Shi and Santinha, but in only 1 of 12 on Frangieh and Replogle essential (Extended Data Fig. 5a). Weighting trades effective sample size and degrees of freedom for a less diluted effect, which is advantageous when enough cells do not respond. Mixscape 28 classified about half of strong-perturbation cells as responders in Shi and Santinha, but 75% in Replogle essential and 81% in Frangieh, where weighting added little or cost signal (Fig. 5a). Introducing simulated non-responders increased the advantage of gpAE–Welch in terms of agreement with gene lists derived from held-out cells (Fig. 5c). To test whether gpAE–Welch’s advantage on Santinha reflects better recovery of biologically relevant genes, we used the DEGs of independent arrayed experiments 10 for three Santinha perturbations as reference ( Dgcr14 , Dgcr8 , Gnb1l ; edgeR 59 FDR < 0.05 , | log 2 FC | > 0.5). Because single-cell p-values can be miscalibrated 48,60 , we set method-specific significance cutoffs at a matched 10% empirical FDR, estimated from the 72 Santinha pairs with no reported effect. At these cutoffs, gpAE–Welch recovered 484 reference genes, unweighted Welch 350 and Wilcoxon 351 (Fig. 5b). All three tests had similar precision at equal list depth (Supplementary Fig. 5). Pseudo-posteriors from gpAE–CRPS gave consistent results (510 genes; Supplementary Fig. 5b). Besides improved signal detection in the presence of non-responder cells, a consequence of weighting both guide-labeled and control cells by their pseudo-posteriors is that gpAE–Welch is less prone to detecting axes of variation between groups that are not perturbation induced compared to other methods. We simulated cell-type composition shifts in Santinha by pooling the three neuronal subtypes into a single ‘neuron’ class and drawing synthetic perturbation groups of unperturbed cells with subtype compositions differing from the control group. As cell-type composition differences increased, unweighted tests produced increasing numbers of composition-confounded gene calls, while gpAE–Welch produced substantially fewer (Fig. 5d). This is because, if the gpAE classifier detects the confounding axis, equivalent cells receive high pseudo-posteriors in both the perturbation and the control arm, so the weighted test then compares matched subpopulations. Mixscape-based DE workflows, which exclude or down-weight non-responder cells before 11                       
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint Santinha 0.54 Shi 0.56 Replogle essential 0.75 Frangieh 0.81
+> responder fraction of strong perturbations
+> 123456
+> top-50 DE evidence ratio
+> gpAE-Welch Welch Wilcoxon
+> Dgcr14 Dgcr8 Gnb1l Dgcr14 Dgcr8 Gnb1l Dgcr14 Dgcr8 Gnb1l
+> 020 40 60 80 100 120
+> arrayed-validated DEGs recovered (10% empirical FDR)
+> Deep layer neurons Interneurons Sup. layer neurons gpAE-Welch Welch Wilcoxon 025 50 75
+> planted non-responders (% of perturbed cells)
+> −0.02 0+0.02 +0.04 +0.06 +0.08
+> improvement in gene-list agreement (gpAE-Welch − Welch, gpAE-NB)  Replogle essential Frangieh 535 65 95
+> Interneurons in pseudo-perturbation (%)
+> 0110 10 2
+> 10 3
+> false-positive genes (no-effect arms)
+> 535 65 95
+> Interneurons in pseudo-perturbation (%)
+> 0.00 0.25 0.50 0.75 1.00
+> average precision, planted DE genes (positive arms)
+> gpAE-Welch Welch Wilcoxon Welch (eBayes)
+
+a bc dFigure 5: Pseudo-posterior-weighted gene testing. Pseudo-posteriors are taken from gpAE–NB. a, DE evidence ratio, the ratio of mean − log 10 (p) across the top 50 ranked genes between ED and ND pairs (Santinha: validated versus no-effect pairs) for gpAE–Welch, unweighted Welch and Wilcoxon, with datasets ordered by the share of cells of strong perturbations that Mixscape classifies as responders (below each dataset name); 95% CIs over seeds and pairs (Welch, Wilcoxon: pairs). b, Arrayed-reference genes (pseudobulk edgeR 59 FDR < 0.05 , | log 2 FC | > 0.5) recovered at matched 10% empirical FDR in Santinha, calibrated on the 72 pairs without a reported effect assuming that this null carries over, with cutoffs per perturbation–cell type combination; recoveries ignore direction; whiskers, seed range. c, Improvement of gpAE–Welch over Welch in gene-list agreement (top-50 overlap with held-out cells) after planting non-responding cells into Replogle essential and Frangieh perturbations; 95% CIs from a seed × pair bootstrap. d, Composition shift. The three Santinha neuronal subtypes are pooled into a single class, and synthetic perturbation groups of 150 control cells, from a pool disjoint from the comparison controls (dashed line, 35% interneurons), are constructed with systematically shifted subtype composition. Left, genes called ( q < 0.05 ) in groups without an effect; right, average precision of a 100-gene program with planted effects. Welch (eBayes), with empirical-Bayes variance moderation; points, mean over groups and three seeds; bars, range. 
+
+testing, discriminated ED from ND pairs better than gpAE–Welch across datasets (Extended Data Fig. 5b). However, this advantage may partly reflect circularity, as the same marker genes are used to select responding cells and subsequently tested for DE. gpAE–Welch produced fewer composition-confounded calls than Mixscape + Wilcoxon (Extended Data Fig. 5c). 
+
+The hurdle–CRPS decoder preserves gene-level and cell–cell structure 
+
+For downstream applications that require interpretation in gene expression space, latent rep-resentations must decode into expression profiles that preserve the structure of the data. In recent work, autoencoders with point latent codes trained with a mean squared error (MSE) loss outperformed VAEs in the context of perturbation modeling 61 . Their deterministic decoders, however, did not reproduce the expression variability observed for many genes in single-cell datasets. We designed the hurdle–CRPS decoder to fill this gap by combining a point latent code with a distributional output. We compared the reconstruction performance of gpAE–CRPS and 12 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint gpAE–NB with scVI 32 (scVI–NB and scVI–ZINB, with NB and zero-inflated NB likelihoods), an architecture-matched MSE autoencoder (MSE-AE) and PCA with three complementary metrics. Reconstruction at the gene level was quantified by the 1-D Wasserstein distance ( W1, averaged across genes), at the population level by the energy distance between observed and reconstructed cells, and at the level of single cells by the Pearson correlation over each cell’s non-zero genes. At the gene level, gpAE–CRPS, gpAE–NB and scVI reconstructions all matched observed quantiles well. Across all genes, they showed nearly identical W1 distributions, substantially outperforming MSE-AE and PCA (Fig. 6a–c). While the population-level metric (energy distance) followed the same pattern, the gpAE–CRPS reconstructions were on average 38–53% closer to the observed cells than those of the other distributional decoders (Fig. 6c). MSE-AE and PCA ranked highest on the per-cell Pearson correlation, implying a trade-off between cell- and population-level reconstructions (Fig. 6c; all autoencoders, Supplementary Table 12). The NB decoder models the zero mass through the mean and dispersion parameters of the overall expression distribution, whereas the hurdle–CRPS decoder models zero expression separately and does not assume a parametric distribution for positive values. Accordingly, CRPS reproduced zero fractions better overall than NB–VAE in all five datasets, with lower energy distance (Supplementary Table 13). Genes benefiting most from CRPS were those the NB decoder fit poorly, above all in their fraction of zeros (Fig. 6d, Extended Data Fig. 6a–c, Methods). Explicitly modeling zero inflation did not remove this mismatch, as scVI–ZINB had higher zero-fraction errors than scVI–NB in four of five datasets (Extended Data Fig. 6c). Figure 6e shows two genes with a CRPS advantage; however, counterexamples favoring NB also occur (Extended Data Fig. 6d). 13                                                          
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint 02.5 02
+> 02.5 02
+> 02.5 02
+> 02.5 02
+> 02.5 02
+> 02.5 02
+> 02.5 02
+> 02.5 02
+> 0101
+> 0101
+> 0101
+> 0101
+> gpAE-CRPS gpAE-NB scVI-NB MSE-AE
+> Lncpint
+> (high)
+> Cdh6
+> (moderate)
+> Sh3bgrl2
+> (low)
+> reconstructed original
+> 0.00 0.02 0.04 0.0 0.2 0.4 0.6 0.8 1.0 0.1 0.2 0.3
+> per-gene 1-D Wasserstein (W 1)
+> gpAE-CRPS gpAE-NB scVI-NB scVI-ZINB MSE-AE PCA 0.6 0.7 0.8 0.01 0.03 0.1 0.3 0.01 0.1 110
+> cell-level gene-level population structure per-cell Pearson r mean W 1energy distance
+> gpAE-CRPS gpAE-NB scVI-NB scVI-ZINB MSE-AE PCA
+> Shi Santinha Frangieh Replogle essential Replogle genome-wide geometric mean of datasets median and range of 5 seeds; PCA one fit
+> 0.00 0.05 0.10 0.15 0.20
+> error in NB distribution fit (KS distance D)
+> 0.0 0.1 0.2
+> CRPS advantage ΔW 1
+> ρ = 0.53 binned median −1.5 −1.0 −0.5 0.0 0.5
+> log 10 (mean expression)
+> 024600.4 0.8 1.2
+> density
+> Pcdh15
+> ΔW 1= +0.177
+> D= 0.05 012300.5 1.0 1.5
+> A230006K03Rik
+> ΔW 1= +0.167
+> D= 0.07
+> log-normalized expression original gpAE-CRPS gpAE-NB
+
+a bcd eFigure 6: Reconstruction fidelity at the gene, cell and population level. a , Quantile–quantile plots of reconstructed versus observed expression for three Santinha genes spanning high, moderate and low mean expression. Points are matched empirical quantiles and the identity line is dashed. Probabilistic decoders are evaluated from predictive samples, whereas MSE-AE uses its deterministic conditional mean, favoring distributional decoders in this comparison. b, Empirical cumulative distribution of per-gene Wasserstein distance ( W1) between observed and reconstructed marginals (Santinha, one seed). Curves further left indicate closer agreement. The horizontal axis is broken to accommodate MSE-AE and PCA. Gray dotted line, 90% of genes. c, Reconstruction metrics for the five datasets: per-cell expression-profile agreement (Pearson), gene-level marginal fidelity (mean W1) and population-structure preservation (energy distance). Markers, median over five seeds (shape, dataset); lines, seed range; vertical bars, geometric mean of the five dataset medians. Mean W1 and energy distance on logarithmic axes. PCA is deterministic. Lower mean W1 and energy distance are better. d, Per-gene CRPS advantage versus the error in the negative-binomial distribution fit in Santinha. CRPS advantage is defined as W NB 1 − W CRPS 1 (gpAE–NB and gpAE–CRPS) and this error is the Kolmogorov–Smirnov distance between randomized probability integral transform (PIT) values and Uniform(0 , 1) ,evaluated using each cell’s fitted mean (Methods). Points are colored by mean expression. Black points denote binned medians and ρ denotes Spearman correlation. Across the five datasets, the CRPS advantage tracked the NB zero-fraction error (Spearman 
+
+ρ 0.50–0.77) more than the error in the spread of non-zero values (0.11–0.30, Extended Data Fig. 6b). e, Observed and reconstructed distributions (gpAE–CRPS and gpAE–NB, Santinha, one seed) for two genes with large CRPS advantage. 
+
+14 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint Discussion 
+
+As genetic perturbation screens scale from focused panels to genome-wide libraries across heterogeneous in vivo tissues, a natural experimental strategy is to run shallow pilot screens that measure a large number of targets cheaply, and to then profile the most promising hits with higher cell numbers. Pertscan is well suited to this first stage, since detecting an effect generally requires fewer cells per condition than characterizing gene-level responses: pertscan-only calls had few Wilcoxon DEGs, yet about half of them replicated in held-out cells (Fig. 2b,c; Supplementary Note 1). gpAE is complementary to the growing literature on predictive modeling of perturbation response. Supervised disentanglement methods 55,62,63 and guided factor models 64 address a related problem. However, these methods use guide labels to organize latent variation, potentially blurring the distinction between perturbation identity and its biological effect, particularly when many perturbations have no detectable effect. gpAE uses guide labels only indirectly, through the genes prioritized in the reconstruction loss and the sampling frequency of perturbations. Our results show that the learned representations capture even subtle, cell-type-specific effects, providing a necessary foundation for downstream models to generalize perturbation responses. However, we do not directly evaluate extrapolation to unmeasured conditions. Several components of gpAE have utility beyond the latent representation. The pseudo-posterior-weighted Welch test (gpAE–Welch) helps address a common issue in pooled screens, where the labeled population may consist of a mixture of cells due to differences in editing efficiency, incomplete penetrance and noise in guide detection. Because they are estimated in a representation shared between perturbations, pseudo-posteriors are less precise than scores from dedicated responder-identification methods 28–30 . However, classifiers trained in an out-of-fold scheme that scores both guide-labeled and control cells are more robust to composition differences (Extended Data Fig. 5c). On average, our hurdle–CRPS decoder reproduced zero fractions and population structure better than all widely used autoencoders we tested (Fig. 6c, Extended Data Fig. 6c, Supplementary Table 13). Since it assumes no distributional form, it also extends gpAE to other semicontinuous or heavy-tailed data, where a fixed parametric family such as the NB is likely misspecified. Several limitations should be noted. Pertscan detects shifts in mean expression, and its FDR calibration is empirical within each stratum (Supplementary Note 1). The benchmarks presented in this work exclusively measure perturbation signal retention and decoding fidelity of observed perturbations. Testing whether gpAE can be used for improved downstream perturbation prediction modeling remains future work. gpAE assesses gene-level significance parametrically and does not perform covariate-conditional resampling 47,48 , so covariates are not adjusted for at the gene level. The optional guide-count weighting in gpAE assumes that higher guide counts indicate stronger perturbation efficacy 6, which did not hold in the Shi dataset (Supplementary Fig. 2). Integrating feature weighting into more expressive encoders, such as transformers 65 , is a natural extension. 15 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+## Methods 
+
+Datasets, preprocessing and inclusion criteria 
+
+We analyzed five published Perturb-seq datasets, two in vivo in mouse brain and three in vitro in human cell lines 5,10,11,35 . We evaluated each perturbation separately within a cell type or experimental condition. All five datasets were obtained from public repositories in quality-controlled form. Low-quality cells and uninformative genes were removed either by following labels from the authors or by thresholds informed by the corresponding distributions. Raw integer counts were preserved in a separate layer for methods that model raw counts, and library sizes were normalized to 10,000 counts per cell and log(1 + ·)-transformed. 
+
+Santinha dataset. Data were obtained from scPerturb 25 . Santinha et al. performed a mouse cortical adeno-associated virus (AAV) Perturb-seq screen targeting 29 genes of the 22q11.2 (DiGeorge) locus with two guide RNAs per gene. We restricted our analysis to three neuronal subpopulations (interneurons, deep-layer neurons, superficial-layer neurons) totaling 39,081 cells before applying the minimum cell count for each perturbation in each cell type. Of these, 36,926 contained a guide targeting one of the 29 screened genes and 2,155 carried a safe-harbor-targeting control guide. After the inclusion thresholds, pertscan and gpAE used the same 84 pairs across the three cell types (38,941 cells). The original study identified transcriptomic effects for Ufd1l ,
+
+Dgcr14 , Gnb1l and Dgcr8 in each cell type (12 reported perturbation–cell type pairs). Arrayed experiments validated Dgcr14 , Gnb1l and Dgcr8 , while arrayed Ufd1l perturbation caused severe phenotypes requiring euthanasia, indicating strong effects. We refer to all 12 pairs as arrayed-validated. 
+
+Shi dataset. Data were obtained from the PerturbAI repository on Hugging Face as 14 AnnData shards from a genome-scale whole-brain screen targeting approximately 2,000 disease-associated genes with four guide RNAs per target. We used nuclei that passed the authors’ composite quality flag ( passes_qc ), were neuronal, carried exactly one detected guide target at the atlas threshold of three unique molecular identifiers (UMIs) and had a non-negative target assignment, resulting in 3,479,703 nuclei (45.1%). Restricting to three neuronal populations (L4–5 IT CTX Glut, Pvalb Gaba, TH Prkcd Grin2c Glut) yielded 799,991 cells before applying the minimum cell count for each perturbation in each cell type. Of these, 797,218 carried a gene-targeting or safe-targeting guide (1,947 gene targets and 100 safe-targeting controls), and the remainder (2,773 after control subsampling) carried a non-targeting guide. Following the original study, non-targeting guides served as controls throughout and safe-targeting guides as true-negative perturbations, which a test should not call. Pertscan tested 6,043 pairs (250 safe-targeting). gpAE and the benchmarks used 5,293 pairs (109 safe-targeting; 750,644 cells). 
+
+Frangieh dataset. Data were obtained from scPerturb’s copy of the Perturb-CITE-seq screen of Frangieh et al. 35 , which knocked out 248 genes with three guide RNAs each in a melanoma line cultured alone, with interferon-γ or with autologous tumor-infiltrating lymphocytes. We kept the authors’ quality control and used cells with a single assigned guide (126,966 of 218,331). The three conditions took the place of cell types, non-targeting guides served as controls and 16 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+intergenic guides as true-negative perturbations. Pertscan tested 755 pairs (91 intergenic). gpAE and the benchmarks used 630 pairs (24 intergenic; 111,805 cells). 
+
+Replogle datasets. Data were obtained from figshare as the authors’ filtered cells of the essential-scale (day 6, 2,057 target genes) and the genome-scale (day 8, 9,866 target genes) CRISPR interference screens in K562 cells 5, with single-perturbation cells and core non-targeting controls (310,385 and 1,989,578 cells, respectively). Cells were labeled by target gene. The 97 and 514 core non-targeting elements were split at random into 49 and 257 elements whose cells formed the control pool, from which 1,000 controls were drawn, and 48 and 257 elements that served as true-negative perturbations. Pertscan tested 1,957 and 9,771 pairs (46 and 249 true-negative perturbations). gpAE and the benchmarks used 1,605 and 8,916 pairs (35 and 210 true-negative perturbations; 281,303 and 1,894,175 cells). 
+
+Further published screens. Supplementary Table 3 compares both tests in eight further published screens from seven studies 4,28,39–43 , with the non-targeting cells of each testing family (cell type, condition, donor, GEM group or library) as its controls. The E-test ran on 50 PCs of all genes with Benjamini–Hochberg (BH) correction within each testing family. 
+
+Preprocessing. In Santinha, we removed cells with unassigned perturbation labels, cells with fewer than 6,000 total counts and cells with fewer than 2,700 detected genes. Genes were filtered if their maximum group mean (per perturbation group) was below 0.4, which retained 6,968 genes, each of which was detected in at least 4.7% of cells. In the other datasets, mitochondrial genes were removed (in Shi, also 8,588 guide-capture features) and controls subsampled to at most 1,000 cells per cell type, condition or testing family. The remaining genes were kept if detected in ≥5% of cells or if their maximum group mean (over guide-target × cell-type groups with ≥30 cells) exceeded 1.5 (Shi 11,727 genes, Frangieh 9,562). The Replogle deposits were already expression-filtered (8,550 and 8,235 genes). Guide UMI counts were not deposited for Frangieh and Replogle. 
+
+Own-target signal. In CRISPR knockout and interference screens, each perturbed cell’s own-target expression carries the trivial knockdown signal. Every representation method was trained on data in which it was redrawn from matched controls (all datasets except Santinha). In each perturbed cell whose target is a measured gene, the target’s count (in Replogle, also those of the excluded neighboring genes and target aliases) was replaced by that of a control cell drawn from the 25 nearest controls of the same partition (top 10 PCs of non-target genes), scaled to the cell’s library size and stochastically rounded. Pertscan was run on the unmodified data. 
+
+Inclusion thresholds. Within each cell type or condition, pertscan scored perturbations with at least 40 guide-assigned cells (Santinha: 75). Training and evaluation of gpAE required more than 75 guide-assigned cells per perturbation. 17 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+pertscan 
+
+Pertscan is a permutation-based statistical procedure that uses perturbation-specific feature (gene) selection and FDR calibration across perturbations within each testing group (stratum s)in the style of significance analysis of microarrays (SAM) 36 . Let Ks contain the indices of the eligible perturbations in stratum s, with Ks = |K s| and K = P 
+
+> s
+
+Ks tests in the dataset. Each index k denotes one perturbation tested in one stratum. The same target has a different index in each stratum where it is tested. Each cell c of a stratum carries a label yc, its perturbation or control. Expression values are treated as fixed. The null hypothesis for pair k is that guide-labeled cells and control cells of its stratum have the same expression distribution. Their labels are then exchangeable given the expression as all permutations of them are equally likely. All null distributions below are obtained non-parametrically by permuting labels. 
+
+Perturbation-specific feature selection. Let j ∈ { 1, . . . , G } index the retained genes. For each perturbation k ∈ K s, genes other than the target are ranked by a variance-moderated statistic 
+
+d(k) 
+
+> j
+
+= ¯x(k) 
+
+> j
+
+− ¯x(0 ,s )
+
+> j
+
+SE (k) 
+
+> j
+
++ εk
+
+, (1) where ¯x(k) 
+
+> j
+
+and ¯x(0 ,s ) 
+
+> j
+
+are the sample means of gene j among the nk guide-assigned cells of perturbation k and the n0,s comparison controls in stratum s, SE (k) 
+
+> j
+
+=
+
+q
+
+(s(k) 
+
+> j
+
+)2/n k + ( s(0 ,s ) 
+
+> j
+
+)2/n 0,s 
+
+is the standard error of the difference with s(·) 
+
+> j
+
+denoting group-wise standard deviations, and εk
+
+is a variance-stabilizing constant set to the 5th percentile of {SE (k) 
+
+> j
+
+}Gj=1 36,66 . The top m = 100 
+
+genes with the largest |d(k) 
+
+> j
+
+| form the perturbation-specific feature set Fk. In Replogle, two target aliases are also excluded, and so is the nearest gene when CRISPR interference repressed it with the target (317 targets in Replogle essential and 976 in Replogle genome-wide; transcription start sites within 5 kb, Welch z < −1, BH-adjusted p < 0.1). In Santinha, the target is ranked with the other genes; excluding it gives the same eight calls. 
+
+Distance statistic and empirical null distribution. The separation for pair k is the ℓ2
+
+distance between the mean expression of its guide-labeled cells and that of the control cells of its stratum, over its feature set Fk:
+
+∆k = ¯x(k) 
+
+> Fk
+
+− ¯x(0 ,s )  
+
+> Fk2
+
+. (2) To construct a null, the labels of all cells of a stratum are permuted together, and the full pipeline, including gene-level statistics, top-m selection and distance computation, is re-executed on each of B permutations, yielding null distances {∆(b) 
+
+> k
+
+}Bb=1 . A single permutation therefore contributes one null statistic per perturbation. Shuffling all labels of a stratum together samples the null in which no perturbation of the stratum has an effect, not the null of a single pair. The FDR estimates below are thus an empirical calibration in the style of SAM, not an exact permutation test, and we checked them on semi-synthetic screens and true-negative perturbations (Figs. 1c and 2d). Feature selection is part of the test statistic as under exchangeable labels, the observed and the permuted ∆k are identically distributed. Null distances computed on the features selected 18 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+for the observed labels would leave out the selection and systematically inflate the observed statistic relative to the null. Gene filters and the Replogle exclusions are fixed before permutation; the labels enter the filters only through the highest group mean, and the neighbor exclusion removes genes repressed together with the target, which tends to make the test conservative. Under the null the labels are only exchangeable if guide assignment is independent of technical covariates that affect gene expression. We assessed guide-label distributions across animal, library and batch in Shi and tested whether the results changed when labels were permuted within animals in TH Prkcd Grin2c Glut (Supplementary Table 14). Our implementation provides a confounding diagnostic and an optional mode restricting permutations to blocks defined by these covariates, for designs where this does not hold. Calibration is carried out separately within each stratum. Each observed distance is stan-dardized to a z-score using its own null distribution: 
+
+zk = ∆k − ¯∆k
+
+ˆσk + s0
+
+, (3) where ¯∆k and ˆσk are the mean and standard deviation of {∆(b) 
+
+> k
+
+}Bb=1 , and s0 is a fudge factor (5th percentile of ˆσk over perturbations in the stratum) that stabilizes scores with low null variability. Null z-scores z(b) 
+
+> k
+
+are computed using the same parameters. Standardization approximately equalizes the null distributions across perturbations, allowing their null z-scores to be pooled within each stratum and permutation to form a common reference null. Pooling the B null statistics for every perturbation gives finer tail-count resolution than individual permutation 
+
+p-values followed by BH correction 67 . These statistics share controls and permutations and are not independent Monte Carlo samples. For each threshold δ, the FDR, i.e., the expected fraction of false positives among declared effects, is estimated as the ratio of the mean number of null exceedances per permutation to the number of observed exceedances. Perturbation-specific q-values are obtained as the running minimum over all δ ≤ zk68 (Supplementary Note 1). Perturbations with qk < 0.05 are classified as effect-detected (ED), the rest as not-detected (ND). 
+
+Implementation settings. pertscan used εk at the 5th percentile of per-gene standard errors (Equation 1; εk = 0 in Santinha), m = 100 genes and B = 999 permutations. 
+
+pertscan benchmarking and simulations 
+
+Shared-space ablation and scPerturb E-test. The shared-space ablation applies pertscan’s SAM-FDR framework with energy distance 37 as the test statistic, computed in a shared 50- or 100-PC space on all cells within each analysis stratum. The scPerturb E-test 25 was run with the reference scperturb package (v0.1.0, etest ) at its default settings (squared-Euclidean E-distance, sample-size-corrected within-group terms) with 10,000 permutations (Santinha, simulations) or 100,000 (Shi, Frangieh, Replogle essential and genome-wide), in shared feature spaces, namely 50 PCs computed on all genes (main analyses; 50 is the published number of components), 100 PCs computed on all genes and, for Santinha, 50 PCs computed on 2,000 highly variable genes, as in the published workflow, as well as 100 PCs of these genes and 2,000 highly variable genes without PCA (Extended Data Fig. 2a). For both Replogle screens, we instead used an independent 19 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+implementation of the same test, whose E-distances agree with those of the reference package to a relative 3 × 10 −5. For the direct comparison with pertscan, we used BH-corrected p-values instead of the Holm–Šidák correction (Supplementary Table 1). For Extended Data Fig. 2c, we computed the share of each perturbation’s mean shift that lies in the E-test’s 50-PC space. 
+
+Support for pertscan calls. To test technical replicability of pertscan calls, each perturbation effect was measured twice in its cell type or condition, on disjoint subsets of the cells used for the original call, either disjoint sets of its guides where multiple guides targeted the same gene (Shi, Frangieh) or two random halves of its cells (Shi, Replogle essential), each against its own half of the controls. Each measurement is a signature of Welch t-statistics of all genes except the target (in Replogle essential, also the excluded neighboring genes and target aliases), and an effect replicates when its two signatures correlate more strongly than those of 95% of perturbations detected by neither pertscan nor the E-test. Among Shi and Replogle genome-wide perturbations whose target has a complex partner among the tested genes (Complex Portal 45 
+
+release 2026-10-17, CORUM 46 5.3; mouse and human entries, human subunits matched to mouse genes by symbol; for Replogle genome-wide, human entries), a call is supported when its target shares a complex with the target of a perturbation detected by both tests in the same cell type. Because targets with more tested partners are more likely to have a detected one, pertscan-only and E-test-only calls were also compared with undetected perturbations of the same partner number (1, 2, 3–4 or at least 5 partners) by shuffling the group labels within each partner-count bin and cell type (20,000 permutations, one-sided). pertscan-only pairs had more support than ND pairs in Shi ( p < 10 −4) and Replogle genome-wide ( p = 1 .5 × 10 −4), whereas E-test-only pairs in Replogle genome-wide did not ( p = 0 .6). Among the 884 Replogle essential perturbations with a growth phenotype in an independent CRISPR interference growth screen (days 8–20) 44 ,a call is supported when the perturbation causes a strong growth defect (growth phenotype 
+
+γ < −0.2). Fig. 2c uses the 728 of them with more than 75 cells and Extended Data Fig. 2d all 884. For Replogle genome-wide, the depletion of each group’s perturbations in the same growth screen was also compared with that of ND pairs, over all gene perturbations with a growth measurement, by the AUC (95% CIs from a bootstrap over perturbations). Extended Data Fig. 2d also uses the arrayed-validated Santinha effects and, for Frangieh, genes depleted between days 7 and 14 in the authors’ untreated fitness screen 35 . For the true-negative perturbations, the number of calls expected if a test were calibrated is approximately P 
+
+> s
+
+0.05 Rs Kneg ,s /K s, where 
+
+Ks perturbations were tested in stratum s, Rs were called and Kneg ,s are designated negative controls. The Benjamini–Hochberg procedure at q < 0.05 calls perturbations with p-values up to 0.05 Rs/K s, so it calls a null perturbation with probability of about 0.05 Rs/K s when Rs is treated as fixed, and pertscan’s q-values were treated in the same way. 
+
+Semi-synthetic simulated perturbation screens. Semi-synthetic perturbation datasets containing cell populations with simulated perturbation effects were constructed from 23,679 non-targeting control cells (TH Prkcd Grin2c Glut, raw counts, before control subsampling) 11 .Each dataset contains 123–134 simulated perturbations sharing a single control group. The simulated perturbations fall into three groups: (i) 20 with planted effects, used to measure power; (ii) 30 null perturbations at fixed sizes ( nk ∈ { 25 , 50 , 100 , 250 , 500 }, 6 replicates each), used 20 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+to measure false-call rates as a function of group size; and (iii) null perturbations with sizes drawn from the empirical distribution, filling the screen to match the fraction of true effects in the real TH screen. Perturbation effects were simulated by binomial thinning of raw UMI counts, preserving the negative-binomial mean–variance relationship. Because all simulated perturbations share one control group, up-regulation of gene j for perturbation k is implemented by thinning j in every cell except k’s affected cells, followed by per-gene rescaling to prevent depletion from compounding across perturbations. Background cells (controls, null perturbations and unaffected cells of planted perturbations) receive identical thinning and remain exchangeable by construction. Within each simulated perturbation, only 70% of cells carry the simulated effect, modeling incomplete editing. For each planted perturbation, a fixed number of affected genes (the sparsity , S ∈ { 10 , 50 , 200 , 1,000 }) is sampled across expression-level bins, ensuring that up-and down-regulated genes are balanced in terms of expression mass. Two sets of screens were simulated. Set A crosses effect magnitude ( | log 2 FC | ∈ { 0.25 , 0.5, 1.0, 2.0}) with nk at fixed S
+
+per screen (20 seeds per sparsity, 80 screens), while set B crosses S with nk at fixed magnitude (| log 2 FC | ∈ { 0.25 , 0.5, 1.0}; 40 seeds per magnitude, 120 screens). Realized FDR is computed as the fraction of calls on null perturbations and power as the fraction of planted perturbations detected at a given q-threshold. Realized FDR is reported with 95% CIs bootstrapped over screens, while pooled power in Fig. 1c and Supplementary Fig. 1e,f uses 95% Wilson intervals. The scPerturb E-test 25 was run on identical matrices for a paired comparison on a subset of set A ( S ∈ { 50 , 200 , 1,000 }, 5 seeds each, 15 screens; 50 and 100 PCs, BH correction at α = 0 .05 ). Figure 3b,c uses two further series of five screens, each with 137 perturbations (20 planted, with 200 affected genes and penetrance 0.7, and 117 null) and 3,000 control cells, one with planted perturbations of 150 cells at | log 2 FC | ∈ { 0.25 , 0.5, 1, 2} and one with planted perturbations of varying size at | log 2 FC | = 0 .5.
+
+gpAE 
+
+A preliminary form of gpAE (the weighted reconstruction, the hurdle decoder and the nnNU pseudo-posteriors) appeared in an earlier preprint of this work 69 .
+
+Problem setting. Let the N cells in the training dataset be indexed by c ∈ { 1, . . . , N },
+
+G retained genes by j ∈ { 1, . . . , G }, and its K eligible perturbations, counted separately in each stratum, by k ∈ { 1, . . . , K }. Each cell has a log-normalized expression vector xc ∈ RG. The primary goal is to learn an encoder Enc : RG → Rd, with d << G , and decoder Dec : Rd → RG
+
+such that the low-dimensional latent space preserves perturbation structure for all k ∈ { 1, . . . , K }
+
+that have an effect on the transcriptome. A secondary goal is to estimate a per-cell pseudo-posterior ˜pc,k ∈ (0 , 1) , which can be understood as an expression-derived proxy for the probability that cell c carries a realized perturbation response from k that is observable in the encoder embedding hc = Enc( xc). For k ∈ K s, the nk guide-assigned cells form the pool Uk, and the n0,s 
+
+comparison controls in stratum s form Nk. The variable ac,k ∈ { 0, 1} indicates whether cell c
+
+belongs to Uk, and y∗ 
+
+> c,k
+
+∈ { 0, 1} denotes the unobserved true perturbation state. We assume 
+
+P(y∗ 
+
+> c,k
+
+= 1 | ac,k = 0) = 0 , P(y∗ 
+
+> c,k
+
+= 1 | ac,k = 1) ∈ (0 , 1) ,
+
+21 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+i.e., controls are reliable negatives while guide-assigned cells are a mixture of perturbed and unperturbed states, so Uk is unlabeled with respect to the perturbation state. 
+
+Training procedure. gpAE is an autoencoder whose reconstruction loss upweights genes that respond to at least one perturbation. Errors on these genes then cost more, so the encoder devotes latent capacity to their variation even when it is small compared with the overall variance of the data. Before training, gene-level Welch tests compare Uk against Nk for each perturbation k, and the resulting p-values, a continuous measure of evidence for a perturbation effect, are mapped monotonically to per-gene weights by a Hill function. The encoder–decoder is then trained with a reconstruction loss in which each gene’s error is multiplied by its weight (Equation 8). Optionally, the tests weight single cells by evidence for an observed perturbation response, either based on prior evidence from guide counts before training or posterior evidence from latent-space classifiers after training. In an optional refinement step, gene weights are re-estimated from the pseudo-posterior-weighted p-values and training continues, since a more perturbation-aware latent space produces more discriminative classifiers and thus more precise gene sets. The full algorithm is given in Supplementary Note 2. 
+
+Weighted gene-level tests 
+
+For each perturbation k and gene j, we test whether expression differs between the pool Uk and the controls Nk, optionally with per-cell weights ωc,k from prior or posterior evidence (below; 
+
+ωc,k = 1 otherwise). For each group of cells A ∈ {U k, Nk}, we define the effective sample size, weighted mean and weighted variance of gene j:
+
+neff ,A =
+
+ P  
+
+> c∈A
+
+ωc,k 
+
+2
+
+P 
+
+> c∈A
+
+ω2
+
+> c,k
+
+, ¯xj,A =
+
+P 
+
+> c∈A
+
+ωc,k xc,j 
+
+P 
+
+> c∈A
+
+ωc,k 
+
+, s2 
+
+> j,A
+
+=
+
+P 
+
+> c∈A
+
+ωc,k (xc,j − ¯xj,A )2
+
+P 
+
+> c∈A
+
+ωc,k − P 
+
+> c∈A
+
+ω2
+
+> c,k
+
+ P  
+
+> c∈A
+
+ωc,k 
+
+.
+
+(4) The weighted variance s2 
+
+> j,A
+
+is the unbiased importance-weight estimator for fixed, outcome-independent weights (Supplementary Note 3). The test statistic is that of Equation 1, computed from the weighted quantities of the two groups, 
+
+d(k) 
+
+> j
+
+= ¯xj, Uk − ¯xj, Nk
+
+q
+
+s2 
+
+> j, Uk
+
+/n eff ,Uk + s2 
+
+> j, Nk
+
+/n eff ,Nk + εk
+
+, (5) and its two-sided p-value p(k) 
+
+> j
+
+comes from Student’s t distribution with Welch–Satterthwaite degrees of freedom 70,71 computed from the same quantities. When the weights are pseudo-posteriors estimated from the same expression data, these p-values are approximate and are used for gene ranking and feature prioritization, and thresholds are calibrated against an empirical null (Fig. 5b) or tested for calibration (Fig. 5d). 
+
+Prior evidence from guide counts 
+
+The number of distinct molecules that were captured during sequencing (UMIs) for a given guide in a given cell can be informative about whether the cell carries the guide, of which the count is a noisy measurement 50 , and in some screens about the strength of the cell’s response 6. The Welch 22 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+tests can weight controls by 1 and guide-assigned cells by the logistic function σ (uc,k − ˜u)/s u
+
+
+
+of the standardized rank uc,k of their guide UMI count within each cell type, with the median ˜u
+
+and standard deviation su of u over all training cells. Because guide counts need not track the response (Supplementary Fig. 2), this weighting is optional. Without guide counts (Frangieh, Replogle), all guide-assigned cells receive equal weight. 
+
+Posterior evidence from latent-space classifiers 
+
+For each perturbation k, a classifier fk : Rd → R outputs a score gc,k = fk(hc) representing expression-based perturbation evidence for cell c. It is trained with the softplus losses ℓ+(g) = softplus( −g) for perturbed and ℓ−(g) = softplus( g) for unperturbed cells. Because no cell is known to be perturbed, we use the non-negative positive-unlabeled risk estimator of Kiryo et al. 53 
+
+with the roles of the classes exchanged (here the controls are the certain class). With ˆγk the fraction of detectably perturbed cells in Uk, the pool is a mixture of perturbed cells and unperturbed cells that are distributed like the controls, so in expectation EUk [ℓ+] = ˆ γk Epert [ℓ+] + (1 − ˆγk) ENk [ℓ+].The perturbed cells cannot be identified individually, but their term ˆγk Epert [ℓ+] is recovered by subtracting the controls’ term from the pool average. Adding the loss of the unperturbed cells, also estimated on the controls, gives the risk 
+
+bRnnNU (fk) = 
+
+ bEc∈U k [ℓ+(gc,k )] − (1 − ˆγk) bEc∈N k [ℓ+(gc,k )] 
+
+ 
+
+> +
+
++ (1 − ˆγk) bEc∈N k [ℓ−(gc,k )] , (6) where (x)+ = max( x, 0) keeps the estimated perturbed-cell term non-negative, as the true term is, which prevents flexible classifiers from overfitting 53 ; and ˆγk is calibrated separately for each perturbation by iteratively decreasing it from a conservative upper bound until the mean pseudo-posterior on held-out control cells falls below a target threshold. The pseudo-posterior is 
+
+˜pc,k = σ(gc,k ). The pseudo-posterior should be interpreted as a continuous response-evidence score and not as a calibrated probability. After training, the tests (gpAE–Welch) weight both groups by ωc,k = ˜ pc,k from the same classifier, comparing high-pseudo-posterior guide-assigned cells with high-pseudo-posterior controls. This can reduce the attribution of shared variation to perturbation but depends on the confounding axis being detectable by the classifier. Pseudo-posteriors also serve downstream analyses. 
+
+Feature prioritization and weighted reconstruction 
+
+Gene-level p-values from the weighted gene-level tests are mapped to continuous reconstruction weights via the Hill equation. For perturbation k and gene j, let λ(k) 
+
+> j
+
+= − log 10 p(k) 
+
+> j
+
+. Then the Hill equation is given by: 
+
+w(k) 
+
+> j
+
+= 1 + ( Wmax − 1) 
+
+ λ(k)
+
+> j
+
+nH
+
+λ nH 
+
+> 1/2
+
++  λ(k)
+
+> j
+
+nH , (7) where λ1/2 is the midpoint, nH the Hill coefficient and Wmax the saturation weight. None of them is learned: Wmax is fixed, and λ1/2 and nH are set from the numbers of genes and perturbations in the training data (gpAE training details and hyperparameters). The Hill 23 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+equation acts as a soft significance threshold. Genes well below the midpoint keep a weight near 1, as in an unweighted loss. Genes well above it approach Wmax , and nH sets how sharp the transition is. We call w(k) 
+
+> j
+
+− 1, the amount by which a weight exceeds the unweighted value 1, the excess weight of gene j for perturbation k. A budget cap Bmax limits each perturbation’s total excess weight: if P 
+
+> j
+
+(w(k) 
+
+> j
+
+− 1) > B max , all its excess weights are multiplied by the same factor, w(k) 
+
+> j
+
+← 1 + ( w(k) 
+
+> j
+
+− 1) Bmax / P 
+
+> j′
+
+(w(k) 
+
+> j′
+
+− 1) , so that they sum to Bmax . This keeps a single perturbation, for example one with a broad effect, from taking most of the weight. The weights of all perturbations are combined by their maximum, ˜wj = max 1≤k≤K w(k) 
+
+> j
+
+∈ [1 , W max ], which enters the reconstruction loss directly. The max was chosen so that a gene that responds to a single perturbation is not weighted less than a gene that is affected by multiple perturbations, which would be the case for a sum or mean. Perturbations whose excess weight is concentrated on few genes are also oversampled during training (below). With ¯w = G−1 P 
+
+> j
+
+˜wj the mean weight over all G genes, the feature-weighted objective for any per-entry loss ℓc,j is 
+
+L(w) = 1
+
+|S| ¯w
+
+X
+
+> (c,j )∈S
+
+˜wj ℓc,j , (8) where S is the summation domain. Dividing by ¯w keeps the loss on roughly the scale of the unweighted loss, so the learning rate and the loss weights remain comparable. 
+
+Decoders Hurdle–CRPS decoder. We introduce a decoder that operates directly on library-size-normalized, log-transformed expression xc,j . Single-cell expression contains many exact zeros and a continuous range of non-zero values, and both the probability of a zero and the distribution of the non-zero values vary across genes and conditions. We therefore follow the two-part (hurdle) model framework 72–74 and its single-cell instantiations 75,76 and model the probability of a zero and the non-zero values separately. Given the embedding hc = Enc( xc), the decoder emits for each gene j a zero-event probability ˆπc,j = Pr( xc,j = 0 | hc) and conditional quantiles {ˆq(τ ) 
+
+> c,j
+
+}τ ∈T 
+
+of xc,j given xc,j > 0, on a grid T = {τ1 < · · · < τ Q} ⊂ (0 , 1) shared across genes and cells. Because the decoder predicts quantiles, no parametric family is imposed on the distribution of the non-zero values, which avoids the parametric mean–variance relationships of the negative binomial or Poisson likelihoods used in count-based single-cell models 32 . With bc,j = 1{xc,j > 0},the probability of a zero is scored by the binary cross-entropy 
+
+ℓhurdle  
+
+> c,j
+
+= −
+
+h
+
+bc,j log  1 − ˆπc,j 
+
+ + (1 − bc,j ) log ˆ πc,j 
+
+i
+
+, (9) and the quantiles by the continuous ranked probability score (CRPS), approximated from the quantile loss at the grid levels 77 , with ∆τi = τi+1 − τi,
+
+ℓquant  
+
+> c,j
+
+=
+
+> Q−1
+
+X
+
+> i=1
+
+h
+
+ρτi
+
+
+
+xc,j − ˆq(τi)
+
+> c,j
+
+
+
++ ρτi+1 
+
+
+
+xc,j − ˆq(τi+1 )
+
+> c,j
+
+i 
+
+∆τi. (10) 24 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+Here, ρτ (v) =  τ − 1{v < 0} v is the quantile loss at quantile level τ for residual v. It charges τ
+
+per unit when the observation lies above the predicted quantile and 1 − τ per unit when it lies below, so its expected value is smallest when the prediction is the τ -quantile of the observed distribution 78 . The CRPS compares a whole predicted distribution with the observed value and, for a single predicted value, reduces to the absolute error 34 . Since it equals twice the integral of the quantile loss over all levels 77 , Equation 10, which evaluates this integral with the trapezoidal rule on the grid, approximates the CRPS of the non-zero values over [τ1, τ Q].Applying Equation 8 to ℓhurdle  
+
+> c,j
+
+over all N G entries, with S = {1, . . . , N } × { 1, . . . , G }, and to 
+
+ℓquant  
+
+> c,j
+
+over the detected entries, S = P = {(c, j ) | xc,j > 0}, gives L(w) 
+
+> hurdle
+
+and L(w)
+
+> quant
+
+, which reduce to unweighted averages over those domains when ˜wj ≡ 1. The combined training objective is 
+
+Ltotal = L(w) 
+
+> quant
+
++ βhurdle L(w) 
+
+> hurdle
+
++ βreg Lreg , Lreg = N −1 P 
+
+> c
+
+∥hc∥22, (11) with hyperparameters βhurdle , β reg ≥ 0 that weight the loss terms. The quantile head outputs non-negative increments δ(1)  
+
+> c,j
+
+, . . . , δ (Q) 
+
+> c,j
+
+≥ 0 (rectified decoder outputs), and the quantiles are their cumulative sums, ˆq(τi) 
+
+> c,j
+
+= Pii′=1 δ(i′) 
+
+> c,j
+
+, so 0 ≤ ˆq(τ1) 
+
+> c,j
+
+≤ · · · ≤ ˆq(τQ) 
+
+> c,j
+
+holds by construction 79 . To draw a reconstruction, we first draw whether the entry is zero, which happens with probability ˆπc,j ;otherwise, we draw a level τ uniformly from [τ1, τ Q] and take the predicted quantiles linearly interpolated at τ , so non-zero samples lie between ˆq(τ1) 
+
+> c,j
+
+and ˆq(τQ) 
+
+> c,j
+
+. The decoder can optionally be conditioned on sequencing depth by concatenating the cell’s z-standardized log total UMI count to its latent code, so that both the zero probability and the quantiles vary with depth. 
+
+Negative-binomial VAE decoder. The NB–VAE operates on raw UMI counts xraw  
+
+> c
+
+, match-ing the generative model of scVI 32 . The encoder receives log(1 + xraw  
+
+> c
+
+) and yields the amortized Gaussian posterior qϕ(hc | xraw  
+
+> c
+
+) = Normal( μh, diag σ2
+
+> h
+
+). Latents are sampled by reparameteriza-tion 31,80 during training and represented by the posterior mean at encode time. A decoder maps hc
+
+to gene proportions ρc = softmax(Dec( hc)) , and counts are modeled as xraw  
+
+> c,j
+
+∼ NB( μc,j , θ j ) with mean μc,j = ρc,j 
+
+P 
+
+> j′
+
+xraw  
+
+> c,j ′
+
+, the decoded proportion times the observed library size, and learned per-gene dispersion θj . Feature weighting enters as for the hurdle–CRPS decoder. Equation 8 is applied to the per-entry negative log-likelihood ℓNB  
+
+> c,j
+
+= − log NB( xraw  
+
+> c,j
+
+| μc,j , θ j ) over all N G 
+
+entries, but with |S| replaced by N , so that the loss is summed over genes and averaged over cells, giving L(w)NB = ( N ¯w)−1 P
+
+> c
+
+P 
+
+> j
+
+˜wj ℓNB  
+
+> c,j
+
+. The training objective is L(w)NB + βKL KL( qϕ∥Normal(0 , I )) ,where βKL is derived from dataset size and the Kullback–Leibler (KL) divergence is summed over latent dimensions and averaged over cells. With unit gene weights, this objective has the reconstruction-plus-KL form of an NB VAE and, with βKL = 1 , equals the negative evidence lower bound of scVI averaged over cells. 
+
+gpAE training details and hyperparameters 
+
+Data-derived settings use the number of training cells N , K eligible perturbations counted across all training strata and the mean of Ks across the training strata, denoted by ¯K.
+
+Architecture and optimization. Both gpAE variants use a two-layer multilayer perceptron (MLP) encoder and decoder (width 512, d = 50 ), optimized with Adam 81 (batch size 512, learning 25 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+rate 10 −4 for gpAE–CRPS and 10 −3 for gpAE–NB). Dropout is 0 for gpAE–CRPS and 0.1 for gpAE–NB. The hurdle–CRPS decoder uses Q = 33 quantile levels ( {0.01 } ∪ { i/ 32 }31  
+
+> i=1
+
+∪ { 0.99 })with βhurdle = 0 .5, βreg = 10 −2. The NB–VAE KL weight is min(1 , max(0 .02 , 20000 /N )) , warmed up over 1,800 steps. gpAE, the unweighted ablations (CRPS, NB–VAE) and MSE-AE are trained on all cells without early stopping for a fixed number of steps proportional to scVI’s default training budget, reduced by up to half for datasets above 187,500 cells. 
+
+Depth conditioning. Library-size conditioning was enabled for gpAE–CRPS, whereas gpAE– NB used its observed-library parameterization. For gpAE–CRPS, the per-cell total UMI count (num_rna_umi for Shi and ncounts for the other datasets) was log(1 + ·)-transformed and standardized using the mean and standard deviation over all cells. These statistics were saved in the model checkpoint for consistent preprocessing of new cells. MSE-AE did not use library-size conditioning, and its latent codes were taken from the checkpoint with the lowest loss on one training batch, evaluated every 1,000 steps, rather than from the last step. 
+
+gpAE pseudo-posterior estimation. The scores gc,k of guide-assigned and control cells are obtained out-of-fold with three folds so that no cell’s score is predicted by a model whose weights were fit on it. Each classifier (dropout 0.5) is trained for 7,000 steps with AdamW 82 (learning rate 10 −4, weight decay 5 × 10 −4); its loss on the held-out fold is evaluated every 200 steps, and the weights with the lowest held-out loss are used to score that fold. The first fold is used to calibrate ˆγk (Equation 6). The parameter is initialized at 0.9 and then decreased in steps of 0.05 until the mean pseudo-posterior on controls is at most 0.15, and is then held fixed for the remaining two folds. For gpAE–NB, the classifier input is the latent rescaled by one global factor so that its mean per-dimension standard deviation is 0.03, which preserves its geometry up to a uniform scale. 
+
+gpAE gene-level testing and feature weighting. The weighted Welch tests of gpAE use guide-based weights before training and matched pseudo-posterior weights on both groups after training. When the median number of cells per perturbation within its stratum is below 200 (Shi, Frangieh, Replogle essential and genome-wide), εk in Equation 1 is the 5th percentile of the standard errors over genes, as in pertscan, and otherwise εk = 0 .The Hill-equation parameters (Equation 7) are Wmax = 10 3 and nH = round(4 + log 10 K).The midpoint λ1/2 = − log 10 (αgene /G ) is the Bonferroni threshold for G genes at level αgene =min(0 .05 , 1/ ¯K), so that on average across strata, at most one null gene test is expected to exceed the midpoint. The cap Bmax = 100 ( Wmax − 1) equals the excess weight of 100 genes at full weight. During training, the cells of perturbation k are drawn into mini-batches bk times as often as control cells, with bk rising linearly from 1 for the lowest to 5 for the highest rank of the specificity score 
+
+spec k = Ek Gini  w(k), Ek = X
+
+> j
+
+ w(k) 
+
+> j
+
+− 1.
+
+Here Ek ≤ Bmax is the total excess weight for perturbation k after the cap and Gini( w(k)) the Gini coefficient of its gene weights above 1, so the score is high when a large excess weight is 26 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+concentrated on few genes. 
+
+Representation and reconstruction benchmarks 
+
+Unless otherwise stated, methods used the same datasets, preprocessing and cell-filtering criteria. Encoder and decoder architectures (two-layer MLPs, hidden width 512) and the evaluated representation dimension ( d = 50 ) were matched across trainable methods. Their default configuration (single layer, 128 units, d = 10 ) produced weaker separation in all tested cases. For methods operating on raw UMI counts, decoded output was log-normalized to 10,000 counts per cell and log(1 + ·)-transformed for reconstruction comparisons. We trained scVI 32 with NB and zero-inflated NB likelihoods and default training settings (auto-inferred epochs, no early stopping), extracting posterior-mean latent codes. We trained contrastiveVI 55 with 50 salient and 50 background dimensions, extracting the salient latent only, and contrastiveVI+ 56 with the same settings as contrastiveVI and package defaults otherwise (maximum mean discrepancy penalty 0, two classifier layers). Foundation-model embeddings were evaluated zero-shot for UCE 58 (official snap-stanford/UCE implementation, 4-layer model, mouse or human mode with the corresponding gene symbols), TranscriptFormer 57 (transcriptformer 
+
+0.6.1, TF-Exemplar checkpoint, raw counts, Ensembl gene identifiers, organism set to the dataset’s species; the model truncates each cell to 2,047 genes) and STATE-SE 17 (arc-state 
+
+0.10.2, SE-600M checkpoint, mouse-to-human ortholog mapping for the mouse datasets). To confirm that the reported differences do not follow from gpAE’s larger training budget relative to scVI, which trains for its default number of epochs, we retrained scVI with a budget matched to gpAE’s cell updates and with early stopping (up to 400 epochs; one seed; Supplementary Table 11). 
+
+Random-weight ablation. gpAE–CRPS and gpAE–NB were trained with a fixed random permutation of the gene index applied to the weight vector, preserving the weight distribution while scrambling gene-to-weight assignment, and without perturbation oversampling (sampling boosts), which was also turned off in a matching run with unpermuted weights (one seed; Supplementary Table 6). 
+
+Held-out cells. gpAE was retrained with one seed on a random half of the cells and scored on the training half and the held-out half (Supplementary Table 7). 
+
+Label coupling. To test whether gpAE’s lead depends on sharing perturbation-level statistics with the pertscan labels, the guide-labeled cells for each perturbation and the shared control cells were split into two halves. We ran pertscan on one half, and each model’s five-seed latent codes, trained on all cells, were scored against these labels on both halves. The extra loss of gpAE when moving to the half not used for the labels, relative to its unweighted counterpart, measures label coupling (95% CIs from a bootstrap over perturbation tests and seeds; Supplementary Table 8). 27 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+Evaluation metrics Latent-space perturbation separation. Each perturbation k is scored by how strongly its guide-assigned cells separate from controls in the unscaled latent codes (posterior means for VAEs), using the squared ℓ2 centroid distance (labeled ℓ2 distance in figures and tables), energy distance 37 and pairwise silhouette 83 . As in pertscan, each statistic is converted to a size-matched 
+
+z-score against a null of nk cells drawn without replacement from the guide-assigned pool of the cell type ( M cells, mean μP , covariance S). For the squared centroid distance Tk = ∥¯hk − ¯hctrl ∥2,the null moments are analytic (the variance under a normal approximation of the group mean), 
+
+E[Tk] = ∥δ∥2 + ak tr( S), Var[ Tk] = 2 a2 
+
+> k
+
+tr( S2) + 4 ak δ⊤S δ, (12) with δ = μP − ¯hctrl and the finite-population correction ak = ( M − nk)/(( M − 1) nk), exact for a covariance with divisor M (we compute S with divisor M − 1, which enlarges the null mean and standard deviation by a factor of at most M/ (M − 1) ). For energy distance and silhouette, they are estimated from 200 draws per group size. The z-score zk = ( Tk − E[Tk]) /(sd[ Tk] + s0), with 
+
+s0 the 5th percentile of the null standard deviations within each cell type, is self-normalized and therefore comparable across methods regardless of latent scale. Energy distance (twice the mean between-group distance minus the two mean within-group distances) uses at most 300 cells per group, and silhouette is the cell-weighted mean coefficient of the two labeled groups, subsampled to 5,000 cells in proportion to group sizes. Per-pair scores are aggregated into AUPRC with ED/ND labels (for Santinha, validated versus no-effect-reported pairs), weighting pairs equally across cell types. Each tier is scored against all ND pairs, and 95% CIs come from a bootstrap over pairs and seeds (Supplementary Fig. 6 shows the per-cell-type AUPRC of gpAE and its unweighted counterparts). Sensitivity analyses draw the null groups from held-out control cells (Shi, Frangieh, Replogle essential and genome-wide; Supplementary Table 9) or count as positives perturbations with at least one Wilcoxon DEG other than the target (Supplementary Table 10). For Extended Data Fig. 4c, the cells of each perturbation group and each null group were split into two folds, ranked within each fold by a perturbation score on the 25 genes most changed in the other fold, and only the top half was scored, the same cells for every method. 
+
+Reconstruction fidelity. For every method, reconstructions of the same 10,000 randomly selected cells were compared with the data by the per-gene 1-D Wasserstein distance ( W1) between observed and reconstructed marginals 84 , the per-cell Pearson correlation over the genes expressed in that cell (averaged over cells), and the energy distance between observed and reconstructed cells in gene space. Mantel correlation 85 (2,000 cells) and the Jaccard similarity of 20-nearest-neighbor sets are reported in Supplementary Table 12. Probabilistic models contribute one predictive sample each (hurdle–CRPS samples renormalized to 10,000 counts per cell), whereas MSE-AE and PCA reconstructions are deterministic. The zero-fraction error is the mean over genes of the per-gene zero-fraction error, the absolute difference between reconstructed and observed zero fractions. Win counts compare each of the five fits of CRPS or gpAE–CRPS with each of the five fits of a comparison model (25 pairs), namely CRPS against NB–VAE, gpAE–CRPS against gpAE–NB and both against scVI–NB and scVI–ZINB (Supplementary Table 13). 28 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+Negative-binomial reconstruction misfit. The per-gene CRPS advantage is ∆W (j)1 =
+
+W NB ,(j)1 − W CRPS ,(j)1 (positive values favor CRPS). The error in the NB distribution fit is measured with randomized probability integral transform (PIT) values of the raw counts under each cell’s fitted mean μc,j and the gene’s dispersion θj ,
+
+rc,j = FNB (xraw  
+
+> c,j
+
+− 1) + Vc,j PNB (xraw  
+
+> c,j
+
+), Vc,j ∼ Uniform(0 , 1) ,
+
+(where FNB and PNB are the NB distribution and mass functions), summarized per gene by the Kolmogorov–Smirnov distance Dj of {rc,j }c from uniform. Extended Data Fig. 6 relates ∆W1 to the per-gene zero-fraction error of NB–VAE and to its spread error, the absolute log ratio of the standard deviations of reconstructed and observed non-zero values, by Spearman correlation and binned-median trends. 
+
+Gene-level evaluation and robustness 
+
+Gene-level signal. Two expression-only scores, computed without gpAE outputs, quantify each cell’s deviation from controls. The perturbation score (Fig. 3f, Extended Data Fig. 3a) is the mean absolute control-standardized z-score (cell-type-matched controls) over the top 25 genes ranked by Wilcoxon q-value. Because these genes are chosen on the cells it scores, its association with the pseudo-posteriors measures within-dataset concordance. The cross-fitted perturbation score (Extended Data Fig. 3b,c) projects each cell onto a signature (the mean difference from controls over the top 50 Welch genes) defined on the other half of the cells assigned to that perturbation and standardizes it by held-out controls, so no cell is scored on genes chosen with its own expression. Wilcoxon DEGs are genes with BH-adjusted q < 0.05 against the controls of the same cell type or condition. The DE evidence ratio measures how much more gene-level signal a DE-testing method assigns to perturbations with detectable effects than to those without: 
+
+RL = S ED 
+
+> L
+
+S ND 
+
+> L
+
+, SL(k) = 1
+
+L
+
+> L
+
+X
+
+> i=1
+
+− log 10 p(k)(i) ,
+
+where p(k)(i) is the i-th smallest p-value of perturbation k and bars denote averages over ED and ND pairs (for Santinha, the 12 validated and 72 no-effect-reported pairs), for L ∈ { 10 , 50 , 100 }.A sensitive, well-calibrated method gives RL ≫ 1. For the arrayed validation, each method’s significance cutoff is set to a 10% empirical FDR using the 72 Santinha pairs with no reported effect as background, and recovered genes are compared with arrayed edgeR 59 reference sets (FDR < 0.05 , | log 2 FC | > 0.5). 
+
+Planted non-responders. For Fig. 5c, the guide-labeled cells from 30 ED calls per dataset (10 per tier) were split into two halves. Non-targeting control cells that were used neither for training nor as comparison controls were added to one half at a time until they made up 0, 25, 50 or 75% of its cells; the classifiers were rerun, but the autoencoders were not retrained. We report the overlap of each test’s top 50 genes with the top 50 Wilcoxon genes of the other half against 500 held-out control cells, averaged over both halves. 29 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+Composition shift. Using Santinha’s three pooled neuronal subtypes, we constructed pertur-bation groups of 150 control cells with interneuron proportions ranging from 5% to 95%. These groups were kept separate from the 1,077 comparison controls, which contained 35% interneurons. We used three training seeds, with five groups at each level, of which three had no effect and two carried a planted 100-gene program ( | log 2 FC | = 1 .25 in 60% of cells). Figure 5d shows the number of genes called at q < 0.05 in the former and the average precision of the planted genes in the latter. In Welch (eBayes), each group’s gene variances are shrunk toward a prior fitted across genes by empirical Bayes. 
+
+Mixscape-based DE testing. Mixscape 28 (pertpy 26 0.10.0) was run per cell type in knockout mode (perturbation signatures from the 20 nearest control cells in the first 15 of 50 PCs, 
+
+min_de_genes = 5 ) and combined with two DE workflows, Mixscape-weighted Welch (guide-assigned cells weighted by pko , controls by 1; uniform weights when all pko = 0 ) and Mixscape + Wilcoxon (knockout-classified cells against all controls; all guide-assigned cells when none is classified), both summarized by the DE evidence ratio. 
+
+Statistics, software and reporting 
+
+No statistical method was used to predetermine sample sizes, as all datasets are published screens 5,10,11,35 . Every stochastic method was trained five times with seeds 42, 1, 2, 3 and 4. Results are reported as mean ± s.d. across seeds, as are error bars unless stated otherwise. PCA and foundation-model embeddings are deterministic and were evaluated once. No data were excluded beyond the shared preprocessing and inclusion criteria. 
+
+Software. The main analysis environment used Python 3.10.13 with NumPy 86 1.26.4, SciPy 87 
+
+1.15.2, pandas 88 2.2.3, scikit-learn 89 1.6.1 and statsmodels 90 0.14.6. The machine-learning and single-cell software stack comprised PyTorch 91 (torch ) 2.5.1, CUDA 12.4, cuDNN 9.1.0, Lightning 2.6.1, AnnData 92 0.11.3, Scanpy 93 1.11.5, scvi-tools 94 1.3.3, pertpy 0.10.0 and pertscan 0.1.0. Additional packages were hydra-core 1.3.2, OmegaConf 2.3.0, joblib 1.5.3, h5py 3.9.0, Numba 0.63.1, PyArrow 23.0.1, Matplotlib 3.9.1, seaborn 0.13.2 and wandb 0.19.7.dev1. 
+
+## Data availability 
+
+The Santinha dataset is available through scPerturb 25 at https://scperturb.org (accession SantinhaPlatt2023). The Shi dataset is available through the PerturbAI Hugging Face repository 11 
+
+at https://huggingface.co/datasets/perturbai/wholebrain_crispr_atlas . The Frangieh dataset is available through scPerturb (Zenodo record 13350497; Single Cell Portal accession SCP1064) 35 and the Replogle datasets (essential and genome-wide) through figshare ( https: //doi.org/10.25452/figshare.plus.20029387 )5. The further screens of Supplementary Table 3 are available from the Gene Expression Omnibus (GSE92872, GSE132080, GSE133344, GSE153056, GSE190604, GSE119450 and GSE152988). Protein complexes were taken from Complex Portal 45 and CORUM 46 .30 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+## Code availability 
+
+gpAE is implemented in Python with PyTorch ( https://github.com/ratschlab/gpAE ). All autoencoders in this study (gpAE–NB, gpAE–CRPS, NB–VAE, CRPS and MSE-AE) were trained using release v0.1.0 . Pertscan is available at https://github.com/ratschlab/pertscan 
+
+(release v0.1.0 ). The analysis repository ( https://github.com/ratschlab/gpAE-perts can-paper ; release v0.1.0 ) contains all reported training configurations and seeds, latent-space scoring, baseline scripts (scVI, contrastiveVI and foundation models), the semi-synthetic benchmark and code to reproduce all numerical results in the figures and Supplementary Tables from deposited intermediate files. The three releases, large intermediate files (per-pair score tables, per-cell tables and reconstruction extracts; approximately 0.9 GB) and simulated screens for Fig. 3b,c and Supplementary Fig. 3a (approximately 6 GB) are deposited at Zenodo (https://doi.org/10.5281/zenodo.25022427 ). 
+
+## References 
+
+1. Dixit, A. et al. Perturb-Seq: dissecting molecular circuits with scalable single-cell RNA profiling of pooled genetic screens. Cell 167, 1853–1866.e17 (2016). 2. Adamson, B. et al. A multiplexed single-cell CRISPR screening platform enables systematic dissection of the unfolded protein response. Cell 167, 1867–1882.e21 (2016). 3. Jaitin, D. A. et al. Dissecting immune circuits by linking CRISPR-pooled screens with single-cell RNA-seq. 
+
+Cell 167, 1883–1896.e15 (2016). 4. Datlinger, P. et al. Pooled CRISPR screening with single-cell transcriptome readout. Nature Methods 14, 
+
+297–301 (2017). 5. Replogle, J. M. et al. Mapping information-rich genotype-phenotype landscapes with genome-scale Perturb-seq. Cell 185, 2559–2575.e28 (2022). 6. Huang, A. et al. X-Atlas/Orion: genome-wide Perturb-seq datasets via a scalable fix-cryopreserve platform for training dose-dependent biological foundation models. Preprint at https://doi.org/10.1101/2025.06 .11.659105 (2025). 7. Zhu, R. et al. Genome-scale perturb-seq in primary human CD4+ T cells maps context-specific regulators of T cell programs and human immune traits. Cell 189, 6988–7012.e17 (2026). 8. Bradu, A. et al. Genome-wide single-cell perturbation screens with VIPerturb-seq. Preprint at https://doi .org/10.64898/2026.02.12.705613 (2026). 9. Jin, X. et al. In vivo Perturb-Seq reveals neuronal and glial abnormalities associated with autism risk genes. 
+
+Science 370, eaaz6063 (2020). 10. Santinha, A. J. et al. Transcriptional linkage analysis with in vivo AAV-Perturb-seq. Nature 622, 367–375 (2023). 11. Shi, T. et al. Genome-scale functional mapping of the mammalian whole brain with in vivo Perturb-seq. Preprint at https://doi.org/10.64898/2026.03.16.711480 (2026). 12. Lotfollahi, M., Wolf, F. A. & Theis, F. J. scGen predicts single-cell perturbation responses. Nature Methods 
+
+16, 715–721 (2019). 13. Lotfollahi, M. et al. Predicting cellular responses to complex perturbations in high-throughput screens. 
+
+Molecular Systems Biology 19, e11517 (2023). 14. Bunne, C. et al. Learning single-cell perturbation responses using neural optimal transport. Nature Methods 
+
+20, 1759–1768 (2023). 
+
+31 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+15. Klein, D. et al. CellFlow enables generative single-cell phenotype modeling with flow matching. Preprint at 
+
+https://doi.org/10.1101/2025.04.11.648220 (2025). 16. Cui, H. et al. scGPT: toward building a foundation model for single-cell multi-omics using generative AI. 
+
+Nature Methods 21, 1470–1480 (2024). 17. Adduri, A. K. et al. Predicting cellular responses to perturbation across diverse contexts with State. Cell 
+
+189, 5914–5931.e20 (2026). 18. Roohani, Y., Huang, K. & Leskovec, J. Predicting transcriptional outcomes of novel multigene perturbations with GEARS. Nature Biotechnology 42, 927–935 (2024). 19. He, C., Zhang, J., Dahleh, M. & Uhler, C. MORPH predicts the single-cell outcome of genetic perturbations across conditions and data modalities. Preprint at https://doi.org/10.1101/2025.06.27.661992 (2025). 20. von Kügelgen, J. et al. Extrapolation guarantees for perturbation modeling under the additive latent shift assumption. Preprint at https://arxiv.org/abs/2504.18522 (2025). 21. Gaudelet, T. et al. Season combinatorial intervention predictions with Salt & Peper. Preprint at https://a rxiv.org/abs/2404.16907 (2024). 22. Ji, Y., Lotfollahi, M., Wolf, F. A. & Theis, F. J. Machine learning for perturbational single-cell omics. Cell Systems 12, 522–537 (2021). 23. Hetzel, L. et al. Predicting cellular responses to novel drug perturbations at a single-cell resolution. In 
+
+Advances in Neural Information Processing Systems 35, 26711–26722 (2022). 24. Lotfollahi, M., Naghipourfar, M., Theis, F. J. & Wolf, F. A. Conditional out-of-distribution generation for unpaired data using transfer VAE. Bioinformatics 36, i610–i617 (2020). 25. Peidli, S. et al. scPerturb: harmonized single-cell perturbation data. Nature Methods 21, 531–540 (2024). 26. Heumos, L. et al. pertpy: an end-to-end framework for perturbation analysis. Nature Methods 23, 350–359 (2026). 27. Nadig, A. et al. Transcriptome-wide analysis of differential expression in perturbation atlases. Nature Genetics 57, 1228–1237 (2025). 28. Papalexi, E. et al. Characterizing the molecular regulation of inhibitory immune checkpoints with multimodal single-cell screens. Nature Genetics 53, 322–331 (2021). 29. Jiang, L. et al. Systematic reconstruction of molecular pathway signatures using scalable single-cell pertur-bation screens. Nature Cell Biology 27, 505–517 (2025). 30. Song, B. et al. Decoding heterogeneous single-cell perturbation responses. Nature Cell Biology 27, 493–504 (2025). 31. Kingma, D. P. & Welling, M. Auto-encoding variational Bayes. Preprint at https://arxiv.org/abs/1312 .6114 (2013). 32. Lopez, R., Regier, J., Cole, M. B., Jordan, M. I. & Yosef, N. Deep generative modeling for single-cell transcriptomics. Nature Methods 15, 1053–1058 (2018). 33. Matheson, J. E. & Winkler, R. L. Scoring rules for continuous probability distributions. Management Science 
+
+22, 1087–1096 (1976). 34. Gneiting, T. & Raftery, A. E. Strictly proper scoring rules, prediction, and estimation. Journal of the American Statistical Association 102, 359–378 (2007). 35. Frangieh, C. J. et al. Multimodal pooled Perturb-CITE-seq screens in patient models define mechanisms of cancer immune evasion. Nature Genetics 53, 332–341 (2021). 36. Tusher, V. G., Tibshirani, R. & Chu, G. Significance analysis of microarrays applied to the ionizing radiation response. Proceedings of the National Academy of Sciences of the United States of America 98, 5116–5121 (2001). 37. Székely, G. J. & Rizzo, M. L. Energy statistics: a class of statistics based on distances. Journal of Statistical Planning and Inference 143, 1249–1272 (2013). 
+
+32 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+38. Baringhaus, L. & Franz, C. On a new multivariate two-sample test. Journal of Multivariate Analysis 88, 
+
+190–206 (2004). 39. Jost, M. et al. Titrating gene expression using libraries of systematically attenuated CRISPR guide RNAs. 
+
+Nature Biotechnology 38, 355–364 (2020). 40. Norman, T. M. et al. Exploring genetic interaction manifolds constructed from rich single-cell phenotypes. 
+
+Science 365, 786–793 (2019). 41. Schmidt, R. et al. CRISPR activation and interference screens decode stimulation responses in primary human T cells. Science 375, eabj4008 (2022). 42. Shifrut, E. et al. Genome-wide CRISPR screens in primary human T cells reveal key regulators of immune function. Cell 175, 1958–1971.e15 (2018). 43. Tian, R. et al. Genome-wide CRISPRi/a screens in human neurons link lysosomal failure to ferroptosis. 
+
+Nature Neuroscience 24, 1020–1034 (2021). 44. Replogle, J. M. et al. Maximizing CRISPRi efficacy and accessibility with dual-sgRNA libraries and optimal effectors. eLife 11, e81856 (2022). 45. Balu, S. et al. Complex Portal 2025: predicted human complexes and enhanced visualisation tools for the comparison of orthologous and paralogous complexes. Nucleic Acids Research 53, D644–D650 (2025). 46. Steinkamp, R. et al. CORUM in 2024: protein complexes as drug targets. Nucleic Acids Research 53, 
+
+D651–D657 (2025). 47. Barry, T., Mason, K., Roeder, K. & Katsevich, E. Robust differential expression testing for single-cell CRISPR screens at low multiplicity of infection. Genome Biology 25, 124 (2024). 48. Barry, T., Wang, X., Morris, J. A., Roeder, K. & Katsevich, E. SCEPTRE improves calibration and sensitivity in single-cell CRISPR screen analysis. Genome Biology 22, 344 (2021). 49. Liu, S. et al. Characterization and bioinformatic filtering of ambient gRNAs in single-cell CRISPR screens using CLEANSER. Cell Genomics 5, 100766 (2025). 50. Barry, T., Roeder, K. & Katsevich, E. Exponential family measurement error models for single-cell CRISPR screens. Biostatistics 25, 1254–1272 (2024). 51. Braunger, J. M. & Velten, B. Guide assignment in single-cell CRISPR screens using crispat. Bioinformatics 
+
+40, btae535 (2024). 52. du Plessis, M. C., Niu, G. & Sugiyama, M. Analysis of learning from positive and unlabeled data. In Advances in Neural Information Processing Systems 27, 703–711 (Curran Associates, Inc., 2014). 53. Kiryo, R., Niu, G., du Plessis, M. C. & Sugiyama, M. Positive-unlabeled learning with non-negative risk estimator. In Advances in Neural Information Processing Systems 30, 1675–1685 (Curran Associates, Inc., 2017). 54. McInnes, L., Healy, J. & Melville, J. UMAP: uniform manifold approximation and projection for dimension reduction. Preprint at https://arxiv.org/abs/1802.03426 (2018). 55. Weinberger, E., Lin, C. & Lee, S.-I. Isolating salient variations of interest in single-cell data with contrastiveVI. 
+
+Nature Methods 20, 1336–1345 (2023). 56. Weinberger, E., Conrad, R. & Ashuach, T. Modeling variable guide efficiency in pooled CRISPR screens with ContrastiveVI+. Preprint at https://arxiv.org/abs/2411.08072 (2024). 57. Pearce, J. D. et al. TranscriptFormer: a generative cell atlas across 1.5 billion years of evolution. Science 
+
+393, eaec8514 (2026). 58. Rosen, Y. et al. Universal cell embedding provides a foundation model for cell biology. Nature 656, 183–191 (2026). 59. Robinson, M. D., McCarthy, D. J. & Smyth, G. K. edgeR: a Bioconductor package for differential expression analysis of digital gene expression data. Bioinformatics 26, 139–140 (2010). 
+
+33 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+60. Squair, J. W. et al. Confronting false discoveries in single-cell differential expression. Nature Communications 
+
+12, 5692 (2021). 61. Fu, X. et al. Benchmarking gene expression reconstruction from single-cell latent representations. Preprint at https://doi.org/10.64898/2026.06.15.731445 (2026). 62. An, S. et al. scCausalVI disentangles single-cell perturbation responses with causality-aware generative model. Cell Systems 16, 101443 (2025). 63. Piran, Z., Cohen, N., Hoshen, Y. & Nitzan, M. Disentanglement of single-cell data with biolord. Nature Biotechnology 42, 1678–1683 (2024). 64. Zhou, Y., Luo, K., Liang, L., Chen, M. & He, X. A new Bayesian factor analysis method improves detection of genes and biological processes affected by perturbations in single-cell CRISPR screening. Nature Methods 
+
+20, 1693–1703 (2023). 65. Palla, G. et al. Scalable single-cell gene expression generation with latent diffusion models. In Proceedings of the 43rd International Conference on Machine Learning 306, 95607–95648 (PMLR, 2026). 66. Efron, B., Tibshirani, R., Storey, J. D. & Tusher, V. Empirical Bayes analysis of a microarray experiment. 
+
+Journal of the American Statistical Association 96, 1151–1160 (2001). 67. Benjamini, Y. & Hochberg, Y. Controlling the false discovery rate: a practical and powerful approach to multiple testing. Journal of the Royal Statistical Society: Series B (Methodological) 57, 289–300 (1995). 68. Storey, J. D. & Tibshirani, R. Statistical significance for genomewide studies. Proceedings of the National Academy of Sciences of the United States of America 100, 9440–9445 (2003). 69. Hugi, F., Tanna, T., Platt, R. J. & Rätsch, G. Perturbation-aware representation learning for in vivo genetic screens. Preprint at https://doi.org/10.1101/2025.10.15.682661 (2025). 70. Welch, B. L. The generalization of “Student’s” problem when several different population variances are involved. Biometrika 34, 28–35 (1947). 71. Satterthwaite, F. E. An approximate distribution of estimates of variance components. Biometrics Bulletin 
+
+2, 110–114 (1946). 72. Cragg, J. G. Some statistical models for limited dependent variables with application to the demand for durable goods. Econometrica 39, 829–844 (1971). 73. Mullahy, J. Specification and testing of some modified count data models. Journal of Econometrics 33, 
+
+341–365 (1986). 74. Santos, B. & Bolfarine, H. Bayesian quantile regression analysis for continuous data with a discrete component at zero. Statistical Modelling 18, 73–93 (2018). 75. Finak, G. et al. MAST: a flexible statistical framework for assessing transcriptional changes and characterizing heterogeneity in single-cell RNA sequencing data. Genome Biology 16, 278 (2015). 76. Zhang, W., Wei, Y., Zhang, D. & Xu, E. Y. ZIAQ: a quantile regression method for differential expression analysis of single-cell RNA-seq data. Bioinformatics 36, 3124–3130 (2020). 77. Laio, F. & Tamea, S. Verification tools for probabilistic forecasts of continuous hydrological variables. 
+
+Hydrology and Earth System Sciences 11, 1267–1277 (2007). 78. Koenker, R. & Bassett, G. Regression quantiles. Econometrica 46, 33–50 (1978). 79. Park, Y. et al. Learning quantile functions without quantile crossing for distribution-free time series forecasting. In Proceedings of the 25th International Conference on Artificial Intelligence and Statistics 151, 
+
+8127–8150 (PMLR, 2022). 80. Rezende, D. J., Mohamed, S. & Wierstra, D. Stochastic backpropagation and approximate inference in deep generative models. In Proceedings of the 31st International Conference on Machine Learning 32, 1278–1286 (PMLR, 2014). 81. Kingma, D. P. & Ba, J. Adam: a method for stochastic optimization. In 3rd International Conference on Learning Representations (2015). 
+
+34 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+82. Loshchilov, I. & Hutter, F. Decoupled weight decay regularization. In 7th International Conference on Learning Representations (2019). 83. Rousseeuw, P. J. Silhouettes: a graphical aid to the interpretation and validation of cluster analysis. Journal of Computational and Applied Mathematics 20, 53–65 (1987). 84. Villani, C. Optimal Transport (Springer, Berlin, Germany, 2009). 85. Mantel, N. The detection of disease clustering and a generalized regression approach. Cancer Research 27, 
+
+209–220 (1967). 86. Harris, C. R. et al. Array programming with NumPy. Nature 585, 357–362 (2020). 87. Virtanen, P. et al. SciPy 1.0: fundamental algorithms for scientific computing in Python. Nature Methods 
+
+17, 261–272 (2020). 88. McKinney, W. Data structures for statistical computing in Python. In Proceedings of the 9th Python in Science Conference 56–61 (2010). 89. Pedregosa, F. et al. Scikit-learn: machine learning in Python. Journal of Machine Learning Research 12, 
+
+2825–2830 (2011). 90. Seabold, S. & Perktold, J. Statsmodels: econometric and statistical modeling with Python. In Proceedings of the 9th Python in Science Conference 92–96 (2010). 91. Paszke, A. et al. PyTorch: an imperative style, high-performance deep learning library. In Advances in Neural Information Processing Systems 32 (Curran Associates, Inc., 2019). 92. Virshup, I., Rybakov, S., Theis, F. J., Angerer, P. & Wolf, F. A. anndata: access and store annotated data matrices. Journal of Open Source Software 9, 4371 (2024). 93. Wolf, F. A., Angerer, P. & Theis, F. J. SCANPY: large-scale single-cell gene expression data analysis. 
+
+Genome Biology 19, 15 (2018). 94. Gayoso, A. et al. A Python library for probabilistic analysis of single-cell omics data. Nature Biotechnology 
+
+40, 163–166 (2022). 
+
+## Acknowledgments 
+
+We thank Izaskun Mallona for internally reviewing the manuscript and Kalin Nonchev for helpful early discussions. 
+
+## Author contributions 
+
+F.H. and T.T. led the conceptualization. F.H. developed the methodology and software, performed the analyses and wrote the manuscript. J.v.K. contributed to the methodology, in particular its mathematical formalization, and to writing the manuscript. Y.C. and A.A. contributed to the software and performed exploratory analyses. R.J.P. reviewed and edited the manuscript. G.R. contributed to the conceptualization and the experimental design and reviewed and edited the manuscript. T.T. contributed to the methodology, analysis and software and co-wrote the manuscript. R.J.P. acquired funding, with support from G.R., T.T. and F.H. G.R. and T.T. supervised the study. 35 
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint
+
+## Funding 
+
+This work was supported in part by the Chan Zuckerberg Initiative Foundation (grants CZIF2024-010302 and CZIF2025-011050 to R.J.P.). 
+
+## Competing interests 
+
+Randall J. Platt is a named inventor on a patent application relating to AAV-Perturb-seq (PCT/EP2024/071816, published as WO 2025/027136 A1), the method used to generate the Santinha et al. dataset analyzed in this study. The other authors declare no other competing interests. 36    
+
+> .CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint 0.01 0.05 0.10 0.20
+
+nominal q    
+
+> 0.001 0.01 0.05 0.10 0.20
+> realized FDR
+> 0.01 0.05 0.10 0.20
+
+nominal q 
+
+> 0.001 0.01 0.05 0.10 0.20
+> m50 100 250 500 1000
+
+set A (magnitude) set B (breadth) 
+
+> <40 40–75 75–150 150–350 ≥350
+
+cells in null perturbation 
+
+> 02468
+> false calls per 1,000 null tests (q < 0.05)
+> <40 40–75 75–150 150–350 ≥350
+
+cells in null perturbation 
+
+> 02468
+
+set A (magnitude) set B (breadth)     
+
+> 25 50 100 250 500
+
+cells per perturbation     
+
+> 210.5 0.25
+> | log₂FC |
+> 25 50 100 250 500
+
+cells per perturbation     
+
+> 25 50 100 250 500
+
+cells per perturbation     
+
+> 25 50 100 250 500
+
+cells per perturbation 
+
+> 0.0 0.2 0.4 0.6 0.8 1.0
+> power at q < 0.05 (m = 100)
+
+10 affected genes 50 affected genes 200 affected genes 1000 affected genes     
+
+> 00.05 0.10 0.15 0.20
+
+realized FDR              
+
+> 0.40 0.45 0.50 0.55 0.60 0.65
+> power
+> m50 100 250 500 1000 100 150 200 250 L4-5 IT CTX Pvalb TH Prkcd pooled n=43 n=1,969 n=74 n=1,922 n=293 n=1,742 n=410 n=5,633 200 400 600 800 Deep layer Interneurons Sup. layer pooled n=3 n=25 n=4 n=24 n=1 n=27 n=8 n=76 60 120 180 240
+
+cells per perturbation         
+
+> untreated IFNγ co-culture pooled n=29 n=210 n=43 n=219 n=65 n=189 n=137 n=618 80 120 160 200 pooled n=1,448 n=509 150 200 250
+
+cells per perturbation  
+
+> pooled n=4,557 n=5,214
+
+Shi Santinha Frangieh Replogle essential Replogle genome-wide 
+
+> effect detected (ED) no effect detected (ND)
+
+a bcd eExtended Data Fig. 1: Calibration and power of pertscan in semi-synthetic screens, and cell numbers of detected perturbations. Screens were simulated by binomial thinning of raw counts of 23,679 non-targeting control cells (Shi, TH Prkcd Grin2c Glut), with 70% responding cells per planted perturbation (Fig. 1b; Methods). Set A (magnitude) varies | log 2 FC |
+
+(0.25–2) between the planted perturbations of a screen, at 10, 50, 200 or 1,000 affected genes per screen (80 screens); set B (breadth) varies the number of affected genes (10–1,000), at | log 2 FC | 0.25, 0.5 or 1 per screen (120 screens). Both cross these with 25–500 cells per perturbation. m, number of top genes in pertscan’s statistic (default 100). a, Realized FDR against nominal 
+
+q for m = 50 –1,000, pooled over screens. Dotted line, identity. b, False calls per 1,000 null-perturbation tests at q < 0.05 , by null-perturbation size. To obtain enough null tests, each permutation replicate of the null perturbations was in turn treated as observed, with the planted perturbations unchanged. c, Power at q < 0.05 (m = 100 ) by | log 2 FC | and cells per perturbation, one map per number of affected genes (set A; 20 planted perturbations per square, one per screen). d, Power against realized FDR at nominal q = 0 .01 , 0.05, 0.1 and 0.2 (dotted lines) for each m (set A; 1,600 planted perturbations per point). e, Cells per perturbation–cell type pair for pairs with (ED) and without (ND) a pertscan-detected effect ( q < 0.05 ), per cell type (Shi, Santinha) or condition (Frangieh) and pooled. Markers, median; bars, interquartile range; n, pairs (all pairs tested by pertscan, true-negative perturbations included). 
+
+37 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint 0 4 8 12 
+
+validated effects detected (of 12)   
+
+> 47334478all-gene PCA, 50 PCs (main) all-gene PCA, 100 PCs HVG PCA, 50 PCs (scPerturb) HVG PCA, 100 PCs 2,000 HVGs, no PCA shared PCA, 50 PCs shared PCA, 100 PCs selected genes (main)
+> E-test pertscan
+> 00.5 1
+
+average precision, validated vs not    
+
+> 0.78 0.91 0.55 0.68 0.76 0.84 0.94 0.99 0150 300 450 called (q < 0.05) 185 236 197 260 410 036947478050 100 150 called (q < 0.05) 99 109 102 120 137 0600 1200 1800 1,451 1,492 1,448 02000 4000 6000 3,512 4,557
+
+Shi Santinha Frangieh Replogle essential Replogle genome-wide             
+
+> E-test: pertscan: 50 PCs (main) shared PCA, 50 PCs 100 PCs shared PCA, 100 PCs selected genes (main) 0.0 0.2 0.4 0.6 0.8 1.0
+> fraction of mean expression change retained in 50 PCs
+> n = 184 n = 225 n = 1 n = 5,383 n = 93 n = 40 n = 4 n = 527 n = 1,376 n = 70 n = 69 n = 396
+
+Shi Frangieh Replogle essential           
+
+> both pertscan only E-test only neither noise level 0.0 0.5 1.0 pertscan E-test
+> 8/12 4/12
+> Δ = +0.33 [0.08, 0.58] 0.0 0.5 1.0
+> 17/77 9/77
+> Δ = +0.10 [0.04, 0.18] 0.0 0.5 1.0
+> 433/458 432/458
+> Δ = +0.00 [−0.01, 0.02]
+
+Santinha arrayed-validated effects Frangieh fitness genes Replogle essential strong growth defect 
+
+recall of external positives 
+
+a bcdExtended Data Fig. 2: Comparison of pertscan with the scPerturb E-test. a , Santinha: arrayed-validated pairs called (of 12; q < 0.05 , Benjamini–Hochberg for the E-test) and average precision for ranking them above the other 72 pairs (chance 0.14). E-test on principal components (PCs) of all genes (50 PCs, the setting used throughout; 100 PCs), on PCs of 2,000 highly variable genes (HVGs; 50 PCs, the scPerturb standard, and 100 PCs) and on the HVGs without PCA; the shared-space ablation (energy distance with pertscan’s null and FDR, on 50 or 100 PCs of all genes); and pertscan on its selected genes. 
+
+b, Perturbations called ( q < 0.05 , pooled over cell types or conditions) by the E-test, the shared-space ablation and pertscan. 
+
+c, Fraction of the mean expression change for each gene-targeting perturbation (squared norm) retained in the E-test’s 50-PC space, by call category; n, number of pairs. Boxes, median and interquartile range (IQR); whiskers, 1.5 ×IQR; categories with fewer than ten tests, dots. Dotted line, noise level: median fraction for the mean difference between a random control group of the same size as the guide-labeled group and the remaining controls. d, Recall of external positives (lines, exact Clopper–Pearson 95% CIs): Santinha, the 12 validated effects across four targets and three cell types; Frangieh, 77 of 217 genes tested in the untreated condition that were depleted between days 7 and 14 in the authors’ fitness screen; Replogle essential, 458 perturbations with a strong growth defect (growth phenotype γ < −0.2) in an independent CRISPR interference screen, of 884 measured. ∆,pertscan − E-test, with a paired, stratified bootstrap 95% CI (B = 10,000). 
+
+38 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint 0.8 1.0 1.2 1.4 perturbation score 
+
+> 0.0 0.2 0.4 0.6 0.8 1.0 pseudo-posterior
+
+Santinha    
+
+> CRPS gpAE-CRPS NB-VAE gpAE-NB
+
+Replogle essential                     
+
+> CRPS gpAE-CRPS NB-VAE gpAE-NB controls and other cells Santinha Shi Frangieh Replogle essential Replogle genome-wide −0.4 −0.2 0.0 0.2 0.4 0.6 0.8 1.0
+> Spearman ρ, perturbation score vs pseudo-posterior (gpAE-NB)
+> ND weak mid strong Santinha Shi Frangieh Replogle essential Replogle genome-wide −0.4 −0.2 0.0 0.2 0.4 0.6 0.8 1.0
+> Spearman ρ, perturbation score vs pseudo-posterior (gpAE-CRPS)  ND weak mid strong gpAE-NB − NB-VAE −0.6 −0.4 −0.2 00.2 0.4 0.6
+> Δ Spearman ρ (perturbation score vs pseudo-posterior)
+> Santinha weak 3, mid 5, strong 4; ND 72 gpAE-CRPS − CRPS −0.75 −0.5 −0.25 00.25 0.5 0.75
+> Δ Spearman ρ (perturbation score vs pseudo-posterior)
+> gpAE-NB − NB-VAE
+> Shi weak 152, mid 119, strong 101; ND 4921 gpAE-CRPS − CRPS
+> gpAE-NB − NB-VAE
+> Frangieh weak 69, mid 19, strong 14; ND 528 gpAE-CRPS − CRPS
+> gpAE-NB − NB-VAE
+> Replogle essential weak 163, mid 298, strong 736; ND 408 gpAE-CRPS − CRPS
+> gpAE-NB − NB-VAE
+> Replogle genome-wide weak 1831, mid 1139, strong 1125; ND 4821 gpAE-CRPS − CRPS
+> ND weak mid strong
+
+abcExtended Data Fig. 3: gpAE pseudo-posteriors and per-cell perturbation response in the five datasets. a , UMAPs 54 
+
+of the latent spaces of CRPS, gpAE–CRPS, NB–VAE and gpAE–NB for Santinha and Replogle essential (one UMAP per model, fitted on all cells; Replogle essential shows the same 40,000 randomly drawn cells in every column, Santinha all 38,941). Top rows: perturbation score (mean absolute control-standardized expression over the pair’s top 25 Wilcoxon genes, own target removed; clipped to 0.8–1.4) of arrayed-validated pairs (Santinha) or ED pairs (Replogle essential); control cells and other pairs gray. Bottom rows: pseudo-posterior of every cell from the per-perturbation nnNU classifier (for CRPS and NB–VAE, the same classifier trained on their latent space). b, For each perturbation, Spearman correlation across its guide-labeled cells between a cross-fitted perturbation score (top 50 Welch genes learned on the other half of those cells, standardized by held-out controls; Methods) and the pseudo-posterior of gpAE–NB (left) or gpAE–CRPS (right), by tier: ND, and detected perturbations by Wilcoxon DEG count (weak ≤5, mid 6–49, strong ≥50); Santinha, the 12 validated effects are grouped by DEG count and the other 72 tests are labeled ND. c, For each perturbation, the correlation of b for gpAE minus that for its unweighted counterpart, gpAE–NB − NB–VAE (top) and gpAE–CRPS − CRPS (bottom). Both pseudo-posteriors of a contrast come from the same classifier trained on each model’s latent space. b,c, Boxes, median, interquartile range and 5th–95th percentiles across perturbation tests; dots, individual tests (at most 400 per box in b and 300 in c, drawn at random); groups of fewer than six tests, dots and median tick. All panels, one training seed per model. 
+
+39 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint 0.0 0.2 0.4 0.6 0.8 1.0 0.0 0.2 0.4 0.6 0.8 1.0                                                                                                               
+
+> Precision
+> 0.0 0.2 0.4 0.6 0.8 1.0 0.0 0.2 0.4 0.6 0.8 1.0 0.0 0.2 0.4 0.6 0.8 1.0 0.0 0.2 0.4 0.6 0.8 1.0
+> Precision
+> 0.0 0.2 0.4 0.6 0.8 1.0 0.0 0.2 0.4 0.6 0.8 1.0 0.0 0.2 0.4 0.6 0.8 1.0
+> Recall
+> 0.0 0.2 0.4 0.6 0.8 1.0
+> Precision
+> 0.0 0.2 0.4 0.6 0.8 1.0
+> Recall
+> 0.0 0.2 0.4 0.6 0.8 1.0
+> Recall
+> ℓ2Energy Silhouette Shi Frangieh Replogle genome-wide
+> gpAE-NB gpAE-CRPS NB-VAE CRPS MSE-AE scVI-NB scVI-ZINB contrastiveVI PCA UCE TranscriptFormer STATE chance
+> gpAE-NB −NB-VAE
+> strong mid weak
+> gpAE-CRPS −CRPS
+> strong mid weak
+> Shi Santinha Frangieh† Replogle essential Replogle genome-wide Δ AUPRC (95% CI)
+> 0+0.10 +0.20 +0.30 −0.40 0+0.40 −0.25 0+0.25 +0.50 0+0.04 +0.08 −0.05 0+0.05 +0.10
+> ℓ2Silhouette CI above 0 CI below 0 CI covers 0 both AUPRC ≥ 0.999
+> gpAE-NB −scVI-NB gpAE-CRPS −scVI-NB gpAE-NB −NB-VAE gpAE-CRPS −NB-VAE gpAE-NB −CRPS gpAE-CRPS −CRPS
+> Energy Shi Santinha Frangieh Replogle essential Replogle genome-wide Δ AUPRC (95% CI)
+> 0+0.06 +0.12 +0.18 0+0.08 +0.16 +0.24 −0.06 0+0.06 +0.12 0+0.002 +0.004 +0.006 0+0.015 +0.030 all cells top 50% of cells by perturbation score both AUPRC ≥ 0.999
+
+abcExtended Data Fig. 4: Latent-space benchmark: precision–recall curves, weighting contrasts by tier and separation on responding cells. a , Precision–recall curves of the permutation-calibrated ℓ2, energy-distance and silhouette statistics ( z-scores against size-matched random groups of guide-labeled cells) for all perturbations tested in Shi, Frangieh and Replogle genome-wide. Mean over five seeds; PCA and the foundation models (UCE, TranscriptFormer, STATE), single fits. Dotted line, chance. All datasets, and receiver operating characteristic curves: Supplementary Fig. 4. b, Difference in AUPRC, gpAE–NB − NB–VAE and gpAE–CRPS − CRPS, for ℓ2 distance (squares) and silhouette (triangles), per tier (each tier’s positives against all negatives; Santinha, 4 strong, 5 mid and 3 weak validated effects); for energy distance, see Fig. 4b. Points, difference of five-seed means; lines, 95% CIs from a two-level bootstrap over perturbation tests (within tiers) and seeds (B =
+
+10,000). Filled, CI above 0; open, CI covers 0; red, CI below 0; gray diamonds, both methods reach AUPRC ≥ 0.999 . †, on Frangieh, gpAE–NB’s silhouette AUPRC is 0.19 lower on cells withheld from training (Supplementary Table 7), so its silhouette gain there is partly in-sample. c, Energy-distance AUPRC differences of gpAE–NB and gpAE–CRPS against scVI–NB, NB–VAE and CRPS, on all cells (gray) and on the top-scoring half of the cells assigned to each perturbation (blue), all five datasets. Points, difference of five-seed means; lines, 95% CIs as in b, with the same bootstrap draws in both settings; gray diamonds, both methods reach AUPRC ≥ 0.999 . The cells assigned to each perturbation, and those in each random null group, were split into two folds and ranked within each fold by a perturbation score on the 25 genes most changed in the other fold; the top half was kept, the same cells for every method. 
+
+40 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint top 10 top 50 top 100 DE evidence ratio Welch Wilcoxon       
+
+> gpAE-Welch
+> 1.87 2.05
+> 2.33
+> 1.67 1.81
+> 2.10
+> 1.59 1.71
+> 2.00
+> L4-5 IT CTX Welch Wilcoxon
+> gpAE-Welch
+> 1.77 2.04
+> 2.20
+> 1.57 1.73
+> 1.96
+> 1.49 1.61
+> 1.85
+> Pvalb Welch Wilcoxon
+> gpAE-Welch
+> 2.28 2.47
+> 2.61
+> 1.91 2.04
+> 2.19
+> 1.77 1.88
+> 2.03
+> TH Prkcd
+> Shi
+> Welch Wilcoxon
+> gpAE-Welch
+> 2.64 2.86
+> 4.61
+> 1.91 2.03
+> 2.93
+> 1.72 1.81
+> 2.49
+> Deep layer Welch Wilcoxon
+> gpAE-Welch
+> 7.40
+> 8.70
+> 8.68 4.29 5.02
+> 5.24
+> 3.65 4.16
+> 4.53
+> Interneurons Welch Wilcoxon
+> gpAE-Welch
+> 1.86 1.99
+> 2.78
+> 1.46 1.54
+> 1.96
+> 1.36 1.42
+> 1.75
+> Sup. layer
+> Santinha
+> top 10 top 50 top 100 DE evidence ratio Welch Wilcoxon
+> gpAE-Welch
+> 1.52
+> 1.62
+> 1.33 1.32
+> 1.37
+> 1.22 1.26
+> 1.30
+> 1.18 untreated Welch Wilcoxon
+> gpAE-Welch
+> 4.88 5.07
+> 5.15
+> 3.75
+> 3.93
+> 3.63 3.03
+> 3.19
+> 2.86 IFN-γ Welch Wilcoxon
+> gpAE-Welch 6.54
+> 5.40 4.93
+> 4.16
+> 3.83 3.13
+> 3.15
+> 3.01 2.43 co-culture
+> Frangieh
+> Welch Wilcoxon
+> gpAE-Welch
+> 5.09
+> 6.21
+> 5.23 4.39
+> 5.59
+> 4.41 4.00
+> 5.06
+> 4.00 all
+> Replogle essential
+> 0.5 0.75 1Santinha Shi Replogle essential Frangieh Mixscape + Wilcoxon 0.5 0.75 1Mixscape-weighted Welch
+
+top-50 DE evidence ratio, gpAE-Welch relative to Mixscape (gpAE-NB)          
+
+> 535 65 95 050 100 150
+> cells Mixscape calls KO (of 150 per arm)
+> no-effect arms (0 planted cells) positive arms (90 planted cells) 535 65 95 0110 10 2
+> 10 3
+> false-positive genes (no-effect arms)
+> 535 65 95 0.00 0.25 0.50 0.75 1.00
+> average precision, planted DE genes (positive arms)
+
+Interneurons in pseudo-perturbation (%)  
+
+> Mixscape + Wilcoxon gpAE-Welch
+
+ab cExtended Data Fig. 5: Pseudo-posterior-weighted gene testing per partition, and comparison with Mixscape. a, Pooled top-L DE evidence ratio (mean top-L − log 10 p of detected over undetected pairs; Santinha, 12 arrayed-validated over 72 other pairs) per cell type or condition for unweighted Welch, Wilcoxon and gpAE–Welch (gpAE–NB; mean of five seeds); bold, highest. b, Top-50 DE evidence ratio of gpAE–Welch divided by that of Mixscape + Wilcoxon (Wilcoxon test of Mixscape’s knockout cells, or all cells if none) and of Mixscape-weighted Welch, pooled per dataset; below 1, Mixscape higher; 95% CIs, seed × pair bootstrap. c, Mixscape on the composition shift: knockout-classified cells per 150-cell pseudo-perturbation (dotted line, 90 planted cells), and false-positive genes and average precision of the planted program for Mixscape + Wilcoxon and gpAE–Welch; other tests, Fig. 5d. Dashed line, control composition (35%); points, mean over pseudo-perturbations and, where seed-dependent, three seeds; bars, range. 
+
+41 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint 0 1 2−0.01 0.00 0.01 
+
+> CRPS advantage ΔW 1
+
+Shi   
+
+> 024−0.02 0.00 0.02 0.04
+
+Santinha    
+
+> 0.0 0.5 1.0 1.5 −0.02 −0.01 0.00 0.01
+
+Frangieh    
+
+> 0.0 0.5 1.0 1.5 −0.02 −0.01 0.00 0.01
+
+Replogle essential   
+
+> 012−0.02 −0.01 0.00 0.01
+
+Replogle genome-wide 
+
+> −1.5 −1.0 −0.5 0.0 0.5 log 10  mean expression
+
+NB error in the fraction of cells with zero counts (percentage points)    
+
+> CRPS vs NB-VAE (binned median) 00.25 0.5 0.75 Shi Santinha Frangieh Replogle essential Replogle genome-wide
+
+Spearman ρ with ΔW 1    
+
+> zero-fraction error spread of non-zero values CRPS vs NB-VAE gpAE-CRPS vs gpAE-NB 0.5 0.75 11.25
+> gpAE-CRPS CRPS gpAE-NB NB-VAE scVI-NB scVI-ZINB
+
+zero-fraction error (pp)              
+
+> Shi Santinha Frangieh Replogle essential Replogle genome-wide mean of datasets median, range 0123012density
+> NAP1L1 Replogle essential 0.01 0.03 0.01 zero fraction ΔW 1-0.020 024601
+> Erbb4 Santinha 0.26 0.27 0.26 zero fraction ΔW 1-0.046 NB-VAE better
+
+log-normalized expression   
+
+> original CRPS NB-VAE
+
+ab c dExtended Data Fig. 6: Comparison of the hurdle–CRPS and negative-binomial decoders. Reconstructions from hurdle–CRPS decoders are renormalized to 10,000 counts per cell (CP10K); five fits per method and dataset; comparisons use all 25 cross-seed pairs of fits. a, Per gene, Wasserstein advantage of CRPS over the architecture- and training-matched NB–VAE ( ∆W1 = W NB 1 − W CRPS 1 ; median over pairs) against the NB–VAE error in the fraction of cells with zero counts (absolute difference from the observed zero fraction; median over five fits), colored by log 10 mean expression; line, binned medians. 
+
+b, Spearman ρ of ∆W1 with the NB model’s zero-fraction error (filled) and with its error in the spread of non-zero values (open; absolute log ratio of their standard deviations), for CRPS versus NB–VAE (black) and gpAE–CRPS versus gpAE–NB (blue); median and range over pairs. c, Mean absolute error of the per-gene zero fraction (marker, median of five fits per dataset; line, range; bar, mean over datasets). scVI–NB and scVI–ZINB are external baselines (architecture, capacity and training differ). MSE-AE (43–61 percentage points) is off scale. d, Genes that NB–VAE reconstructs better, one fit per model (40 bins; first bin, zeros): CRPS adds zeros ( NAP1L1 ), or both match the zero fraction and NB fits the non-zero values better ( Erbb4 ). ∆W1,median over pairs. 
+
+42 
+
+.CC-BY-NC 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 11, 2026. ;https://doi.org/10.64898/2026.12.09.772780 doi: bioRxiv preprint

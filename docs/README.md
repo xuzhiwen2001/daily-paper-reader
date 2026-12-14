@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-02 ~ 2026-12-11</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-05 ~ 2026-12-14</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 8 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 5 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>5</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>3</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>2</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-11 18:44:15 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-14 04:18:35 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,9 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>8篇文献日报已收官：精读5篇、速读3篇，聚焦虚拟细胞、空间组学与单细胞扰动分析。</p>
-<p>最值得看的是两篇10分精读——FlashCellGemma 的“单次logit读出+保形校准”，以及 HERO-ST 的“结构条件空间传播预测空间基因表达”。</p>
-<p>普通读者可先读这两篇满分工作，再按兴趣速读单细胞prime editing、轨迹风险传播或PerturbNMF。</p>
+<p>本期汇总5篇文献、精读3篇速读2篇，主线锁定CAR-T单细胞扰动预测与AML零样本建模。最值得看的是10.0分的CAR-CellGemma和9.0分的LeukoFlux：前者把单细胞扰动与CAR-T疗效预测打通，后者用零样本扰动建模药物敏感性与CAR-T priming。建议普通读者先读这两篇精读，再速览CRISPR筛选基因优先级与因果推断综述，建立“预测—因果证据”的阅读框架。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -80,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">5 篇</strong>
+    <strong class="dpr-home-dashboard-count">3 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="FlashCellGemma: Single-Pass Logit Readout and Conformal Calibration for Autoregressive Virtual-Cell Models">FlashCellGemma: Single-Pass Logit Readout and Conformal Calibration for Autoregressive Virtual-Cell Models</span></li><li><span class="dpr-home-dashboard-paper-title" title="HERO-ST: structure-conditioned spatial propagation for histology-based prediction of spatial gene expression">HERO-ST: structure-conditioned spatial propagation for histology-based prediction of spatial gene expression</span></li><li><span class="dpr-home-dashboard-paper-title" title="Morphology-Guided Conditional Autoregressive Negative Binomial Models for Predicting Spatial Gene Expression from Histology">Morphology-Guided Conditional Autoregressive Negative Binomial Models for Predicting Spatial Gene Expression from Histology</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Single-cell perturbation and outcome prediction in CAR-T therapy with CAR-CellGemma">Single-cell perturbation and outcome prediction in CAR-T therapy with CAR-CellGemma</span></li><li><span class="dpr-home-dashboard-paper-title" title="LeukoFlux: Zero-Shot Perturbation Modeling for Drug Sensitivity and CAR-T Priming in AML">LeukoFlux: Zero-Shot Perturbation Modeling for Drug Sensitivity and CAR-T Priming in AML</span></li><li><span class="dpr-home-dashboard-paper-title" title="Diagnosing and Mitigating Uneven Response-Space Recovery in Yeast Gene-Deletion Phenotype Prediction">Diagnosing and Mitigating Uneven Response-Space Recovery in Yeast Gene-Deletion Phenotype Prediction</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>3</strong></span><span class="dpr-home-dashboard-tag">spatial-gene <strong>2</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>3</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -93,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">3 篇</strong>
+    <strong class="dpr-home-dashboard-count">2 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Single-cell prime editing for high-resolution phenotyping of variant effects">Single-cell prime editing for high-resolution phenotyping of variant effects</span></li><li><span class="dpr-home-dashboard-paper-title" title="Treatment-aware multiscale graph neural networks for trajectory-informed risk propagation in single-cell transcriptomics">Treatment-aware multiscale graph neural networks for trajectory-informed risk propagation in single-cell transcriptomics</span></li><li><span class="dpr-home-dashboard-paper-title" title="PerturbNMF: Scalable inference, analysis, and annotation of gene programs from Perturb-seq experiments">PerturbNMF: Scalable inference, analysis, and annotation of gene programs from Perturb-seq experiments</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Perturbation-specific gene prioritization improves effect detection and representation learning for heterogeneous CRISPR screens">Perturbation-specific gene prioritization improves effect detection and representation learning for heterogeneous CRISPR screens</span></li><li><span class="dpr-home-dashboard-paper-title" title="Deep Learning and Causal Inference in Preclinical Drug Discovery: From Prediction to Causal Evidence">Deep Learning and Causal Inference in Preclinical Drug Discovery: From Prediction to Causal Evidence</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>3</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>2</strong></span></div>
 </section>
 </div>
 
