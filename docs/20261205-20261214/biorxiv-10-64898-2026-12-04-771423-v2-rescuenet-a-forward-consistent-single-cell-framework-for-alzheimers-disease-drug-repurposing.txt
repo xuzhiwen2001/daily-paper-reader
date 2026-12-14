@@ -1,0 +1,755 @@
+Title: 81906834
+
+URL Source: https://www.biorxiv.org/content/10.64898/2026.12.04.771423v2.full.pdf
+
+Number of Pages: 23
+
+Markdown Content:
+# RescueNet: A Forward-Consistent Single-Cell Framework for Alzheimer’s Disease Drug Repurposing 
+
+Zhuoming Li 1,2,∗, Yung-Hua Wang 1, David Shostak 1,3, Min Xie 1,Yaqiao Li 1,4, Qing Xu 1, Tenzing Choenyi 1, and Yadong Huang 1,2,3,4,5,∗ 
+
+> 1Gladstone Institute of Neurological Disease, Gladstone Institutes, San Francisco, CA, USA
+> 2Graduate Program in Biological and Medical Informatics, UCSF; 3Neuroscience Graduate Program, UCSF
+> 4Gladstone Center for Translational Advancement, Gladstone Institutes, San Francisco, CA, USA
+> 5Departments of Neurology and Pathology, University of California, San Francisco, CA, USA
+> ∗
+
+Correspondence: zhuoming.li@gladstone.ucsf.edu , yadong.huang@gladstone.ucsf.edu 
+
+Abstract 
+
+Single-cell brain atlases enable Alzheimer’s disease (AD) drug repurposing through a three-step chain: model disease from donor transcriptomes, extract gene-level weights as a disease signature, and search for compounds whose transcriptional effects reverse it. However, classifiers trained purely for prediction can assign large, sign-inverted weights to genes that merely cancel correlated noise, making a harmful compound look like a therapeutic candidate. We present RescueNet , a four-stage framework built on forward consistency : a gene’s weight is retained only when its sign agrees with how that gene’s expression actually changes with disease. We apply RescueNet to 2,082 cortical donors across six cohorts, curated to 1,906 non-overlapping donors with known APOE genotypes. In Stage 1 (disease model-ing) , pooling all genotypes with APOE4 allele count as an input—rather than mod-eling carriers separately—reaches 0.842 cross-validated and 0.801 held-out-cohort AUROC ( 0.838 and 0.793 when combined with Geneformer V2 embeddings, which lead held-out-cohort APOE4 -carrier transfer at 0.762 ). In Stage 2 (gene attribution) , estimating each cell type’s gene weights from Geneformer-predicted disease severity in the remaining cell types makes gene rankings 2.6× more repro-ducible across cohorts (Spearman 0.564 vs. 0.221 ), while a sign-agreement filter corrects the input gradients of a 12-network ensemble trained on diagnosis and neuropathology. In Stage 3 (perturbation translation) , mapping compound signa-tures from cancer cell lines to neural and gliosarcoma cells before scoring improves agreement with measured responses 1.42 ×–2.15 × over direct transfer. In Stage 4 (multi-endpoint evaluation) , without using clinical outcomes during training, sign-agreement filtering lifts separation of protective from risk-associated drugs against electronic health record (EHR)-derived AD risk from 0.46 to 0.67 AUROC (p = 0 .003 ), matching models trained directly on EHR outcomes ( 0.666 –0.682 )and scoring numerically above official CMap ( 0.67 vs. 0.55 on 90 matched drugs, 
+
+p = 0 .11 ). 
+
+1 Introduction 
+
+Alzheimer’s disease (AD) remains an urgent therapeutic challenge: approved anti-amyloid mono-clonal antibodies offer modest cognitive slowing with imaging-abnormality risks, and the clinical pipeline remains sparse in non-amyloid mechanisms [Cummings et al., 2024]. A primary obstacle is cellular and genetic heterogeneity. The APOE4 allele is the strongest common genetic risk factor for late-onset AD [Corder et al., 1993, Farrer et al., 1997, Neu et al., 2017, Liu et al., 2013], perturbing distinct molecular programs across excitatory and inhibitory neurons [Zalocusky et al., 2021], astro-
+
+Preprint. 
+
+remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint RescueNet: Auditing and Fixing Forward-Inconsistent Attribution in Single-Cell AD Drug Repurposing  
+
+> Stage 1: Disease Modeling
+> 2,082 donors (6 cohorts) curated to 1,906 (1,459 all 7 cell types) • Pooled genotypes + APOE4 dose • RescueNet-12 (1,625 labeled; diagnosis + neuropathology)
+> CV 0.842 | held-out cohort 0.801 RescueNet-12: 0.814 / ρ=0.647
+> Audit: Pooling + dose wins 20/20 vs. strati fi cation across all views; eliminates 0.530 intercept artifact
+> Stage 2: Gene Attribution
+> Forward-consistent gene weights across 7 cortical cell types: • Pred-Haufe & target-gated fi lter (removes suppressor genes) • Cross-cell-type GF LOCtO weights
+> 2.6× 4-cohort stability (0.564) 6/7 CRISPRi (z=+1.79 vs -1.06 Mic)
+> Audit: 5 scFMs rank 8.8–15.9; 18,990 exact del cos=0.12 (4.2–62.6×); LOCO-OOF |s| drops to 0.160
+> Stage 3: Translation Audit
+> 1,089 LINCS compounds mapped to CNS cell-line responses: • Dual Ridge/kernel 10k-BING (NEU / NPC / gliosarcoma GI1) • Sign-corrected WTCS & cosine
+> 1.42×–2.24× pro fi le r over copy Non-LM shrinkage hurts 10k EHR
+> Audit: Fixed WTCS −ds→+ds bug; heuristic drops to 0.445 AUROC; Ridge nDCG@50 swings 0.64→0.01
+> Stage 4: Multi-Endpoint Evaluation
+> Zero EHR / tau supervision: • 316 EHR sHR (221 non-oncology) • 226 Touchstone vs. CMap • 85 iPSC AD neuron pTau drugs • 7 iPSC neuron CRISPRi screens
+> Prot/Risk 0.673 (non-oncology 0.713) Pred-Haufe 0.601 | Forward-t 0.627
+> Audit: 5,000-resample bootstrap; legacy 792 DEG 28/50 cyto bias; non-oncology & linear-CV bounds
+
+Figure 1: RescueNet four-stage framework and diagnostic audit. Top cards summarize Res-cueNet’s end-to-end pipeline from multi-cohort snRNA-seq atlases to external clinical and functional validation (evaluated without clinical or screen supervision); bottom dashed strips highlight the failure modes diagnosed and fixed at each stage. cytes and microglia [TCW et al., 2022], oligodendrocytes [Blanchard et al., 2022], and vasculature [Montagne et al., 2020]. Population-scale single-nucleus RNA sequencing (snRNA-seq) atlases [Mathys et al., 2019, 2023, Gabitto et al., 2024, Fullard et al., 2025, Lau et al., 2020, Zhou et al., 2020, Allen et al., 2016] now enable cell-type-resolved computational drug repurposing via transcriptional reversal against the Connectivity Map (CMap/L1000) [Lamb et al., 2006, Subramanian et al., 2017, Sirota et al., 2011, Chen et al., 2017, Rodriguez et al., 2021, Taubes et al., 2021, Li et al., 2025]. Yet building a reliable end-to-end machine-learning pipeline from single-cell patient atlases to ranked repurposing candidates exposes four tightly coupled failure modes. In Stage 1 (disease modeling) , prior studies often discard non-carrier donors via genotype stratification or evaluate single-cell foundation models (scFMs) only under random-split cross-validation (CV), omitting cross-cohort tests and strong pseudobulk baselines [Kedzierska et al., 2025, Ahlmann-Eltze et al., 2025, Wenteler et al., 2025]. In Stage 2 (gene attribution) , extracting causal gene weights from frozen embeddings or deep classifiers suffers from Rashomon non-identifiability [Breiman, 2001]—where equally accurate classifiers assign conflicting gene weights in low-effective-rank spaces—alongside 
+
+backward-model suppressor artifacts [Haufe et al., 2014] and untested first-order linearizations of multi-layer transformer token deletion. In Stage 3 (perturbation translation) , L1000 profiles come mostly from proliferating cancer lines rather than post-mitotic brain cells [Subramanian et al., 2017], while enrichment sign conventions and heuristic weights can silently invert rankings. Finally, in 
+
+Stage 4 (multi-endpoint evaluation) , top-K ranking metrics [Järvelin and Kekäläinen, 2002] on sparse electronic health record (EHR) outcomes suffer from high variance, enrichment of cytotoxic oncology drugs, and uncalibrated observational signal-to-noise limits. We introduce RescueNet (Figure 1), a principled four-stage framework pairing leakage-free methods at every stage with rigorous empirical audits and transparent performance bounds. Its organizing principle is forward consistency : a gene weight is trusted only when its sign agrees with the direction in which that gene’s expression changes with disease. Stages 1–3 rely exclusively on human brain transcriptomes and perturbation profiles, holding out all clinical EHR outcomes and experimental tau assays strictly for external evaluation; throughout, compounds are analyzed by mechanism-of-action (MOA) class [Corsello et al., 2017] without naming individual drugs. Our four contributions are: 1. Genotype- and pathology-aware multicenter disease modeling (Stage 1). Starting from 2,082 cortical snRNA-seq donors across six cohorts, we curate a verified non-overlapping registry of 1,906 donors with known APOE genotypes ( 1,459 with clinical diagnosis and all seven cell types across five cohorts). Pooling genotypes with APOE4 allele dose and out-of-fold (OOF) head standardization beats genotype stratification in 20/20 repeats across every representation: raw pseudobulk reaches 0.842 CV AUROC and 0.801 five-cohort donor-weighted leave-one-cohort-out (LOCO) AUROC (vs. 0.729 /0.710 for demographics plus APOE4 alone), while a 50:50 raw-plus-Geneformer V2 ensemble reaches 0.838 CV and 0.793 LOCO AUROC and leads held-out-cohort APOE4 -carrier transfer at 0.762 . In parallel, a 12-network multi-task ensemble 2
+
+remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint trained jointly on clinical diagnosis ( n = 1 ,504 ) and quantitative neuropathology ( n = 1 ,580 )achieves 0.814 OOF clinical AUROC and Spearman ρ = 0 .647 pathology correlation. 2. Unified attribution theory, 5-scFM and exact-deletion audits, and two forward-consistent attribution methods (Stage 2). Proposition 1 formalizes low-rank Rashomon instability, exact finite-regularization Haufe suppressor elimination, and unbiased cross-context recovery. Auditing all five frozen scFMs (512–3,072-d) alongside 18,990 exact 12-layer Geneformer V2 token deletions exposes universal low effective rank ( 8.8–15 .9), out-of-cohort attribution collapse (0.160 ), and poor linearization fidelity (cosine 0.122 , 4.2×–62 .6× norm error). Replacing linearized deletion with Geneformer leave-one-cell-type-out ( LOCtO ) meta-analysis on the curated cohort ( n = 1 ,504 ) raises four-cohort gene-ranking stability 2.6× (0.221 → 0.564 ) and enriches 6/7 human iPSC neuron CRISPRi tau screens at unadjusted BH-FDR < 0.05 [Samelson et al., 2026]; although continuous expression control reduces individual screens to 0/7 two-sided FDR, neuronal weights retain 7/7 positive adjusted slopes (mean z = +1 .79 vs. −1.06 for microglial negative controls). On the 12-network multi-task ensemble, Haufe forward concordance outperforms unfiltered gradients by +0 .212 protective-vs.-risk EHR AUROC ( 0.673 vs. 0.461 ,
+
+p = 0 .003 ) and +0 .193 on non-oncology protective-vs.-risk drugs ( 0.713 vs. 0.521 , p = 0 .009 ), while scoring numerically above official CMap on matched Touchstone drugs ( 0.671 vs. 0.552 ,
+
+n = 90 , p = 0 .11 ). 3. 10,174-gene neural/glial translation, nonlinear/gating benchmark, and scoring audits (Stage 3). Benchmarking dual-form Ridge, RBF and Poly-2 kernel Ridge, Residual Bottleneck MLPs, and CV-predictability gating maps cancer L1000 signatures to iPSC neuron ( NEU ), neural pro-genitor ( NPC ), and gliosarcoma ( GI1 ) Best Inferred Gene (BING) spaces, improving agreement 
+
+1.42 ×–2.24 × over direct copying. Diagnosing mixed downstream transfer shows that nonlinear kernels improve 10k-gene CV correlation yet still suffer non-landmark shrinkage in predicted neuronal space, whereas landmark restriction and predictability gating restore EHR discrimination and gliosarcoma translation yields nominal 85-drug pTau correlation ( ρ = +0 .237 , p = 0 .029 ;multi-model q > 0.05 ) [van der Kant et al., 2019]. We also fix a weighted connectivity-score (WTCS) double-negation bug, quantify cytotoxic oncology dominance in differential-expression (DEG) baselines, and measure top-50 ranking (nDCG) instability. 4. Directly EHR-supervised linear references and sensitivity bounds (Stage 4). Benchmarking directly EHR-supervised linear classifiers across four L1000 representations ( 0.499 –0.579 full-316; 0.666 –0.682 protective-vs.-risk; 0.506 –0.569 non-oncology CV) shows that RescueNet— trained without clinical-outcome supervision—matches directly supervised linear baselines on protective-vs.-risk drugs ( 0.673 ) and surpasses them on non-oncology contrasts ( 0.603 over-all, 0.713 protective-vs.-risk), while documenting therapeutic-domain and cohort-composition sensitivity. 
+
+2 The RescueNet Four-Stage Framework 
+
+2.1 Unified Multi-Cohort Brain Registries and Zero-Supervision Boundary 
+
+We harmonize cortical snRNA-seq data across seven major cell types C =
+
+{Ast , Exc , Inh , Mic , Oli , Opc , Vas } (Supplementary Methods S1 and Supplementary Table S1), organized into a primary curated registry and two secondary diagnostic registries: (i) Primary curated multi-cohort registry ( N = 1 ,906 from 2,082 donors across six cohorts). 
+
+Starting from 2,082 harmonized cortical donors across PsychAD/NPS-AD ( 1,488 ) [Fullard et al., 2025], ROSMAP/Mathys 2023 ( 427 ) [Mathys et al., 2023], SEA-AD ( 84 ) [Gabitto et al., 2024], Mayo-GSE237718 ( 56 ) [Allen et al., 2016], Lau 2020 ( 19 ) [Lau et al., 2020], and Zhou 2020 ( 8) [Zhou et al., 2020], we apply a two-step curation before any modeling: (a) removing all 146 PsychAD donors carrying Rush R* identifiers that cannot be cross-checked locally against ROSMAP, guaranteeing verified zero overlap between PsychAD/NPS-AD and ROSMAP; and (b) removing 30 remaining donors with unknown APOE genotype. Cross-source identity auditing confirms zero residual duplicates across the resulting N = 1 ,906 donors ( 1,314 
+
+NPS-AD from Mount Sinai MSSM and HBCC , 425 Mathys/ROSMAP, 84 SEA-AD, 56 Mayo, 19 
+
+Lau, 8 Zhou; 967 female, 939 male; all six APOE genotypes: 1,043 ε3/ε 3, 484 ε3/ε 4, 235 
+
+ε2/ε 3, 90 ε4/ε 4, 42 ε2/ε 4, 12 ε2/ε 2). 3
+
+> remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint
+
+Of these 1,906 donors, 1,504 have a clinical AD diagnosis ( 686 AD, 818 control) and 1,580 
+
+have harmonized quantitative neuropathology scores. Requiring both a clinical diagnosis and observations in all seven cell types yields N = 1 ,459 complete-context donors ( 662 AD, 797 
+
+control; 494 APOE4 carriers, 965 non-carriers) across five disjoint LOCO cohorts ( NPS-AD 
+
+1,011 , Mathys2023 289 , SEA-AD 84 , Mayo 56 , Lau 19 ; none of the 8 Zhou donors has all seven cell types). All primary Stage 1 pooled and LOCO models (raw pseudobulk and frozen Geneformer V2 embeddings across 2.79 × 10 6 cells), Stage 2 cross-context LOCtO weights (n = 1 ,504 ), and our 12-network multi-task RescueNet v2 ensemble ( N = 1 ,906 ; per-cell-type 2-layer 256-d MLPs feeding a 2-layer 8-head cross-cell-type Transformer under masked clinical BCE plus 0.5× pathology Huber loss; Supplementary Methods S2) are trained and evaluated on this unified curated registry. (ii) Secondary foundation-model audit registries ( N = 792 and APOE4 N = 427 /419 ). Two earlier curated subsets are retained exclusively for secondary foundation-model diagnostics: the zero-overlap 792-donor registry ( 422 /422 MSSM, 0 Rush R* ) for the 18,990 exact 12-layer Geneformer V2 token-deletion audit and the 745-donor baseline sensitivity check, and the APOE4 -carrier stratum ( N = 427 ; strictly deduplicated N = 419 removing 8 cross-study Mathys 2019 ROSMAP duplicates, leaving all five scFM AUROCs invariant within 
+
+∆ ∈ [−0.014 , +0 .003] ; Supplementary Table S9) for the five-foundation-model comparison. Across all registries, Stages 1–3 use brain transcriptomes and perturbation profiles exclusively; clinical EHR, pTau-screen, and CRISPRi labels enter only at Stage 4 evaluation. 
+
+2.2 Stage 1: Disease Modeling 
+
+For each donor i and cell type c ∈ C , we construct two donor-level representations: mean-pooled 768-d frozen Geneformer V2 ( GF V2 ) embeddings zi,c ∈ R768 [Theodoris et al., 2023, Chen et al., 2024] and pseudobulk log(1 + CPM ) expression xi,c ∈ RG [Squair et al., 2021]. Within each training fold, a class-balanced L2-regularized linear probe on feature vector ϕi,c ∈ { zi,c , xi,c } produces cell-type scores si,c = v⊤ 
+
+> c
+
+ϕi,c + bc. Crucially, we standardize each head’s OOF predictions strictly using training-fold moments ( ˜si,c = ( si,c − μtr  
+
+> c
+
+)/σ tr  
+
+> c
+
+) before fitting the donor-level logistic gate, preventing fold-intercept drift across small stratified subgroups (Supplementary Table S2). On identical OOF-standardized heads, we compare four gating designs: Genotype-blind , Pooled + dose (adding APOE4 allele count ai ∈ { 0, 1, 2}), Pooled + interaction (adding ai ˜si,c ), and True stratified (fitting separate heads and gates per genotype stratum). We also evaluate a fixed 50:50 
+
+Raw (C = 10 −4) + GF V2 (C = 0 .1) ensemble ( Raw + GF V2 ), non-transcriptomic demograph-ics/ APOE4 baselines, and a 250-fold ( 50 × 5) pure-molecular Joint Multicellular Stability-Selected ensemble ( JM-SHC ) jointly predicting clinical AD and pathology without demographics [Meinshausen and Bühlmann, 2010] (Supplementary Methods S4). 
+
+2.3 Stage 2: Gene Attribution 
+
+Backward discriminative weights vc (or neural input gradients gi,c = ∇xi,c fθ (xi)) can assign large, sign-flipped coefficients to suppressor genes that cancel correlated noise rather than reflecting true disease-associated expression shifts [Haufe et al., 2014]. For a linear cell-type model with head score ˆyi,c = v⊤ 
+
+> c
+
+xi,c , the corresponding forward activation pattern is proportional to the generative covariance: 
+
+afwd  
+
+> c
+
+∝ ΣX,c vc = Cov( xi,c , ˆyi,c ). (1) We unify all three Stage 2 failure modes and remedies in a linear latent factor model xc = acy +
+
+Bcu + ϵc with Var( y | u) = σ2
+
+> y|u
+
+, E[ϵc | y, u] = 0, Cov( ϵc | y, u) = Σϵ,c , covariate-projected covariance ΣX,c = σ2 
+
+> y
+
+aca⊤ 
+
+> c
+
++ Σϵ,c , and ridge probe vγ = ( ΣX,c + γI)−1(σ2 
+
+> y
+
+ac) (γ > 0): 
+
+Proposition 1 (Rashomon Amplification, Suppressor Elimination, and Cross-Context Recovery) .
+
+Under the latent factor model above (complete proof in Supplementary Methods S3; numerically verified by automated unit tests in our accompanying reference Python package): 
+
+(a) Low-rank Rashomon directional amplification. For any covariance eigenpair (λk, uk) and finite-sample or cross-cohort perturbations (∆ Σ, ∆c), first-order ridge perturbation obeys u⊤ 
+
+> k
+
+(ˆ vγ −
+
+vγ ) = ( λk + γ)−1u⊤ 
+
+> k
+
+(∆ c − ∆Σv γ ) + O(∥∆∥2), whereas out-of-sample prediction-shift MSE 
+
+4
+
+> remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint
+
+E[((ˆ vγ − vγ )⊤xc)2] scales as λk(λk + γ)−2. In low-effective-rank scFM manifolds ( reff ≪ d), weak γ amplifies tail-mode weight error by (λk + γ)−1 without harming prediction. 
+
+(b) Exact finite-γ suppressor elimination. By Sherman–Morrison, vγ = κγ (Σϵ,c + γI)−1ac (κγ >
+
+0), which induces negative suppressor weights whenever Σϵ,c has positive off-diagonals. Yet 
+
+(ΣX,c vγ )g = σ2 
+
+> y
+
+ac,g − γv γ,g , so for every γ > 0 and every pure suppressor ( ac,g = 0 ) or sign-flipped active gene ( ac,g vγ,g < 0) with vγ,g ̸ = 0 , vγ,g (ΣX,c vγ )g ≤ − γv 2 
+
+> γ,g
+
+< 0. Thus sign-concordance gating eliminates 100% of both failure modes at every finite γ > 0 (retaining true positives whenever σ2 
+
+> y
+
+ac,g vγ,g > γv 2 
+
+> γ,g
+
+). 
+
+(c) Unbiased cross-context LOCtO forward recovery. Treating y as continuous latent disease severity (of which binary diagnosis is a noisy threshold), for any cross-context linear score ˆy(−c) =∑︁   
+
+> c′̸=c
+
+αc′ ˆv⊤ 
+
+> c′
+
+xc′ with positive disease loading η−c =∑︁ c′̸ =c αc′ ˆv⊤ 
+
+> c′
+
+ac′ > 0, conditional cross-context noise independence ( Cov( ϵc, ϵc′ | y, u) = 0) yields Cov( xc, ˆy(−c) | u)/ Var(ˆ y(−c) |
+
+u) ∝ ac with zero within-context noise leakage Σϵ,c ˆvc, even for finite-sample or Rashomon-perturbed probes ˆvc′ .
+
+Guided by Proposition 1, we replace linearized deletion with two forward-consistent attribution methods tailored to distinct tasks: 
+
+Leave-one-cell-type-out cross-context meta-analysis ( LOCtO ). To eliminate circularity when estimating cell-type-c gene weights from inferred donor severity, we define a strictly out-of-context latent severity score using only the other six cell types: 
+
+ˆy(−c) 
+
+> i
+
+= 1
+
+|C \ { c}| ∑︂ c′∈C\{ c}
+
+˜sOOF  
+
+> i,c ′
+
+, (2) where ˜sOOF  
+
+> i,c ′
+
+are OOF Geneformer V2 ( C = 10 −3; or pseudobulk C = 10 −4 for pseudobulk LOCtO )context scores. Within each independent cohort k, we fit the covariate-adjusted forward regression 
+
+xi,c,g = βk,c,g ˆy(−c) 
+
+> i
+
++ γ⊤ 
+
+> k,c,g
+
+ui + ϵi,c,g (adjusting for age, sex, APOE4 dose, and brain region) and combine cohort slopes { ˆβk,c,g , SE k,c,g } via DerSimonian–Laird random-effects meta-analysis into 
+
+wLOCtO  
+
+> g,c
+
+= ZRE  
+
+> c,g
+
+(denoted GF_LOCtO and Raw_LOCtO in tables). Because ˆy(−c) 
+
+> i
+
+excludes cell type c,measurement noise in cell type c cannot leak into the predictor. 
+
+Haufe forward concordance for deep multi-task networks. For the 12-network multi-task 
+
+RescueNet v2 ensemble trained on the curated N = 1 ,906 registry (averaging standardized clinical and pathology input gradients across 12 independent seeds), raw mean input gradients ¯gg,c capture nonlinear multicellular interactions but include backward suppressors. Extending Eq. (1) empirically to the composite clinical-and-pathology target yMT  
+
+> i
+
+(n = 1 ,625 curated donors with diagnosis or pathology; 1,459 with both), we compute the sex-, age-, and cohort-adjusted forward OLS t-statistic 
+
+tfwd  
+
+> g,c
+
+relating xi,c,g to yMT  
+
+> i
+
+and filter via geometric-mean sign concordance: 
+
+wHC  
+
+> g,c
+
+= I[︁ sgn(¯ gg,c ) = sgn( tfwd  
+
+> g,c
+
+)]︁ · sgn(¯ gg,c )√︂ |¯gg,c | · ⃓⃓ tfwd 
+
+> g,c
+
+⃓⃓ . (3) In ablation analyses, we isolate each factor separately—sign-gated gradients, sign-gated forward 
+
+t-statistics, and pure marginal forward t-statistics computed without any neural network—alongside a covariate-deconfounded heavy-L2 Ridge comparator (Supplementary Methods S4). 
+
+2.4 Stage 3: Perturbation Translation 
+
+LINCS L1000 Level-5 profiles ( 1,089 repurposable compounds; P = 10 ,174 Best Inferred Gene [BING] features: 978 measured landmarks plus 9,196 inferred genes) derive predominantly from pro-liferating cancer lines [Subramanian et al., 2017]. We train compound-level cross-lineage translators from consensus non-brain L1000 signatures X ∈ Rnt×P to matched CNS responses Yt ∈ Rnt×P
+
+for iPSC neurons ( NEU , n = 2 ,297 ), neural progenitors ( NPC , n = 1 ,862 ), and a glial-lineage CNS (gliosarcoma) cell line ( GI1 , n = 722 ). Because nt ≪ P , we solve exact dual-form Ridge in O(n3 
+
+> t
+
+):
+
+ˆZresid  
+
+> t, test
+
+= Ktest,train (Ktrain,train + αtI)−1(︁ Yt − 1¯y⊤
+
+> t
+
+)︁ , K = ˜X ˜X⊤, (4) 5
+
+> remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint
+
+with ˜X standardized within training folds, αt chosen by drug-grouped 5-fold CV, and training lineage mean ¯yt subtracted to isolate compound-specific CNS residuals. On identical drug-grouped 5-fold splits, we benchmark linear dual Ridge against RBF and Poly-2 kernel Ridge, a 256-d Residual Bottleneck MLP, and CV-predictability gating rules (Supplementary Table S10). 
+
+Sign-corrected scoring. With signed AD weights wc (+ = AD-up) and drug signature zd (+
+
+= drug-up), cosine reversal aggregates as Scos  
+
+> d
+
+= −∑︁ c πc z⊤  
+
+> dwc
+> ∥zd∥2∥wc∥2
+
+(cell-type priors πc and relative dot-product scoring are defined in Supplementary Methods S4). Under two-tailed weighted enrichment (WTCS) [Subramanian et al., 2005, 2017] on the top-150 positive ( Q+ 
+
+> c
+
+) and negative (Q− 
+
+> c
+
+) genes with hit weight |zd,g || wg,c |, a rescuing drug pushes Q+ 
+
+> c
+
+down ( ES + ≈ − 1) and Q− 
+
+> c
+
+up (ES − ≈ +1 ), giving: 
+
+WTCS d,c = 12 (ES + − ES −) ∈ [−1, 1] ( neg. = rescue ),
+
+DS d,c = −WTCS d,c = 12 (ES − − ES +) ( pos. = rescue ), SWTCS  
+
+> d
+
+= + ∑︂ 
+
+> c∈C
+
+πc DS d,c , (5) with official CMap/CLUE replay additionally gating WTCS d,c = 0 whenever sgn(ES +) =sgn(ES −) [Subramanian et al., 2017]. Because WTCS d,c is already negative for rescuing drugs, negating DS d,c a second time ( −πc DS d,c —a double-negation bug discovered during our scoring audit) silently inverts rescue into disease mimicry; synthetic rescue/mimic unit tests verify Eq. (5) to exact +1 .0000 vs. −1.0000 .
+
+2.5 Stage 4: Multi-Endpoint Evaluation 
+
+Every model is evaluated zero-shot across four external endpoints (Supplementary Methods S5): (1) Full-316 and Non-Oncology-221 EHR Cohorts. Across 316 /1,089 L1000 compounds with propensity-matched Fine–Gray competing-risk sub-distribution hazard ratios ( sHR ) for incident AD dementia from an anonymized multi-hospital academic health system [Fine and Gray, 1999, Ho et al., 2011], 105 are protective ( sHR < 1, p < 0.05 ), 25 are risk-associated ( sHR > 1, p < 
+
+0.05 ), and 186 are neutral ( 115 neuro-psychiatric, 103 cardiovascular-renal, 95 oncology, and 
+
+3 unmapped non-oncology). We evaluate rankings both overall ( n = 316 ; protective-vs.-risk [Prot/Risk] n = 130 ) and excluding all 95 oncology drugs ( Non-Oncology n = 221 : 71 
+
+protective, 24 risk; Prot/Risk n = 95 ) using AUROC, Spearman ρ(− log sHR) , normalized discounted cumulative gain (nDCG@ K) [Järvelin and Kekäläinen, 2002], and 5,000-resample paired bootstraps. (2) Touchstone-226. Direct matched overlap ( 73 protective, 17 risk; n = 90 Prot/Risk) with official CMap Touchstone scores [Subramanian et al., 2017]. (3) Human iPSC AD Neuron pTau Screen. n = 85 viability-passing confirmed compounds [van der Kant et al., 2019], reported as + Spearman( Sd, −pTau z) with Benjamini–Hochberg FDR [Benjamini and Hochberg, 1995]. (4) Human iPSC Neuron CRISPRi Tau-Modifier Screens. Direct Stage 2 causal validation across all 7 screens in Samelson et al. [2026] (genome-wide 21 ,046 genes / 1,095 hits; 13 ,016 
+
+expressed overlap / 871 hits; plus 6 WT and V337M tau conformation screens), reporting Mann– Whitney U p , BH-FDR q [Benjamini and Hochberg, 1995], continuous expression-adjusted regression, and non-neuronal negative specificity controls. 
+
+3 Stage 1 Results: Pooling Genotypes and Pathology Beats Stratification 
+
+Genotype belongs in the gate, not the inclusion criteria. Across the curated 1,459 complete-context donors, pooling all genotypes and supplying APOE4 allele dose decisively outperforms genotype stratification across every feature representation while exceeding non-transcriptomic base-lines ( APOE4 dose only: 0.623 CV / 0.626 donor-weighted [DW] LOCO; demographics + APOE4 :
+
+0.729 CV / 0.710 DW LOCO; Table 1 and Figure 2a). Within APOE4 carriers, Raw Pseudobulk (dose) reaches CV AUROC 0.7943 ± 0.0056 (0.8420 ± 0.0044 overall; 0.7887 in ε3/ε 4) versus 
+
+0.7363 ± 0.0100 for true stratification, winning in 20/20 repeats (+0 .058 ). Geneformer V2 (0.7778 
+
+vs. 0.7062 , +0 .072 ) and Raw + GF V2 (0.7943 vs. 0.7294 , +0 .065 ) likewise win in 20/20 repeats .6
+
+> remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint
+
+Table 1: Stage 1 disease modeling on the curated 1,459 complete-context donors ( 20 × 5 CV and 5-cohort LOCO, OOF-standardized heads, Cgate = 0 .1) and non-transcriptomic baselines. 
+
+Pooled + APOE4 dose beats true genotype stratification in 20/20 repeats across every representation and outperforms demographics + APOE4 alone by +0 .113 CV and +0 .090 LOCO DW (DW: donor-weighted; UW: unweighted). Bold: best value in each column. 
+
+20 × 5 CV AUROC (fold mean) 5-Cohort LOCO AUROC ( n = 1 ,459 )Representation Gate Design All Carriers E3/E4 DW All UW All DW Carr. DW E3/E4 Non-transcriptomic APOE4 dose only 0.623 0.566 0.500 0.626 0.619 0.570 0.500 
+
+Demo + APOE4 dose 0.729 0.706 0.694 0.710 0.607 0.702 0.688 
+
+Geneformer V2 ( C = 0 .1)True stratified 0.789 0.706 0.715 0.718 0.614 0.657 0.665 
+
+Genotype-blind 0.795 0.769 0.767 0.715 0.648 0.726 0.726 
+
+Pooled + interact. 0.815 0.772 0.765 0.739 0.661 0.740 0.722 
+
+Pooled + dose 0.816 0.778 0.769 0.750 0.669 0.744 0.733 
+
+Raw Pseudobulk ( C = 10 −4)True stratified 0.821 0.736 0.738 0.766 0.712 0.683 0.680 
+
+Genotype-blind 0.828 0.789 0.788 0.777 0.701 0.744 0.748 
+
+Pooled + interact. 0.844 0.796 0.790 0.801 0.708 0.756 0.754 
+
+Pooled + dose 0.842 0.794 0.789 0.801 0.732 0.755 0.750 
+
+Raw + GF V2 (50:50) True stratified 0.814 0.729 0.736 0.755 0.668 0.683 0.688 
+
+Genotype-blind 0.822 0.788 0.787 0.766 0.681 0.750 0.754 
+
+Pooled + interact. 0.839 0.794 0.787 0.793 0.700 0.762 0.750 
+
+Pooled + dose 0.838 0.794 0.788 0.793 0.703 0.762 0.755 Strati fi ed (true) Genotype-blind Pooled + interact. Pooled + dose     
+
+> 0.650 0.675 0.700 0.725 0.750 0.775 0.800 0.825 0.850
+> CV AUROC in APOE4 carriers
+> 0.736 0.789 0.796 0.794 20/20 wins vs. strati fi ed
+> (a) APOE Pooling vs. Strati fi cation
+> GF V2 Raw expr. Raw + GF V2
+> NPS (1,011) Mathys (289) SEA (84) Mayo (56) Lau* (19) DW Mean
+> 0.5 0.6 0.7 0.8 0.9 1.0
+> Held-Out Cohort AUROC
+> 0.801
+> 0.766
+> (b) 5-Cohort LOCO Transfer (n=1,459)
+> Raw strat. Raw+GF dose Raw dose
+> 0.6 0.7 0.8 0.9
+> Donor-Level Clinical AUROC
+> scGPT (brain) scFoundation scGPT (cont.) TranscriptFormer Geneformer V2 Raw expr. (427) RescueNet-12 (1,504) Raw+GF dose (1,459) Raw dose (1,459)
+> ▲ Curated all-genotype ▼ APOE4 stratum (427) 0.688 0.716 0.720 0.766 0.770 0.789
+> 0.814 0.838 0.842
+> (c) Encoder & Cohort Scaling
+
+Figure 2: Stage 1 pooling, LOCO transfer, and encoder scaling on the curated registry. (a) 20 × 5
+
+CV AUROC in APOE4 carriers ( n = 1 ,459 , ±1 SD): pooled + dose wins 20/20 repeats across every representation. (b) Five-cohort LOCO transfer ( Lau , n = 19 , small-sample cohort). (c) Five-encoder benchmark + raw pseudobulk on the APOE4 stratum ( n = 427 ; invariant on deduplicated N = 419 ,Supplementary Table S9) vs. all-genotype scaling on the curated registry ( n = 1 ,459 ). Inside fixed ε3/ε 4 heterozygotes, Pooled + dose matches Genotype-blind (0.789 vs. 0.788 ), confirming that carrier gains over stratification arise chiefly from sample-size pooling while additive allele dose improves across-genotype calibration. Standardizing head scores strictly within training folds eliminates a fold-intercept calibration artifact that otherwise depresses stratified gates to 0.530 
+
+(Supplementary Table S2). Because multiplicative dose × score interactions offer no consistent LOCO advantage and reduce unweighted cohort transfer ( 0.732 → 0.708 Raw ; 0.669 → 0.661 GF V2 ), additive Pooled + dose serves as our default gate. 
+
+Cross-cohort transfer, encoder complementarity, and pathology scaling. Under disjoint 5-cohort LOCO evaluation on the curated 1,459 donors (Figure 2b; Supplementary Table S2), Raw Pseudobulk (dose) reaches 0.8005 donor-weighted AUROC ( 0.7321 unweighted; 0.7553 carriers; 
+
+0.7500 ε3/ε 4), whereas 50:50 Raw + GF V2 (dose) reaches 0.7933 donor-weighted AUROC (0.7031 unweighted) and leads held-out-cohort transfer within APOE4 carriers ( 0.7621 ) and ε3/ε 4
+
+heterozygotes ( 0.7552 ), compared with 0.7504 DW for GF V2 alone. Per-cohort transfer for Raw (dose) is strong across the three largest cohorts— SEA-AD (n = 84 : 0.8651 ), Mathys2023 (n = 289 :
+
+0.8214 ), and NPS-AD (n = 1 ,011 : 0.8029 ; 0.8061 with Raw + GF V2 ). Lower transfer on Mayo 
+
+(n = 56 : 0.6488 ) reflects temporal-cortex regional shift, while Lau2020 (n = 19 : 0.5222 ) reflects very small cohort size, pulling down the unweighted cohort mean relative to the donor-weighted mean. 7
+
+remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint 10 −4             
+
+> 10 −3
+> 10 −2
+> 10 −1
+> 10 0
+> 10 1
+> LinearSVC penalty C (stronger reg. →)
+> 0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7
+> Axis Cosine / Transfer AUROC
+> Baseline C=0.1
+> Eff. rank: 9.3–13.9 (Top-20 PCs: 94.0% var.)
+> (a) 768-d Rank & Reg. Frontier
+> Split-half cos Cross-cohort cos Transfer AUROC
+> 0.00 0.25 0.50 0.75 1.00
+> Mean Gene |s| Spearman ρ
+> Baseline C=0.1 5-fold OOF Bagged (50×) LOCO OOF C=0.1 LOCO C=1e−3* LOCO C=1e−4* Ridge C=1e−3 PCA (r=50) Centroid diff.
+> 0.160 0.266 0.314
+> 0.232 -0.001
+> (b) Rashomon & LOCO Reg. Sweep
+> Fixed CC ρ LOCO CC ρ vs. Base
+> Ast Exc Inh Mic Oli Opc Vas
+> 0.00 0.05 0.10 0.15 0.20 0.25
+> Exact vs. Linearized Cosine  Mean cos = 0.122
+> (c) Exact vs. Linearized (18,990)
+> 10 1
+> 10 2
+> Median Norm Ratio (log)
+> Exc: 62.6×
+
+Figure 3: Stage 2 linearized-attribution audit. (a) Frozen 768-d Geneformer V2 embeddings have effective rank 9.3–13 .9 (top-20 PCs: 94 .0% var.); stronger regularization ( C = 0 .1 → 10 −3,rightward) boosts split-half axis cosine 4.77 × and transfer AUROC. (b) Rashomon sweep (9 disease axes, 140,999 AD cells) and stratified LOCO OOF regularization sweep ( ∗: 672 donor-stratified AD cells): fixed-axis stability ( 0.962 ) collapses to 0.160 under LOCO OOF C=0.1 , and stronger regularization ( C = 10 −3, 10 −4) recovers stability only to 0.266 –0.314 while barely agreeing with 
+
+Baseline C=0.1 . (c) 18,990 exact 12-layer deletions diverge sharply from linearized shifts (mean cosine 0.122 ; 4.2×–62 .6× norm error). Across five frozen encoders on the secondary 427-donor APOE4 stratum (Figure 2c), Geneformer V2 (0.7703 ) and TranscriptFormer-Sapiens ( 0.7661 ) [Pearce et al., 2025] lead scGPT continual ( 0.7199 )[Cui et al., 2024], scFoundation ( 0.7156 ) [Hao et al., 2024], and scGPT brain ( 0.6882 ). Consistent with recent scFM audits [Kedzierska et al., 2025, Ahlmann-Eltze et al., 2025], regularized pseudobulk edges out frozen scFMs alone on both the 427-donor stratum ( 0.7890 ) and the curated 1,459-donor registry ( 0.8420 vs. 0.8164 CV), while combining Raw + GF V2 improves held-out-cohort APOE4 -carrier transfer. Finally, jointly modeling clinical diagnosis ( n = 1 ,504 ) and quantitative neuropathology ( n = 1 ,580 )in our curated 12-network multi-task RescueNet v2 ensemble reaches 0.8139 pooled OOF clinical AUROC and 0.6474 pathology Spearman ρ (single-seed range 0.782 –0.801 clinical AUROC; Supple-mentary Methods S2). Sex-stratified transfer further confirms symmetric cross-sex generalization across all seven cell types (Supplementary Table S3). 
+
+4 Stage 2 Results: Attribution Audit and Forward-Consistent Attribution 
+
+4.1 Diagnosing Linearized Foundation-Model Attribution 
+
+To test whether linearized Geneformer token deletion yields stable gene attributions despite strong Stage 1 accuracy, we audited all 792 donors and 140,999 AD nuclei (Figure 3; Supplementary Table S4). 
+
+Universal low effective rank and Rashomon collapse across all five scFMs. Donor-averaged 768-d Geneformer V2 embeddings have a spectral-entropy effective rank of only 9.31 (Opc /Oli ) to 
+
+13.88 (Vas ; mean 11.04 ), with the top-20 principal components (PCs) capturing 94 .0% of variance (97 .6% in the top-50). Tightening regularization from C = 0 .1 to 10 −3 simultaneously raises CV AUROC ( 0.6832 → 0.7168 ), transfer AUROC ( 0.5880 → 0.6349 ), split-half axis cosine 4.77 ×
+
+(0.0837 → 0.3989 ), and cross-cohort cosine ( 0.0763 → 0.2693 ; Figure 3a). Auditing all five frozen scFMs on the strictly deduplicated N = 419 stratum (Supplementary Table S9) confirms that this low-rank geometry is intrinsic to frozen scFMs rather than a cohort or age-batch artifact. Effective rank spans only 8.81–15.93 across ambient dimensions d ∈ [512 , 3,072] (0.33% 
+
+of d in 3,072-d scFoundation ; 0.56% in 2,048-d TranscriptFormer ; top-20 PCs 90 .4% –97 .2% ), whereas Raw Pseudobulk (d = 15 ,311 ) retains an effective rank of 79.83 (59 .8% ) on N = 419 
+
+and 191.20 (49 .7% ) on N = 1 ,906 . Excluding all 281 unlabeled young HBCC controls and cohort-centering ( n = 1 ,625 ) widens this gap to 73 ×: Raw Pseudobulk rises to 252.57 (40 .9% top-20) while Geneformer V2 drops to 3.47 (97 .1% ). Matching Proposition 1(a), default C = 0 .1 yields 8
+
+remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint 0.0 0.2 0.4 0.6                      
+
+> Mean 4-Cohort Pairwise ρ
+> Binary diagnosis Raw LOCtO (1,504) GF LOCtO (1,504) 0.221 0.536
+> 0.564
+> 2.56×
+> (a) 4-Cohort Stability (n=1,504)
+> GW (13k) WT T22 WT Tau V337 Tau V337 M204 V337 TOC1 V337 T22
+> GF_LOCtO Neu (6/7) Raw_LOCtO Neu (6/7) GF_LOCtO Exc (6/7) GF_LOCtO Inh (5/7) DEG Neu (0/7) GF_LOCtO Mic (ctrl) Expr. abund.* (ref)
+> 0.55 *** 0.55 ** 0.55 *0.56 ** 0.56 ** 0.56 ** 0.52
+> 0.54 *** 0.55 ** 0.55 *0.56 ** 0.55 *0.55 ** 0.52 0.54 ** 0.54 *0.55 ** 0.54 *0.55 ** 0.54 *0.52 0.56 *** 0.54 *0.53 0.56 ** 0.54 *0.55 ** 0.51 0.48 0.48 0.49 0.48 0.52 0.50 0.48 0.51 0.50 0.51 0.51 0.49 0.50 0.51 0.67 *** 0.57 ** 0.54 *0.54 *0.53 0.50 0.54 *
+> (b) CRISPRi Tau Screens (7 Assays)
+> RN-12 Un fi lt. Pred-Haufe Target-Gated Forward-t Raw LOCtO Unif. DEG CMap† (TS)
+> 0.4 0.5 0.6 0.7 0.8
+> EHR Clinical AUROC
+> 0.461 0.601
+> 0.673
+> +0.212 PR (p=0.003)
+> (c) Forward Gating (N=1,906)
+> Full-316 AUROC Prot vs. Risk (130)
+> 0.46 0.50 0.54 0.58
+> Hit AUROC
+
+Figure 4: Forward-consistent Stage 2 attribution validates on stability, CRISPRi genetics, and EHR outcomes (curated registry). (a) GF_LOCtO cross-context attribution lifts four-cohort gene stability 2.6× (0.221 → 0.564 ; Raw_LOCtO 0.536 ) on n = 1 ,504 curated donors. (b) Causal validation across all 7 human iPSC neuron CRISPRi tau screens [Samelson et al., 2026]: neuronal 
+
+GF_LOCtO and Raw_LOCtO enrich 6/7 screens at raw BH-FDR < 0.05 (∗p < 0.05 , ∗ ∗ p < 0.01 ,
+
+∗ ∗ ∗ p < 10 −4), whereas non-neuronal GF_LOCtO Mic stays at chance ( 0.504 mean, adjusted 
+
+z = −1.06 ). Asterisk on Expr. abund.* marks the baseline neuronal mean log(1+ CPM ) reference. (c) Haufe concordance component ablation on the curated 12-network RescueNet v2 ensemble (+0 .212 Prot/Risk AUROC over unfiltered gradients, 0.673 vs. 0.461 , p = 0 .003 ; 0.713 non-oncology Prot/Risk, p = 0 .009 ; 0.671 vs. 0.552 CMap † on Touchstone n = 90 , p = 0 .11 ). near-zero cross-cohort cosine ( −0.003 to 0.035 ) across 5/5 scFMs, while tightening to C = 10 −4
+
+lifts cross-cohort cosine 4.2 ×–16.0 × (0.147 –0.367 ) and improves transfer AUROC across every encoder ( +0 .015 –0.073 ). Across nine linear disease axes on 140,999 AD cells (reproducing the reference C = 0 .1 axis to machine precision: Pearson 1.000000 , max |err | ≤ 1.76 × 10 −9), holding the axis fixed creates a deceptive 0.9621 cross-cohort correlation in gene-attribution magnitude |s|. By contrast, refitting the C = 0 .1 axis out-of-cohort ( LOCO OOF ) collapses cross-cohort |s| stability to 0.1602 , and better-generalizing alternatives—heavy-L2 Ridge ( C = 10 −3) and top-50 PCA—yield only 0.2318 and 
+
+−0.0005 gene-magnitude agreement with the baseline C = 0 .1 axis (Figure 3b). Sweeping LOCO OOF regularization across 672 donor-stratified AD cells (96 per cell type; Supplementary Table S4) raises cross-cohort |s| stability 2.8× (0.112 → 0.314 at C = 10 −4; class-centroid difference 0.259 ), confirming a partial regularization benefit. Even extreme L2 shrinkage, however, caps true out-of-cohort stability at ≤ 0.314 —far below the 0.849 –0.962 fixed-axis artifact—while diverging sharply from baseline C = 0 .1 weights ( |s| ρ = 0 .074 at C = 10 −4, 0.013 for centroid difference). 
+
+Exact 12-layer deletions contradict linearized approximations. Executing 18,990 exact 12-layer Geneformer V2 forward-pass deletions across 672 AD cells (96/cell type × 60 genes; Figure 3c; Supplementary Methods S3) reveals that exact and linearized 768-d shifts are nearly orthogonal: mean vector cosine is 0.1220 (0.0742 Exc to 0.1614 Oli ), median ∥∆zexact ∥/∥∆zlin ∥ norm ratio is 
+
+5.72 × (reaching 62.62 × in Exc ), and gene-magnitude Spearman correlation is near zero ( ρ = 0 .0650 
+
+at C = 0 .1, 0.0396 at C = 10 −3, and −0.0713 for centroid difference). Moreover, 45 .4% –53 .9% of heuristic composite log-weight variance stems from expression prevalence and coverage terms rather than model signal. 
+
+4.2 Forward-Consistent Attribution: Cross-Context Meta-Analysis and Haufe Concordance Cross-context LOCtO meta-analysis: 2.6× stability, cell-type specificity, and 6/7 CRISPRi tau screens. Across the 1,504 curated labeled donors, cross-context LOCtO meta-analysis (Eq. 2) raises four-cohort pairwise gene-weight Spearman correlation 2.56 × across NPS-AD , Mathys2023 ,
+
+SEA-AD , and Mayo : from 0.2205 (binary-diagnosis forward baseline) to 0.5637 for Geneformer 
+
+LOCtO and 0.5355 (2.43 ×) for pure pseudobulk LOCtO (Figure 4a). On the smaller 792-donor audit registry—where the binary baseline is noisier at 0.1139 —Geneformer LOCtO reaches 0.4798 , a 4.2×
+
+gain. 9
+
+remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint Table 2: Stage 2 causal CRISPRi validation (7 human iPSC neuron tau screens, Samelson et al. 2026) and Haufe-concordance EHR ablation on the curated registry (cosine, S1-path prior). 
+
+Left bold: raw BH-FDR < 0.05 (individual screens attenuate to 0/7 under continuous expression control, while neuronal GF_LOCtO retains 7/7 positive adjusted slopes, mean z = +1 .79 , vs. −1.06 
+
+for Mic ); right bold: best per column (full-316 and sharp Prot/Risk evaluate distinct drug subsets). Non-Onc PR excludes all 95 oncology drugs ( n = 95 : 71 protective, 24 risk). †Official CMap evaluated on matched Touchstone ( n = 226 ; n = 90 Prot/Risk, where RN2_San12_HC_geom scores 
+
+0.671 , paired p = 0 .11 ).                                                                                                     
+
+> CRISPRi Tau-Modifier Hit AUROC (7 Screens, n= 1 ,504 )Haufe Concordance EHR Ablation ( N= 1 ,906 )
+> Stage 2 Weights GW WT V337 V337 Raw / Method (Cancer 10k AUC Prot/ Non-Onc (13k) T22 M204 TOC1 FDR Cosine, S1-path) 316 R (130) PR (95)
+> GF_LOCtO_Neu 0.549 0.554 0.557 0.555 6/7 /6/7 RN2_San12_UNFILT 0.494 0.461 0.521
+> GF_LOCtO_Exc 0.535 0.540 0.551 0.536 6/7 /6/7 RN2_San_HC_grad 0.508 0.527 0.599
+> Raw_LOCtO_Neu 0.539 0.555 0.548 0.549 6/7 /6/7 RN2_San_HC_t_only 0.574 0.645 0.670
+> BASE_DEG_Neu 0.478 0.481 0.520 0.505 0/7 / 0/7 RN2_San12_HC_geom 0.570 0.673 0.713
+> GF_LOCtO_Mic (ctrl) 0.511 0.504 0.487 0.501 0/7 / 0/7 SAN_forward_t_pure (no NN) 0.562 0.627 0.657
+> GF_LOCtO_Oli (ctrl) 0.520 0.503 0.490 0.481 1/7 / 0/7 SAN_Raw_LOCtO 0.573 0.628 0.655
+> Expr. abund. (ref) 0.675 0.571 0.531 0.499 5/7 / 5/7 BASE_Heuristic /CMap †0.573 /.556 0.633 /.552 0.633 / —
+
+Validating neuronal weights across all 7 independent human iPSC neuron CRISPRi tau-modifier screens [Samelson et al., 2026] (Figure 4b, Table 2, Supplementary Table S5), neuronal Gene-former LOCtO enriches 6/7 screens at unadjusted BH-FDR < 0.05 (mean AUROC 0.5488 ): 
+
+GenomeWide (0.5489 , q < 10 −4), WT T22 (0.5535 , q = 0 .0050 ), WT TotalTau (0.5461 , q =0.0147 ), V337M TotalTau (0.5597 , q = 0 .0044 ), V337M M204 (0.5575 , q = 0 .0050 ), and V337M TOC1 (0.5552 , q = 0 .0050 ). Excitatory-neuron Geneformer LOCtO (6/7 raw FDR, mean 0.5389 )and neuronal pseudobulk LOCtO (6/7 raw FDR, mean 0.5446 ) confirm that the cross-context LOCtO 
+
+design is the primary driver, while Geneformer embeddings yield higher overall AUROC and stability. Under strict continuous expression control (adjusting for mean log CPM, squared mean log CPM, and gene detection rate), single-screen enrichment attenuates to 0/7 screens at two-sided BH-FDR < 0.05 (V337M TotalTau p = 0 .0227 , WT T22 p = 0 .0280 , WT TotalTau p = 0 .0507 ,
+
+GenomeWide p = 0 .0636 ; five screens at q = 0 .097 ). Crucially, however, neuronal Geneformer 
+
+LOCtO maintains positive adjusted slopes on 7/7 screens with mean adjusted z = + 1.79 (neuronal pseudobulk LOCtO : 7/7, mean z = +1 .52 ). By contrast, non-neuronal negative controls show 
+
+0/7 raw FDR and negative or near-zero adjusted slopes (microglia mean z = −1.06 , a 2.85-SD 
+
+neuronal-vs.-microglial gap; oligodendrocytes −0.74 ; astrocytes +0 .13 ), and the naive neuronal differential-expression baseline collapses to chance ( 0/7 raw, mean z = −1.29 ). Within the top-25% expressed neuronal genes on GenomeWide (n = 3 ,254 , 357 hits), neuronal Geneformer LOCtO trends positive ( 0.5245 , p = 0 .065 ; neuronal pseudobulk LOCtO 0.5226 , p =0.082 ; neuronal differential-expression baseline 0.4897 , p = 0 .737 ). Auditing LOCtO across all five frozen scFMs on the secondary deduplicated N = 419 stratum (Supplementary Table S9) confirms that Proposition 1(c) generalizes across encoder architectures: 4/5 scFMs (Geneformer V2 , TranscriptFormer , scFoundation , and scGPT brain ) maintain 7/7 positive expression-adjusted neuronal slopes ( +0 .77 to +1 .15 ), with a 1.94–2.66-SD neuronal-vs.-microglial gap on the three largest encoders. 
+
+Prediction-conditioned Haufe vs. target-conditioned forward gating: large gain over un-filtered gradients and stronger separation without oncology drugs. Unfiltered multi-task gradients from our curated 12-network RescueNet v2 ensemble ( N = 1 ,906 ) fail EHR rank-ing ( AUC 316 = 0.494 , Prot/Risk 0.461 , ρ316 = −0.068 ; Figure 4c, Table 2). Applying 
+
+prediction-conditioned Haufe gating —the nonlinear analogue of Proposition 1(b) with zero target re-injection, regressing xi,c,g on the ensemble’s own OOF prediction ˆyOOF  
+
+> i
+
+—lifts protective-vs.-risk AUROC by +0 .141 [+0 .023 , +0 .259] , p = 0 .024 (0.601 vs. 0.461 ; beating pure prediction-t
+
+at 0.552 by +0 .049 ) and raises non-oncology protective-vs.-risk AUROC to 0.651 (p = 0 .075 ,
+
+Cyto/50 = 5 ). Enforcing target-conditioned forward gating (Eq. 3) removes backward suppres-sors and yields a large 5,000-resample paired bootstrap gain on protective-vs.-risk separation— 
+
+∆AUROC PR = +0 .212 [+0 .081 , +0 .339] , p = 0 .0032 (0.673 vs. 0.461 )—while lifting full-316 AUROC from 0.494 to 0.570 (∆ = +0 .076 [+0 .003 , +0 .151] , p = 0 .042 ; ρ316 = +0 .094 ). Criti-cally, excluding all 95 oncology drugs ( Non-Oncology n = 221 ; Supplementary Table S6) strength-ens the Haufe-concordant 12-network ensemble to 0.603 AUROC and 0.713 protective-vs.-risk 10           
+
+> remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint NEU (n=2,297) NPC (n=1,862) GI1* (n=722)
+> 0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40
+> Drug-Grouped 5-Fold Centered r
+> 2.15× 1.55× 1.42×
+> Curated (N=1,906): NEU 978-LM PR=0.650 GI1 pTau ρ=+0.201 (p=0.06)
+> (a) 10,174-BING Neural Translation
+> Direct copy Ridge 10k-BING Ridge 978-LM
+> Heur. DEG Raw427 Dot@50 WTCS@50
+> 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70
+> Sign-Fixed WTCS AUROC
+> 0.445
+> 0.484
+> 0.581
+> Sign-fi xed WTCS AUC
+> (b) WTCS Sign & nDCG@50 Pitfalls
+> 0.45 0.50 0.55 0.60 0.65
+> Full-316 EHR AUROC (prot vs. rest)
+> 0.45 0.50 0.55 0.60 0.65 0.70 0.75
+> EHR Prot vs. Risk AUROC (n=130)
+> Sup. 10k CV
+> Sup. Hallmark-50 Sup. 10k CV: (0.539, 0.682)
+> RN-12 Target-Gated
+> RN-12 Pred-Haufe
+> RN-12 Un fi lt.
+> Uniform DEG Raw LOCtO Forward-t DEG CMap† (TS)
+> (c) Clinical SNR vs. Supervised CV
+> 0.0 0.2 0.4 0.6 0.8 1.0
+> Top-50 EHR nDCG@50
+> 0.64
+> 0.01 0.00
+> 0.74
+> r=0.93 (gray: null±SD)
+> Ridge (1-type) Ridge (7-type)
+
+Figure 5: Stages 3–4 neural translation, scoring audits, and clinical benchmarks vs. super-vised linear CV. (a) Dual Ridge improves 10,174-BING translation 1.42 ×–2.15 × over direct copy ( NEU , NPC , and gliosarcoma GI1 *, a glial-lineage CNS proxy; curated N = 1 ,906 GI1 pTau 
+
+ρ = +0 .201 , p = 0 .06 , multi-model q > 0.05 ). (b) Separate y-axes show sign-fixed WTCS AUROC (left; heuristic collapse 0.445 ) and top-50 EHR nDCG@50 (right; two r = 0 .93 -correlated Ridge models, 1-type vs. 7-type; gray band: random null 0.254 ± 0.173 ). (c) Zero-supervision clinical landscape compared with directly EHR-supervised linear CV crosshairs ( 10k-BING (0 .539 , 0.682) 
+
+and Hallmark-50 (0 .579 , 0.673) ; CMap † on Touchstone n = 226 /90 ). (n = 95 ; ∆ = +0 .193 [+0 .047 , +0 .333] over unfiltered gradients, p = 0 .0092 ), whereas less-confounded cardio-renal ( n = 103 : 0.566 –0.569 , p = 0 .25 –0.27 ) and non-oncology non-neuro-psychiatric ( n = 106 : 0.570 –0.571 , p = 0 .23 ) strata are positive but individually underpowered. Single-seed models vary substantially across random initializations (single reference seed: 0.638 
+
+Prot/Risk, 0.661 Non-Oncology Prot/Risk; 4-seed ensemble: 0.683 Prot/Risk, 0.721 Non-Oncology Prot/Risk; 12-seed ensemble: 0.673 Prot/Risk, 0.713 Non-Oncology Prot/Risk), motivating the 12-network ensemble as our primary estimator. Component ablation confirms that forward consistency , rather than network depth, drives downstream discrimination. Pure marginal forward t-statistics computed with zero neural network achieve 
+
+0.562 full-316, 0.627 Prot/Risk, and 0.657 Non-Oncology Prot/Risk AUROC (the additional lift from the Haufe-concordant 12-network ensemble is non-significant, p = 0 .18 –0.22 ), and sign-only uniform differential expression achieves 0.696 cosine / 0.703 ∗∗ sign-fixed WTCS Prot/Risk. Meanwhile, curated pseudobulk LOCtO reaches 0.573 full-316 and 0.605 Non-Oncology AUROC (0.628 Prot/Risk). On matched Touchstone protective-vs.-risk drugs ( n = 90 ), the Haufe-concordant 12-network ensem-ble scores higher than official CMap ( 0.671 vs. 0.552 , paired p = 0 .11 ), though the difference does not reach statistical significance with 17 risk drugs. Notably, this curated-cohort protective-vs.-risk score (0.673 ) closely matches secondary 792-donor retraining ( 0.672 , p = 0 .011 vs. unfiltered; Supple-mentary Table S6), whereas retaining the 146 unverifiable Rush R* and 30 unknown-genotype donors in the uncurated 2,082-donor single network previously inflated Prot/Risk to 0.742 —underscoring the importance of strict cohort curation. 
+
+5 Stages 3–4 Results: Neural Translation, Audits, and Linear CV Bounds 
+
+Full 10,174-BING neural/glial translation, nonlinear/gating benchmark, and iPSC pTau valida-tion. Dual-form Ridge translation (Eq. 4) strongly outperforms direct cancer-profile copying under drug-grouped 5-fold CV (Figure 5a): centered Pearson correlation rises 2.15 × in NEU (0.0623 →
+
+0.1339 10k-BING; 0.1477 on 978 landmarks, α = 10 5), 1.55 × in NPC (0.1080 → 0.1679 ; 0.1875 
+
+landmark, α = 5 × 10 4), and 1.42 × in glial-lineage GI1 (0.2176 → 0.3081 ; 0.3414 landmark, 
+
+α = 10 4). Extending to nonlinear cross-lineage translators on identical drug-grouped splits (Sup-plementary Table S10), RBF and Poly-2 kernel Ridge further lift 10k-BING CV r in NEU (0.1398 
+
+and 0.1381 , 2.24 × copy; 0.1550 and 0.1520 landmark) and NPC (0.1745 and 0.1734 ; 0.1976 and 
+
+0.1972 landmark). By contrast, a 256-d Residual Bottleneck MLP trails on NEU (0.0914 ) and NPC 
+
+11 
+
+remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint Table 3: Multi-endpoint Stage 3–4 evaluation across scoring spaces and rules (evaluated without EHR or tau supervision). Cohort size N , Full-316 EHR AUROC, sharp Prot/Risk ( n = 130 ), Non-Oncology ( n = 221 ), Touchstone ( n = 226 ), independent iPSC AD neuron pTau ( ρpTau , n =85 ) [van der Kant et al., 2019], and unified top-50 cytotoxic MOA count ( Cyto/50 ; Broad Drug Repurposing Hub). ∗p < 0.05 , ∗ ∗ p < 0.01 ; nominal pTau p, BH-FDR in Supplementary Table S6; 
+
+LM : 978 landmark genes; S1-path : Stage 1 pathology-derived cell-type prior. Bold: best AUROC per column within each block.                                                                                                                                                                                                                     
+
+> Space / Rule Method NPrior AUC 316 Prot/R Non-Onc AUC TS ρpTau (p)Cyto/50 Cancer 10k / Cos
+> RN2_San12_HC_geom 1906 S1-path 0.570 ∗0.673 0.603 0.585 −0.012 (0.91 )5
+> SAN_forward_t_pure 1906 S1-path 0.562 ∗0.627 0.592 0.570 +0 .019 (0.86 )5
+> RN2_San12_UNFILT 1906 S1-path 0.494 0.461 0.538 0.518 +0 .068 (0.54 )4
+> SAN_Raw_LOCtO 1906 S1-path 0.573 ∗0.628 0.605 0.583 −0.016 (0.89 )11
+> RN2_Clin_HC (dot_rel )2082 Legacy 0.537 0.683 —0.544 +0 .222 ∗(0.041 )—
+> BASE_Uniform 792 S1-path 0.565 ∗0.684 0.570 0.554 +0 .050 (0.65 )26
+> BASE_DEG_log2FC 792 S1-path 0.542 0.637 0.538 0.532 +0 .090 (0.41 )28
+> 978-LM PRED_NEU RN2_MT_HC 2082 S1-path 0.551 0.663 ——+0 .033 —
+> RN2_ens4_MT_HC 2082 S1-path 0.549 0.667 ——+0 .023 —
+> BASE_DEG /Heuristic 792 S1-path .507 /.476 .598 /.505 ——−.086 /+.003 —10k NEU /GI1 /NPC RN2_MT_HC (NEU )2082 Unif 0.480 0.503 ——−0.108 (0.33 )—
+> RN2_ens4_MT_HC (GI1 )2082 Unif 0.509 0.508 ——+0 .237 ∗(0.029 )—
+> Raw427_MCSC (NPC )427 Unif 0.578 ∗0.664 ——−0.177 (0.11 )—
+> BASE_Heuristic (GI1 /NPC )792 Unif .518 /.495 .490 /.565 ——+.053 /−.052 —Sign-Fixed WTCS
+> Raw427_MCSC 427 Unif 0.581 ∗∗ 0.579 —0.596 +0 .054 —
+> JM_SHC_792 (cohort shift) 792 Unif .466 –.529 .45 –.55 —0.51 +0 .08 —
+> BASE_DEG /Heuristic 792 Legacy .484 /.445 .491 /.418 —.470 /.458 +.200 /+.226 ∗—
+> Official CMap (Touchstone, n= 226 ; Prot/R n= 90 )0.556 0.552 —0.556 ——
+> Directly EHR-supervised linear 10k-BING ( 10 ×5CV) .539 ±.064 .682 ±.124 .566 ±.088 ———
+> Directly EHR-supervised linear Hallmark-50 ( 10 ×5CV) .579 ±.063 .673 ±.121 .569 ±.071 ———
+
+(0.1425 ) while matching linear Ridge on GI1 (0.3077 ); on a separate frozen 978-landmark holdout split, Ridge likewise outperforms residual MLPs ( NEU 0.130 vs. 0.102 ; NPC 0.204 vs. 0.148 ). Crucially, higher nonlinear profile correlation does not repair EHR degradation in 10k-BING predicted neuronal space (Full-316 / Prot-Risk AUROC: RBF 0.481 /0.495 and Poly-2 0.496 /0.528 vs. linear Ridge 0.480 /0.503 ), ruling out linear underfitting. Instead, restricting the exact same 10k linear Ridge predictions to the 978 directly measured landmarks restores neuronal EHR accuracy ( 0.541 Full-316, 
+
+0.649 Prot/Risk, 0.644 Non-Oncology Prot/Risk). Under the Stage 1 pathology prior, the single Haufe-concordant multi-task network reaches 0.551 /0.663 and the 4-network ensemble reaches 
+
+0.549 /0.667 , beating all three differential-expression baselines at 0.476 –0.507 (Table 3). Likewise, the Residual MLP’s learnable skip connection recovers neuronal EHR accuracy ( 0.529 Full-316, 
+
+0.615 Prot/Risk, and 0.680 Touchstone Prot/Risk; 0.700 for the 4-network ensemble), and top-25% OOF predictability gating lifts NPC (0.515 /0.477 → 0.547 /0.573 ; Non-Oncology Prot/Risk 0.631 ,Touchstone Prot/Risk 0.625 ). Soft per-gene r2-weighting fails on NEU (0.470 /0.470 ), however, because L1000 linear imputation makes non-landmark and landmark median per-gene r nearly indistinguishable ( 0.175 vs. 0.180 ). On the independent human iPSC AD neuron pTau screen ( n = 85 ) [van der Kant et al., 2019], clinical-only Haufe weights reach nominal ρ = +0 .222 (p = 0 .041 ) in cancer L1000, while 10k-BING gliosarcoma translation lifts the 4-network multi-task ensemble to ρ = +0 .237 (p = 0 .029 )
+
+(single linear Ridge +0 .225 , RBF +0 .192 , Poly-2 +0 .185 , vs. +0 .053 heuristic). However, these single-model pTau correlations remain nominal and do not survive multi-model BH-FDR across cancer-space comparators ( q > 0.05 , Supplementary Table S6), warranting prospective experimental confirmation. Meanwhile, the 427-donor APOE4 pseudobulk comparator in 10k-BING predicted progenitor space achieves 0.578 AUROC 316 (p = 0 .012 ) and the highest continuous EHR correlation (ρ = +0 .198 , p < 0.001 ). 
+
+Scoring audits: CLUE replay, WTCS sign fix, nDCG@50 variance, and cytotoxic MOA bias. 
+
+Exact CLUE Touchstone replay validates our Stage 3 kernel to machine precision ( r = 0 .999974 
+
+across 802 ,907 normalized connectivity scores [NCS]; r = 1 .000000 across 513 ,163 and 61 ,586 
+
+maximum-quantile [MAXQ] summaries; Supplementary Table S8). Fixing the WTCS double-negation bug (Eq. 5) causes heuristic prevalence/coverage weights to collapse to 0.445 AUROC 316 
+
+(0.418 Prot/Risk, ρ = −0.136 , nDCG@50 = −0.090 ), whereas the 427-donor APOE4 pseudobulk comparator reaches 0.581 (p = 0 .010 , Touchstone 0.596 ; paired bootstrap +0 .127 , p = 0 .004 vs. heuristic and +0 .087 , p = 0 .042 vs. log 2-fold-change; Figure 5b). 12 
+
+remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint Our metric audit further uncovers two major evaluation pitfalls. First, because EHR coverage is sparse ( 316 /1,089 compounds), top-K rankings are highly unstable: random orderings yield 
+
+nDCG@50 = 0 .254 ± 0.173 (SD 0.119 at K = 100 , 0.079 at K = 200 ), and two highly corre-lated deconfounded Ridge models ( r = 0 .923 –0.942 ; single-cell-type F1 vs. joint 7-cell-type F2 ;Supplementary Methods S4) swing from 0.644 to 0.010 (dot product) and −0.001 to 0.738 (WTCS). Second, Drug Repurposing Hub MOA-class profiling [Corsello et al., 2017] (Supplementary Table S8) shows that naive differential-expression baselines fill 28/50 (log 2-fold-change) and 26/50 (uniform) top-50 slots with cytotoxic or antiproliferative MOAs (topoisomerase, HDAC, proteasome, and tubulin inhibitors). Among EHR-covered top-50 hits, 17 /21 –22 are oncology drugs, collapsing uniform-DEG non-cytotoxic nDCG@50 to 0.000 . By contrast, Haufe-concordant models sharply curb oncology dominance: the Haufe-concordant 12-network ensemble places only 3/15 oncology drugs among EHR-covered top-50 hits with zero risk hits (Prot/Risk 0.673 , Non-Oncology Prot/Risk 
+
+0.713 ), matching pure-forward 792-donor Haufe t-statistics ( 3/12 oncology) and sign-gated forward 
+
+t-statistics ( 2/14 oncology, non-cytotoxic nDCG@50 = 0 .285 )—while enriching CNS, vascular, and metabolic MOA classes (estrogen receptor agonists, Ca 2+ /Na + channel blockers, ACE inhibitors, and PPAR agonists) with zero top-50 EHR risk hits. On 50 MSigDB Hallmark pathways, Haufe concordance similarly outperforms unfiltered multi-task gradients ( 0.532 vs. 0.486 AUROC; 0.694 
+
+vs. 0.474 Prot/Risk), with random-effects multi-task meta-analysis leading ( 0.555 AUROC, 0.716 
+
+Prot/Risk; Supplementary Table S8). 
+
+Directly EHR-supervised linear references and cohort-composition sensitivity. Bypassing Stages 1–2 to train L2-regularized logistic models directly on LINCS vectors against EHR labels across four feature spaces ( 10 × 5 CV; Table 3, Supplementary Table S7, Figure 5c) yields Full-316 AUROCs of 0.539 ± 0.064 (10k-BING ), 0.499 ± 0.058 (978 landmarks), 0.515 ± 0.077 (PCA-50 ), and 0.579 ± 0.063 (Hallmark-50 ). Across these supervised linear baselines, best protective-vs.-risk AUROC reaches 0.682 ±0.124 (n = 130 ), Non-Oncology reaches 0.569 ±0.071 (n = 221 ), and Non-Oncology protective-vs.-risk reaches 0.663 ± 0.100 (n = 95 ). Without clinical-outcome supervision, forward-consistent RescueNet on the curated cohort matches these directly EHR-supervised linear L1000 baselines on sharp clinical contrasts and exceeds them on non-oncology drugs: the Haufe-concordant 12-network ensemble reaches 0.570 full-316, 0.673 Prot/Risk, 0.603 Non-Oncology, and 0.713 Non-Oncology Prot/Risk; curated pseudobulk LOCtO reaches 0.573 full-316 and 0.605 
+
+Non-Oncology; and the covariate-deconfounded heavy-L2 Ridge comparator reaches 0.554 full-316 and 0.703 Prot/Risk. Although linear CV on n = 316 compounds serves as a practical empirical reference rather than a strict Bayes ceiling, these gains confirm that RescueNet extracts genuine clinical signal from brain transcriptomics alone. Finally, refitting stability-selected JM-SHC on all 792 donors maximizes Stage 1 accuracy ( 0.828 AUROC, ρ = 0 .637 pathology) but yields lower WTCS ( 0.466 –0.529 ) than the 
+
+APOE4 -enriched 427-donor pseudobulk comparator ( 0.581 ), documenting sensitivity to cohort and gene-universe composition. 
+
+6 Related Work, Design Rules, and Limitations 
+
+Related work. Recent audits question zero-shot scFM gains over linear baselines [Kedzierska et al., 2025, Ahlmann-Eltze et al., 2025, Wenteler et al., 2025]. RescueNet confirms that regularized pseudobulk edges out frozen scFMs alone on overall Stage 1 accuracy ( 0.842 CV / 0.801 DW LOCO), yet combining Raw + GF V2 improves held-out-cohort APOE4 -carrier transfer ( 0.762 ), and Geneformer cross-context LOCtO meta-analysis leads Stage 2 cross-cohort gene stability ( 0.564 ,
+
+2.6× baseline) and neuronal CRISPRi specificity ( 2.85 -SD neuronal-vs.-microglial gap; generalizing across 4/5 scFMs). Proposition 1 and our Stage 2 attribution audit extend Breiman [2001]’s Rashomon effect and Haufe et al. [2014]’s forward-vs.-backward theory to single-cell foundation models and deep multi-task networks, showing why raw occlusion and gradient attributions [Sundararajan et al., 2017, Lundberg and Lee, 2017] require forward concordance. For AD repurposing, RescueNet advances beyond bulk and differential-expression CMap screens [Sirota et al., 2011, Rodriguez et al., 2021, Taubes et al., 2021, Li et al., 2025] through all-genotype multi-cohort modeling, forward-consistent attribution, 10k-BING neural translation, non-oncology sensitivity auditing, and validation on human iPSC tau assays [van der Kant et al., 2019, Samelson et al., 2026]. 13 
+
+> remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint
+
+Design rules. Five actionable principles emerge from our audit: (1) pool genotypes with allele dose in an OOF-standardized gate; (2) audit effective rank and exact forward-pass fidelity before trusting linearized scFM deletion; (3) enforce forward consistency ( LOCtO for causal targets; Haufe concordance for deep multi-task compound scoring; Proposition 1); (4) unit-test enrichment signs and translate cancer L1000 profiles to brain-lineage residuals while gating non-landmark shrinkage; and (5) evaluate full-cohort, non-oncology, sharp-contrast, cytotoxic-controlled, and functional endpoints against directly supervised linear L1000 references. 
+
+Limitations. Several limitations warrant caution. Post-mortem brain atlases remain subject to disease-stage confounding, while observational EHR hazard ratios face indication and protopathic bias [Ho et al., 2011]—notably, 22 /24 non-oncology EHR risk drugs are neuro-psychiatric agents, where prescribing for prodromal symptoms can inflate sharp protective-vs.-risk separation. Method-ologically, expanding neuronal translation to non-landmark BING genes attenuates EHR ranking in predicted neuronal space, continuous expression control reduces individual CRISPRi tau screens to 0/7 two-sided BH-FDR < 0.05 , and single-model pTau correlations remain nominal ( q > 0.05 )pending prospective confirmation. In addition, the Touchstone comparison against official CMap (0.671 vs. 0.552 on n = 90 matched drugs, p = 0 .11 ) is underpowered by the 17 risk-associated drugs on the curated cohort, single-seed deep gradients vary across initializations (addressed via our 12-network ensemble), and causal neuronal tau modifiers dissociate from systemic EHR drug rank-ings. RescueNet is strictly a hypothesis-generation framework; individual drug names are withheld pending experimental confirmation. 
+
+Translational next steps. Advancing prioritized CNS, vascular, and metabolic MOA classes beyond observational associations requires a two-tier experimental pipeline. First, in human iPSC-derived 
+
+APOE4 and tauopathy neuron–glia co-cultures, candidate classes will be tested for dose-dependent pTau reduction, synaptic and viability rescue, and single-cell transcriptional reversal—directly evaluating the nominal gliosarcoma-translated pTau signal and LOCtO CRISPRi tau-modifier hits. Second, top-performing MOA classes will be evaluated in APOE4 -knockin and tauopathy mouse models for brain penetrance, cell-type-resolved snRNA-seq signature reversal, neuropathology attenuation, and cognitive rescue, separating direct CNS disease modification from systemic or protopathic EHR confounding prior to clinical translation. 
+
+Data and code availability. All human cortical snRNA-seq brain atlases are publicly accessible through their primary consortia and repositories: PsychAD/NPS-AD ( syn52394582 ) [Fullard et al., 2025], ROSMAP Mathys 2019/2023 and Zhou 2020 ( syn3219045 ) [Mathys et al., 2019, 2023, Zhou et al., 2020], SEA-AD ( syn26223298 ) [Gabitto et al., 2024], Mayo ( GSE237718 ) [Allen et al., 2016], and Lau 2020 ( GSE157827 ) [Lau et al., 2020]. Perturbation signatures and MOA annotations derive from LINCS L1000/CLUE ( GSE92742 ) [Subramanian et al., 2017] and the Broad Drug Repurposing Hub [Corsello et al., 2017]; functional tau validation assays are publicly available from van der Kant et al. [2019] and Samelson et al. [2026]. Aggregated de-identified EHR sub-distribution hazard ratios (sHR ) derive from an institutional IRB-approved protocol under a data-use agreement and cannot be publicly redistributed; crucially, Stages 1–3 require no EHR inputs. A self-contained reference Python implementation of Stages 1–4 ( rescuenet_code.zip , with 7/7 passing unit tests verifying Eqs. (1)–(5) and Proposition 1) accompanies this preprint (Supplementary Methods S6). 
+
+Ethics statement. This study consists exclusively of secondary computational analyses of de-identified post-mortem human brain snRNA-seq atlases collected under upstream institutional review board (IRB) protocols, public perturbation and cellular assays, and aggregated de-identified EHR summary statistics from an IRB-approved institutional protocol. No new human subjects were recruited, no patient-identifying information is included, and individual drug names are withheld to prevent premature clinical interpretation of unvalidated preclinical hypotheses. 
+
+References 
+
+Constantin Ahlmann-Eltze, Wolfgang Huber, and Simon Anders. Deep-learning-based gene perturba-tion effect prediction does not yet outperform simple linear baselines. Nature Methods , 2025. doi: 10.1038/s41592-025-02772-6. 14 
+
+> remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint
+
+Mariet Allen, Minerva M. Carrasquillo, Cory Funk, Benjamin D. Heavner, Fanggeng Zou, Curtis S. Younkin, Jeremy D. Burgess, High-Seng Chai, Julia Crook, James A. Eddy, Nilüfer Ertekin-Taner, et al. Human whole genome genotype and transcriptome data for Alzheimer’s and other neurodegenerative diseases. Scientific Data , 3:160089, 2016. doi: 10.1038/sdata.2016.89. Yoav Benjamini and Yosef Hochberg. Controlling the false discovery rate: A practical and powerful approach to multiple testing. Journal of the Royal Statistical Society: Series B (Statistical Methodology) , 57(1):289–300, 1995. doi: 10.1111/j.2517-6161.1995.tb02031.x. Joel W. Blanchard, Leyla Anne Akay, Jose Davila-Velderrain, Djuna von Maydell, Hansruedi Mathys, Shawn M. Davidson, Audrey Effenberger, Chih-Yu Chen, Kristal Maner-Smith, Ihab Hajjar, Eric A. Ortlund, Michael Bula, Ekin Agbas, Ayesha Ng, Xueqiao Jiang, Martin Kahn, Cristina Blanco-Duque, Nicolas Lavoie, Liwang Liu, Ricardo Reyes, Yuan-Ta Lin, Tak Ko, Lea R’Bibo, William T. Ralvenius, David A. Bennett, Hugh P. Cam, Manolis Kellis, and Li-Huei Tsai. APOE4 impairs myelination via cholesterol dysregulation in oligodendrocytes. Nature , 611:769–779, 2022. doi: 10.1038/s41586-022-05439-w. Leo Breiman. Statistical modeling: The two cultures. Statistical Science , 16(3):199–231, 2001. doi: 10.1214/ss/1009213726. Bin Chen, Li Ma, Hyojung Paik, Marina Sirota, Wei Wei, Mei-Sze Chua, Samuel So, and Atul J. Butte. Reversal of cancer gene expression correlates with drug efficacy and reveals therapeutic targets. Nature Communications , 8:16022, 2017. doi: 10.1038/ncomms16022. Han Chen, Madhavan S. Venkatesh, Javier Gómez Ortega, Siddharth V. Mahesh, Tarak N. Nandi, Ravi K. Madduri, Karin Pelka, and Christina V. Theodoris. Quantized multi-task learning for context-specific representations of gene network dynamics. bioRxiv , 2024. doi: 10.1101/2024.08. 16.608180. E. H. Corder, A. M. Saunders, W. J. Strittmatter, D. E. Schmechel, P. C. Gaskell, G. W. Small, A. D. Roses, J. L. Haines, and M. A. Pericak-Vance. Gene dose of apolipoprotein E type 4 allele and the risk of Alzheimer’s disease in late onset families. Science , 261(5123):921–923, 1993. doi: 10.1126/science.8346443. Steven M. Corsello, Joshua A. Bittker, Zihan Liu, Joshua Gould, Patrick McCarren, Jodi E. Hirschman, Stephen E. Johnston, Anita Vrcic, Bang Wong, Mariya Khan, Todd R. Golub, et al. The Drug Repurposing Hub: a next-generation drug library and information resource. Nature Medicine , 23: 405–408, 2017. doi: 10.1038/nm.4306. Haotian Cui, Chloe Wang, Hassaan Maan, Kuan Pang, Fengning Luo, Nan Duan, and Bo Wang. scGPT: toward building a foundation model for single-cell multi-omics using generative AI. Nature Methods , 21:1470–1480, 2024. doi: 10.1038/s41592-024-02201-0. Jeffrey Cummings, Yadi Zhou, Garam Lee, Kate Zhong, Jorge Fonseca, and Feixiong Cheng. Alzheimer’s disease drug development pipeline: 2024. Alzheimer’s & Dementia: Translational Research & Clinical Interventions , 10(2):e12465, 2024. doi: 10.1002/trc2.12465. Lindsay A. Farrer, L. Adrienne Cupples, Jonathan L. Haines, Bradley Hyman, Walter A. Kukull, Richard Mayeux, Richard H. Myers, Margaret A. Pericak-Vance, Neil Risch, and Cornelia M. van Duijn. Effects of age, sex, and ethnicity on the association between apolipoprotein E genotype and Alzheimer disease. JAMA , 278(16):1349–1356, 1997. doi: 10.1001/jama.1997.03550160069041. Jason P. Fine and Robert J. Gray. A proportional hazards model for the subdistribution of a competing risk. Journal of the American Statistical Association , 94(446):496–509, 1999. doi: 10.1080/ 01621459.1999.10474144. John F. Fullard, N. M. Prashant, Donghoon Lee, Deepika Mathur, Karen Therrien, Aram Hong, Clara Casey, Zhiping Shao, Marcela Alvia, Stathis Argyriou, Jaroslav Bendl, Panos Roussos, et al. Population-scale cross-disorder atlas of the human prefrontal cortex at single-cell resolution. 
+
+Scientific Data , 12:951, 2025. doi: 10.1038/s41597-025-04687-5. 15 
+
+> remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint
+
+Mariano I. Gabitto, Kyle J. Travaglini, Victoria M. Rachleff, Eitan S. Kaplan, Brian Long, Jeanelle Ariza, Yi Ding, Joseph T. Mahoney, Nick Dee, Jeff Goldy, Ed S. Lein, et al. Integrated multimodal cell atlas of Alzheimer’s disease. Nature Neuroscience , 27:2366–2383, 2024. doi: 10.1038/ s41593-024-01774-5. Minsheng Hao, Jing Gong, Xin Zeng, Chiming Liu, Yucheng Guo, Xingyi Cheng, Taifeng Wang, Jianzhu Ma, Xuegong Zhang, and Le Song. Large-scale foundation model on single-cell transcrip-tomics. Nature Methods , 21:1481–1491, 2024. doi: 10.1038/s41592-024-02305-7. Stefan Haufe, Frank Meinecke, Kai Görgen, Sven Dähne, John-Dylan Haynes, Benjamin Blankertz, and Felix Bießmann. On the interpretation of weight vectors of linear models in multivariate neuroimaging. NeuroImage , 87:96–110, 2014. doi: 10.1016/j.neuroimage.2013.10.067. Daniel E. Ho, Kosuke Imai, Gary King, and Elizabeth A. Stuart. MatchIt: Nonparametric prepro-cessing for parametric causal inference. Journal of Statistical Software , 42(8):1–28, 2011. doi: 10.18637/jss.v042.i08. Kalervo Järvelin and Jaana Kekäläinen. Cumulated gain-based evaluation of IR techniques. ACM Transactions on Information Systems , 20(4):422–446, 2002. doi: 10.1145/582415.582418. Kasia Z. Kedzierska, Lorin Crawford, Ava P. Amini, and Alex X. Lu. Zero-shot evaluation reveals limitations of single-cell foundation models. Genome Biology , 26:101, 2025. doi: 10.1186/ s13059-025-03574-x. Justin Lamb, Emily D. Crawford, David Peck, Joshua W. Modell, Irene C. Blat, Matthew J. Wrobel, Jim Lerner, Jean-Philippe Brunet, Aravind Subramanian, Kenneth N. Ross, Todd R. Golub, et al. The Connectivity Map: Using gene-expression signatures to connect small molecules, genes, and disease. Science , 313(5795):1929–1935, 2006. doi: 10.1126/science.1132939. Shun-Fat Lau, Han Cao, Amy K. Y. Fu, and Nancy Y. Ip. Single-nucleus transcriptome analysis reveals dysregulation of angiogenic endothelial cells and neuroprotective glia in Alzheimer’s disease. Proceedings of the National Academy of Sciences , 117(41):25800–25809, 2020. doi: 10.1073/pnas.2008762117. Yaqiao Li, Carlota Pereda Serras, Jessica Blumenfeld, Min Xie, Yanxia Hao, Elise Deng, You Young Chun, Julia Holtzman, Alice An, Seo Yeon Yoon, Xinyu Tang, Antara Rao, Sarah Woldemariam, Al-ice Tang, Alex Zhang, Jeffrey Simms, Iris Lo, Tomiko Oskotsky, Michael J. Keiser, Yadong Huang, and Marina Sirota. Cell-type-directed network-correcting combination therapy for Alzheimer’s disease. Cell , 188:5516–5534, 2025. doi: 10.1016/j.cell.2025.06.035. Chia-Chen Liu, Takahisa Kanekiyo, Huaxi Xu, and Guojun Bu. Apolipoprotein E and Alzheimer disease: risk, mechanisms and therapy. Nature Reviews Neurology , 9:106–118, 2013. doi: 10.1038/nrneurol.2012.263. Scott M. Lundberg and Su-In Lee. A unified approach to interpreting model predictions. In Advances in Neural Information Processing Systems (NeurIPS) , volume 30, 2017. Hansruedi Mathys, Jose Davila-Velderrain, Zhuyu Peng, Fan Gao, Shahin Mohammadi, Jennie Z. Young, Madhvi Menon, Liang He, Fatema Abdurrob, Xueqiao Jiang, Anthony J. Martorell, Richard M. Ransohoff, Brian P. Hafler, David A. Bennett, Manolis Kellis, and Li-Huei Tsai. Single-cell transcriptomic analysis of Alzheimer’s disease. Nature , 570:332–337, 2019. doi: 10.1038/s41586-019-1195-2. Hansruedi Mathys, Zhuyu Peng, Carles A. Boix, Matheus B. Victor, Noelle Leary, Sudhagar Babu, Ghada Abdelhady, Xinyi Xue, Kristine Ng, Karishma Ghafari, Jose Davila-Velderrain, Xueqiao Jiang, Randa Abdelaal, Kyriaki Galani, Julio Mantero, Shweta Bandyadka, Brandon T. Shepard, Zhaohui Qu, David A. Bennett, Manolis Kellis, and Li-Huei Tsai. Single-cell atlas reveals correlates of high cognitive function, dementia, and resilience to Alzheimer’s disease pathology. 
+
+Cell , 186(20):4365–4385.e27, 2023. doi: 10.1016/j.cell.2023.08.039. Nicolai Meinshausen and Peter Bühlmann. Stability selection. Journal of the Royal Statistical Society: Series B (Statistical Methodology) , 72(4):417–473, 2010. doi: 10.1111/j.1467-9868.2010.00740.x. 16 
+
+> remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint
+
+Axel Montagne, Daniel A. Nation, Abhay P. Sagare, Giuseppe Barisano, Melanie D. Sweeney, Ararat Chakhoyan, Maricarmen Pachicano, Elizabeth Joe, Amy R. Nelson, Lina M. D’Orazio, David P. Buennagel, Michael G. Harrington, Tammie L. S. Benzinger, Anne M. Fagan, John M. Ringman, Lon S. Schneider, John C. Morris, Eric M. Reiman, Richard J. Caselli, Helena C. Chui, Julia Tcw, Yining Chen, Judy Pa, Peter S. Conti, Meng Law, Arthur W. Toga, and Berislav V. Zlokovic. APOE4 leads to blood–brain barrier dysfunction predicting cognitive decline. Nature , 581:71–76, 2020. doi: 10.1038/s41586-020-2247-3. Scott C. Neu, Judy Pa, Walter Kukull, Duane Beekly, Amanda Kuzma, Prabhakaran Gangadha-ran, Li-San Wang, Karla Romero, Stephen P. Arneric, Alberto Redolfi, Arthur W. Toga, et al. Apolipoprotein E genotype and sex risk factors for Alzheimer disease. JAMA Neurology , 74(10): 1178–1189, 2017. doi: 10.1001/jamaneurol.2017.2188. James D. Pearce, Sara E. Simmonds, Gita Mahmoudabadi, Lakshmi Krishnan, Giovanni Palla, Ana-Maria Istrate, Alexander Tarashansky, Benjamin Nelson, Omar Valenzuela, Donghui Li, Stephen R. Quake, and Theofanis Karaletsos. TranscriptFormer: A generative cell atlas across 1.5 billion years of evolution. Science , 2025. doi: 10.1126/science.aec8514. Steve Rodriguez, Clemens Hug, Petar Todorov, Nienke Moret, Sarah A. Boswell, Kyle Evans, George Zhou, Nathan T. Johnson, Bradley T. Hyman, Peter K. Sorger, Mark W. Albers, and Artem Sokolov. Machine learning identifies candidates for drug repurposing in Alzheimer’s disease. 
+
+Nature Communications , 12:1033, 2021. doi: 10.1038/s41467-021-21330-0. Avi J. Samelson, Nabeela Ariqat, Justin McKetney, G. Rohanitazangi, C. P. Bravo, R. Bose, Martin Kampmann, et al. CRISPR screens in iPSC-derived neurons reveal principles of tau proteostasis. 
+
+Cell , 189(5):1517–1534.e19, 2026. doi: 10.1016/j.cell.2025.12.038. Marina Sirota, Joel T. Dudley, Jeewon Kim, Annie P. Chiang, Alex A. Morgan, Alejandro Sweet-Cordero, Julien Sage, and Atul J. Butte. Discovery and preclinical validation of drug indications using compendia of public gene expression data. Science Translational Medicine , 3(96):96ra77, 2011. doi: 10.1126/scitranslmed.3001318. Jordan W. Squair, Matthieu Gautier, Claudia Kathe, Mark A. Anderson, Nicholas D. James, Thomas H. Hutson, Rémi Hudelle, Taha Qaiser, Kaya J. E. Matson, Quentin Barraud, Ariel J. Levine, Gioele La Manno, Michael A. Skinnider, and Grégoire Courtine. Confronting false discoveries in single-cell differential expression. Nature Communications , 12:5692, 2021. doi: 10.1038/s41467-021-25960-2. Aravind Subramanian, Pablo Tamayo, Vamsi K. Mootha, Sayan Mukherjee, Benjamin L. Ebert, Michael A. Gillette, Amanda Paulovich, Scott L. Pomeroy, Todd R. Golub, Eric S. Lander, and Jill P. Mesirov. Gene set enrichment analysis: A knowledge-based approach for interpreting genome-wide expression profiles. Proceedings of the National Academy of Sciences , 102(43): 15545–15550, 2005. doi: 10.1073/pnas.0506580102. Aravind Subramanian, Rajiv Narayan, Steven M. Corsello, David D. Peck, Ted E. Natoli, Xiaodong Lu, Joshua Gould, John F. Davis, Andrew A. Tubelli, Jacob K. Asiedu, Todd R. Golub, et al. A next generation Connectivity Map: L1000 platform and the first 1,000,000 profiles. Cell , 171(6): 1437–1452.e17, 2017. doi: 10.1016/j.cell.2017.10.049. Mukund Sundararajan, Ankur Taly, and Qiqi Yan. Axiomatic attribution for deep networks. In 
+
+Proceedings of the 34th International Conference on Machine Learning (ICML) , volume 70, pages 3319–3328, 2017. Alice Taubes, Phil Nova, Kelly A. Zalocusky, Idit Kosti, Mesude Bicak, Misha Y. Zilberter, Yanxia Hao, Seo Yeon Yoon, Tomiko Oskotsky, Silvia Pineda, Bin Chen, Emily A. Aery Jones, Krishna Choudhary, Brian Grone, Maureen E. Balestra, Fayzan Chaudhry, Ishan Paranjpe, Jessica De Fre-itas, Nicole Koutsodendris, Nuo Chen, Celine Wang, William Chang, Alice An, Benjamin S. Glicksberg, Marina Sirota, and Yadong Huang. Experimental and real-world evidence supporting the computational repurposing of bumetanide for APOE4-related Alzheimer’s disease. Nature Aging , 1(10):932–947, 2021. doi: 10.1038/s43587-021-00122-7. 17 
+
+> remix, or adapt this material for any purpose without crediting the original authors. preprint (which was not certified by peer review) in the Public Domain. It is no longer restricted by copyright. Anyone can legally share, reuse, The copyright holder has placed this this version posted December 13, 2026. ;https://doi.org/10.64898/2026.12.04.771423 doi: bioRxiv preprint
+
+Julia TCW, Lu Qian, Nina H. Pipalia, Michael J. Chao, Shiwei A. Liang, Yang Shi, Bharat R. Jain, Sarah E. Bertelsen, Manav Kapoor, Edoardo Marcora, Elizabeth Sikora, Elizabeth J. Andrews, Alessandra C. Martini, Celeste M. Karch, Elizabeth Head, David M. Holtzman, Bin Zhang, Minghui Wang, Frederick R. Maxfield, Wayne W. Poon, and Alison M. Goate. Cholesterol and matrisome pathways dysregulated in astrocytes and microglia. Cell , 185(13):2213–2233.e25, 2022. doi: 10.1016/j.cell.2022.05.017. Christina V. Theodoris, Ling Xiao, Anant Chopra, Mark D. Chaffin, Zeina R. Al Sayed, Matthew C. Hill, Helene Mantineo, Elizabeth M. Brydon, Zexian Zeng, X. Shirley Liu, and Patrick T. Ellinor. Transfer learning enables predictions in network biology. Nature , 618:616–624, 2023. doi: 10.1038/s41586-023-06139-9. Rik van der Kant, Vanessa F. Langness, Cheryl M. Herrera, Daniel A. Williams, Lauren K. Fong, Yves Leestemaker, Evelyne Steenvoorden, Kevin D. Rynearson, Jos F. Brouwers, J. Bernd Helms, Huib Ovaa, Martin Giera, Steven L. Wagner, Anne G. Bang, and Lawrence S. B. Goldstein. Cholesterol metabolism is a druggable axis that independently regulates tau and amyloid-β in iPSC-derived Alzheimer’s disease neurons. Cell Stem Cell , 24(3):363–375, 2019. doi: 10.1016/j.stem.2018.12. 013. Aaron Wenteler, Martina Occhetta, Nikhil Branson, Victor Curean, Magdalena Huebner, William Dee, William Connell, Siu Pui Chung, Alex Hawkins-Hooker, Yasha Ektefaie, César Miguel Valdez Córdova, and Amaya Gallagher-Syed. PertEval-scFM: Benchmarking single-cell foundation models for perturbation effect prediction. In Proceedings of the 42nd International Conference on Machine Learning (ICML) , volume 267 of Proceedings of Machine Learning Research , pages 66633–66677, 2025. Kelly A. Zalocusky, Ramsey Najm, Alice L. Taubes, Yanxia Hao, Seo Yeon Yoon, Nicole Kout-sodendris, Maxine R. Nelson, Antara Rao, David A. Bennett, Jason Bant, Dahyun J. Amornkul, Qin Xu, Alice An, O. Cisne-Thompson, and Yadong Huang. Neuronal ApoE upregulates MHC-I expression to drive selective neurodegeneration in Alzheimer’s disease. Nature Neuroscience , 24: 786–798, 2021. doi: 10.1038/s41593-021-00851-3. Yingyue Zhou, Wei M. Song, Prabhakar S. Andhey, Amanda Swain, Tyler Levy, Kent R. Miller, Pietro L. Poliani, Matteo Cominelli, Sonia Grover, Susan Gilfillan, Marina Cella, Tyler K. Ulland, Konstantin Zaitsev, Akinori Miyashita, Takeshi Ikeuchi, Makoto Sainouchi, Akiyoshi Kakita, David A. Bennett, Julie A. Schneider, Matthew R. Nichols, Sean A. Beausoleil, Jason D. Ulrich, David M. Holtzman, Maxim N. Artyomov, and Marco Colonna. Human and mouse single-nucleus transcriptomics reveal TREM2-dependent and TREM2-independent cellular responses in Alzheimer’s disease. Nature Medicine , 26:131–142, 2020. doi: 10.1038/s41591-019-0695-9. 18

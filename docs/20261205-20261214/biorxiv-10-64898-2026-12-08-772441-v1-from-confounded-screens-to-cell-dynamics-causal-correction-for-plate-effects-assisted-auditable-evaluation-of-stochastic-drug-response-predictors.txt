@@ -1,0 +1,634 @@
+Title: 49779167
+
+URL Source: https://www.biorxiv.org/content/10.64898/2026.12.08.772441v1.full.pdf
+
+Number of Pages: 14
+
+Markdown Content:
+> 12345678910 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116
+
+# From Confounded Screens to Cell Dynamics: Causal Correction for Plate Effects Assisted Auditable Evaluation of Stochastic Drug-Response Predictors 
+
+# Weihang Chen 
+
+Washington University in St. Louis St. Louis, Missouri, USA c.weihang@wustl.edu 
+
+# Hao Li 
+
+Washington University in St. Louis St. Louis, Missouri, USA lih1@wustl.edu 
+
+# Wenyu Li 
+
+Washington University in St. Louis St. Louis, Missouri, USA l.wendy@wustl.edu 
+
+# Fuhai Li 
+
+Washington University in St. Louis St. Louis, Missouri, USA fuhai.li@wustl.edu 
+
+## Abstract 
+
+AI models that predict how single cells respond to drugs are increas-ingly trained and benchmarked on massive pooled perturbation screens such as Tahoe-100M. There, each drug dose sits on essen-tially one plate, so plate and drug effects are confounded, and com-mon evaluation practices can make a model appear more capable than it is. We present a framework for trustworthy single-cell drug-response prediction that addresses both problems. First, we identify and then denoise the plate effect with an approximate causal correc-tion: each plate’s DMSO wells serve as a negative-control outcome and the median of its other drug wells as an instrument, so two-stage least squares estimates how far the plate’s shift reaches drug wells rather than assuming full transfer, as naive subtraction does; we also measure the instrument’s drug-signal leak. A reliability-weighted filter then shrinks the noisy control reading. Second, we model drug response as stochastic cell-population dynamics: rather than predicting a single average profile, the model evolves each cell line’s control-cell population into a predicted treated-cell distribution, combining prior drug knowledge with learned, state-dependent dynamics. In a pre-registered test on unseen plates, the correction outperforms both no correction and standard subtraction. On held-out Tahoe data, the dynamics model leads a drug-mean baseline, CPA, scGen and State on some of the metrics we compared. On drugs never seen during training, the predicted cell distributions improve on matched baselines that use the same drug information without modelling dynamics. A suite of audits, including sealed test sets, permutation controls and leakage checks, separates genuine predictive skill from evaluation artifacts, offering a blueprint for auditable AI in in-silico drug screening. 
+
+## CCS Concepts 
+
+• Applied computing → Computational biology ; • Computing methodologies → Causal reasoning and diagnostics ; • General and reference → Evaluation .
+
+## Keywords 
+
+single-cell drug response, pooled perturbation screens, plate effects, plate-level bias correction, instrumental variables, empirical Bayes, stochastic cell dynamics, evaluation audit 
+
+## 1 Introduction 
+
+Why predict perturbation responses. A model that maps a per-turbation (a drug or a genetic change) and a cell context to the treated cells serves several purposes. First, it can help find treat-ments, by ranking compounds and cell lines before a wet-lab test [28, 50]. Second, it can help find mechanisms: a response is a causal contrast (what the cells do with the perturbation minus what the same cells would do without it), and separating a perturbation’s effect from the rest of the experiment is how screens map what genes and drugs do [13, 39]. Third, a perturbed cell population is a high-dimensional stochastic system, so a model whose parts keep a physical or causal meaning can carry over to similar biophysical systems [20]. Each purpose needs the effect of the drug itself, not that of the experiment that measured it, and in a drug screen the largest experimental factor is the plate on which the cells grow. 
+
+The plate is a confounder. Tahoe-100M profiles about 100 million cells from 50 cancer cell lines under more than a thousand drug conditions (a drug at a dose) [50]. Cells grow in the wells of a plate; each well receives one drug at one dose or only DMSO (dimethyl sulfoxide, the drugs’ solvent; such a well is a control), and every well holds a pool of all lines, told apart after sequencing. A plate carries many drugs, but a drug at a given dose sits on essentially one plate, and whatever differs between plates shifts every well of that plate. The plate is therefore a confounder , a common cause of which drug a well receives and of what is measured in it; its label is recorded, but what it does to the cells is not. This is a property of the plate map, the layout that assigns drugs and doses to plates and wells, not of pooled screens as such: in pooled genetic screens, cells with different perturbations share a well [13, 39]. Perturbation models, from latent arithmetic [29] to set transformers [1], see the plate at most as a covariate, a batch label or through same-plate controls. 
+
+The DMSO control is a biased and noisy ruler. The usual fix sub-tracts the same plate’s DMSO wells. It assumes (i) that the plate moves a drug well exactly as far as it moves the DMSO wells and (ii) that the DMSO mean measures that move without error. We test both. For (i), we write the plate’s move of a drug well as Γ𝑐 𝑢 , with 𝑐 𝑢 
+
+the plate’s shift of the DMSO wells and Γ a transfer matrix, so that subtraction assumes Γ = 𝐼 , and we estimate Γ by two-stage least 
+
+> 1
+
+.CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 14, 2026. ;https://doi.org/10.64898/2026.12.08.772441 doi: bioRxiv preprint 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 134 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174  
+
+> TRUST ’27 Weihang Chen, Hao Li, Wenyu Li, and Fuhai Li
+> 175 176 177 178 179 180 181 182 183 184 185 186 187 188 189 190 191 192 193 194 195 196 197 198 199 200 201 202 203 204 205 206 207 208 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232
+
+squares (2SLS), with the median of the plate’s other drug wells as in-strument for the noisy DMSO reading. That instrument is built from outcomes: it carries the other drugs’ effects and is tied to the row’s own drug through the plate map, so it is not a clean instrument. We therefore read ˆ Γ as an estimate of the plate-level bias (Γ − 𝐼 )𝑐 𝑢 
+
+that subtraction leaves, shared by all drugs, and we measure how much drug signal leaks into it. For (ii), a DMSO reading from two wells is the plate shift plus noise, and even the right Γ applied to it carries the noise along; we shrink the reading by its reliability (the share of its variance that is plate shift) with an empirical-Bayes filter before applying ˆ Γ, which we call identify-then-denoise .
+
+How a correction is checked. We score corrections on plate pairs :the same drug at the same dose in the same line on two plates. If the drug acts alike on both plates, its effect cancels in the difference of the two wells, which leaves a plate difference plus noise: a truth that needs no model of the correction. Pairs on the same plate are not independent, so we also check every comparison by leaving out one plate at a time. To keep the tests honest, each decision rule was written down and frozen before its data were read ( pre-registered ), the validation rows were locked away during development ( sealed )and the test rows were scored only once. A second screen, L1000 [45], repeats the test, including one on lines chosen before their results were computed. 
+
+Predicting the treated cells as dynamics. Cells respond to a drug unevenly, and a treated population is the stochastic system of the third purpose above, so we predict its distribution: a stochastic differential equation (SDE, Eq. (16)) carries each DMSO cell of the same line and plate to the read-out, with a fixed annealed noise term (an Ornstein–Uhlenbeck reference process and learned noise terms are exploratory variants; App. T). Its drift is a linear skeleton (drug and line effects plus the transfer correction of the raw, not denoised, reading) and a network fitted by bridge matching [44, 46], maximum mean discrepancy and energy distance. The starting cells and the skeleton carry the additive plate shift, so the network fits the drug’s response and any non-additive plate effect. 
+
+Contributions. 
+
+• Plate-level bias correction with a measured leak. The same drug at the same dose in the same line reads differently on two plates, and subtracting the plate’s DMSO wells does not reliably remove the difference. Subtraction, like plate normalisation and batch correction, assumes the plate moves drug wells exactly as far as DMSO wells ( Γ = 𝐼 ); we estimate this transfer from the data (point estimates below one, not resolved at the plate level) and measure how much drug signal leaks into our instrument. A proposition says how much to shrink the noisy control reading and when subtraction beats no correction (Sec. 3). 
+
+• An evaluation that needs no correction model. The same drug at the same dose in the same line, measured on two plates, gives a difference in which the drug cancels and only the plate dif-ference and noise remain; any correction can be scored against it. On new Tahoe plates, identify-then-denoise beats no correction as pre-registered (mostly on one compound); for plain DMSO sub-traction the data do not settle the direction: it errs more than no correction under the registered summary and less under summed errors, neither significant with plates as the unit (Sec. 5.1). 
+
+• A replication on a second screen. On L1000, every correc-tion beats no correction on the lines chosen in advance, and identify-then-denoise and subtraction differ only negligibly; our pre-registered rule, which used the test of Γ = 𝐼 and the reliability to predict which of the two each line needs, was not confirmed there (Sec. 5.3). 
+
+• A stochastic model of drug response. The model carries each line’s DMSO cells to a predicted treated-cell distribution. On the sealed test it has a higher full-profile correlation than the drug-mean baseline (a score that also rewards the plate) and a lower drug-specific score; a separable variant registered in advance scored below both on the drug-specific score (Sec. 5.4). 
+
+• Audit: a traceable protocol. Pre-registration, a seal, a look ledger and a build that fails on any untraced number make every result traceable to stored files. 
+
+## 2 Related Work 
+
+Perturbation models. scGen, CPA, chemCPA and SAMS-VAE shift or disentangle perturbations in a latent space [7, 22, 28, 29]; CellOT and CellFlow learn transport maps and flows [9, 25]; State maps control-cell sets to perturbed-cell sets [1]; GEARS uses a graph of gene relations [41]. Linear models match them on several bench-marks [2], and response metrics are largely driven by variation shared across perturbations [47, 49], which is why we also score the drug-specific part of a prediction. Population dynamics have been learned with neural SDEs, optimal transport and Schrödinger bridges [27, 42, 44, 46]; from a single snapshot the drift is not iden-tified [48]. 
+
+Plate and batch correction. High-throughput screens are nor-malised plate by plate: sample-based normalisation subtracts the plate median of the sample wells, and B-scores also remove row and column trends [8, 33]; both degrade when many wells carry an effect [36], and controls at the plate edge carry edge effects [30]. Image-based profiling normalises against control wells or all wells of a plate [6, 10], and L1000 profiles are normalised per plate [45]. ComBat removes each batch’s per-gene shift and scale and shrinks these estimates by empirical Bayes [23]; RUV regresses out unwanted factors estimated from control measurements, in RUV-III also from technical replicates [19, 35]; CINEMA-OT separates confounding variation before matching treated to control cells [14]. These methods give control and treated samples the same loading on the plate factor, that is, Γ = 𝐼 ; a transfer Γ ≠ 𝐼 is an interaction between sample type and plate factor that they do not model. 
+
+Instruments, measurement error and shrinkage. An instrument recovers the slope that a noisy regressor attenuates, whereas predic-tion from a new noisy reading wants the attenuated slope (structural estimation versus regression calibration) [12, 18]. Using other ob-servations hit by the same shock as instrument for that shock is the Hausman-type instrument of econometrics [21], leaving the row’s own drug out follows the jackknife instrument [4], and the Anderson–Rubin statistic with a wild cluster bootstrap gives infer-ence robust to weak instruments and few clusters [3, 11, 32]. Effects can also be identified from a pair of measured stand-ins of a hid-den confounder [34, 43], but one stand-in must reach the outcome only through the confounder; ours does not (Sec. 3), and App. E  
+
+> 2
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 14, 2026. ;https://doi.org/10.64898/2026.12.08.772441 doi: bioRxiv preprint 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 278 279 280 281 282 283 284 285 286 287 288 289 290
+> From Confounded Screens to Cell Dynamics TRUST ’27
+> 291 292 293 294 295 296 297 298 299 300 301 302 303 304 305 306 307 308 309 310 311 312 313 314 315 316 317 318 319 320 321 322 323 324 325 326 327 328 329 330 331 332 333 334 335 336 337 338 339 340 341 342 343 344 345 346 347 348
+
+relates our estimator to that literature. Empirical Bayes replaces noisy means by posterior means [16, 17, 40]; with Gaussian signal and noise this is the matrix Wiener filter used below. 
+
+Evaluation practice. Pre-registration [37], blind analysis [26, 31], the reusable holdout [15], internal audits [38] and leakage audits [24] are established, and replicate-based scoring is standard in screening [33, 36]. We join them and score on the repeats of a drug and line across plates that the plate map creates incidentally. 
+
+## 3 Setup and Plate-Level Bias Correction 
+
+Data and notation. A screen has plates 𝑝 , wells and cell lines 𝑙 .Every well holds the same pool of lines and receives either one drug 
+
+𝑑 (a compound at one dose) or DMSO. A row 𝑟 is one line in one drug well (a row of our data table, not of the plate), with drug 𝑑 (𝑟 ),line 𝑙 (𝑟 ) and plate 𝑝 (𝑟 ). A unit 𝑢 = (𝑙, 𝑝 ) is one line on one plate. All rows of a unit share its plate’s DMSO wells: on Tahoe, two wells at the same positions on every plate except plate 13. A plate pair is the same drug dose in the same line on two plates 𝑎 and 𝑏 (rows 
+
+𝑟 𝑎 , 𝑟 𝑏 , units 𝑎, 𝑏 ). Each cell is a vector of log-normalised expression over 𝐺 = 2,000 genes. A row’s outcome 𝑌 𝑟 is the mean over its cells, capped at a fixed number per well and line (App. C). The unit’s 
+
+DMSO reading 𝑊 𝑢 is the mean over the line’s cells in the unit’s DMSO wells. It is a negative-control outcome: the plate moves it, but no drug reaches it. 𝑚 𝑙 is the line’s mean DMSO profile over all plates. A hash of (drug, line), fixed before any expression was read, puts each row in the training, validation or test set [5]. The plate correction uses training rows only. To reduce noise we work in the 
+
+𝐾 = 20 leading principal components of the line-centred training outcomes, the columns of 𝑉 ∈ R𝐺 ×𝐾 . From here on, a vector 𝑦 
+
+means its projection 𝑉 ⊤𝑦 ; gene-level vectors appear only where 𝑉 
+
+is written out and in correlations across genes (Eq. (17)). 
+
+A minimal model. We write 
+
+𝑌 𝑟 = 𝑚 𝑙 + 𝜏 𝑑𝑙 + Γ𝑐 𝑢 + 𝜀 𝑟 , 𝑊 𝑢 = 𝑚 𝑙 + 𝑐 𝑢 + 𝑒 𝑢 . (1) Here 𝜏 𝑑𝑙 is the effect of drug 𝑑 in line 𝑙 , the quantity we want to estimate. 𝑐 𝑢 is the plate state : how far plate 𝑝 shifts line 𝑙 ’s DMSO profile away from 𝑚 𝑙 . It is not observed, and it can differ between lines on the same plate. Γ is the transfer , a 𝐾 × 𝐾 matrix: a drug well of the unit is shifted by Γ𝑐 𝑢 . Γ = 𝐼 means that drug wells move exactly as far as DMSO wells; Γ = 𝜌𝐼 with 𝜌 < 1 means that they move less. Γ can differ from 𝐼 : a drug may change how cells respond to the plate’s conditions, or the plate may act differently at the fixed DMSO position than at the drug wells (supplement, Sec. Ext. 3.1). 
+
+𝑒 𝑢 and 𝜀 𝑟 are the noise of the DMSO reading and of the drug well. DMSO subtraction then gives 
+
+𝑌 𝑟 − 𝑊 𝑢 = 𝜏 𝑑𝑙 + ( Γ − 𝐼 ) 𝑐 𝑢 + 𝜀 𝑟 − 𝑒 𝑢 . (2) Subtraction assumes (i) full transfer, Γ = 𝐼 , and (ii) an exact reading, 
+
+𝑒 𝑢 = 0. If (i) fails, subtraction leaves the plate-level bias (Γ − 𝐼 )𝑐 𝑢 .If (ii) fails, the reading noise 𝑒 𝑢 enters every corrected row of the unit. The model is linear on purpose, so that each assumption is a separate term that we can test. 
+
+Why the plate confounds the drug. Every line sits in every well, so drug assignment does not depend on the line, 𝑃 (𝑑 | 𝑝, 𝑙 ) = 𝑃 (𝑑 | 𝑝 ).But the plate map decides which drugs a plate receives, and almost 𝑝 recorded 
+
+𝑐 𝑢 
+
+unmeasured 
+
+𝑑 𝑑 ′
+
+drug other drugs cells in drug well 𝑟 cells in the DMSO wells of 𝑢 
+
+cells in other drug wells of 𝑢 
+
+𝑌 𝑟 𝑊 𝑢 𝑍 𝑢, −𝑑 
+
+outcome reading instrument 
+
+used by the corrections; 𝑌 𝑟 is not an input 
+
+plate map plate map setup 
+
+𝜏 𝑑𝑙 Γ 𝐼 Λ=Γ 𝜏 𝑑 ′𝑙 (in 𝜈 )mean mean median 
+
+Figure 1: The screen as a causal graph. The plate level 𝑈 holds the recorded plate label 𝑝 and the unmeasured plate state 𝑐 𝑢 .The plate map puts the row’s drug 𝑑 and the unit’s other drugs 
+
+𝑑 ′ on the same plate. Double arrows are summaries (mean or median). The instrument 𝑍 𝑢, −𝑑 is linked to 𝑑 not only through 
+
+𝑐 𝑢 but also through the other drugs ( 𝑑 ← 𝑝 → 𝑑 ′): this is the leak measured in Sec. 5.2. Dotted: well positions, which differ between the wells of a unit and are not part of 𝑈 . Edge labels: coefficients of Eq. (1) and of 𝑍 𝑢, −𝑑 = Λ𝑐 𝑢 + 𝜈 𝑢, −𝑑 (Sec. 3). 
+
+every drug dose sits on a single plate. So the plate state lies on the back-door path 𝑑 ← 𝑝 → 𝑐 𝑢 → 𝑌 𝑟 , a non-causal path through the common cause 𝑝 (Fig. 1). Over random plate maps the plate shift would average out; given the realised map, each drug meets one draw of 𝑐 𝑢 , a fixed bias for that drug (App. F). The textbook fix, adjusting for the recorded plate label, needs each drug on several plates (overlap). For a drug on a single plate, its own wells cannot separate its effect from its plate’s, even with unlimited cells. But the DMSO wells measure each plate’s state, with noise. What is unknown is how far that state reaches the drug wells. We assume one such transfer Γ for all drugs, estimated from all of them. 
+
+The instrument. To estimate Γ, we use the line-centred reading 
+
+𝑤 𝑢 = 𝑊 𝑢 −𝑚 𝑙 = 𝑐 𝑢 + 𝑒 𝑢 and write the shift of a row from its control as 
+
+𝑆 𝑟 = 𝑌 𝑟 − 𝑊 𝑢 = 𝜏 𝑑𝑙 + ( Γ − 𝐼 ) 𝑤 𝑢 + 𝜂 𝑟 , 𝜂 𝑟 = 𝜀 𝑟 − Γ𝑒 𝑢 . (3) Regressing 𝑆 𝑟 on 𝑤 𝑢 by least squares would be biased. Both 𝑤 𝑢 and the error 𝜂 𝑟 contain the noise 𝑒 𝑢 , so the implied Γ is pulled toward zero. This is regression dilution, as with any noisy regressor. An 
+
+instrument removes this bias: a variable that moves with the plate state but not with the reading noise. For a row of drug 𝑑 we use the median of the unit’s other drug wells, 
+
+𝑍 𝑢, −𝑑 = med 𝑟 ′ ∈ R 𝑢, −𝑑 𝑉 ⊤(︁ 𝑌 𝑟 ′ − 𝑚 𝑙 )︁ , (4) 
+
+> 3
+
+.CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 14, 2026. ;https://doi.org/10.64898/2026.12.08.772441 doi: bioRxiv preprint 349 350 351 352 353 354 355 356 357 358 359 360 361 362 363 364 365 366 367 368 369 370 371 372 373 374 375 376 377 378 379 380 381 382 383 384 385 386 387 388 389 390 391 392 393 394 395 396 397 398 399 400 401 402 403 404 405 406  
+
+> TRUST ’27 Weihang Chen, Hao Li, Wenyu Li, and Fuhai Li
+> 407 408 409 410 411 412 413 414 415 416 417 418 419 420 421 422 423 424 425 426 427 428 429 430 431 432 433 434 435 436 437 438 439 440 441 442 443 444 445 446 447 448 449 450 451 452 453 454 455 456 457 458 459 460 461 462 463 464
+
+taken separately in each component over R𝑢, −𝑑 , the unit’s training rows of other drugs. Because these rows share the unit, 𝑍 moves with 𝑐 𝑢 . Using only other drugs keeps the row’s own effect and noise out of 𝑍 . Centring at 𝑚 𝑙 , never at 𝑊 𝑢 , keeps 𝑒 𝑢 out. The median keeps a single strong drug from dominating. Every such row carries Γ𝑐 𝑢 , so their median does too: 𝑍 𝑢, −𝑑 = Γ𝑐 𝑢 + 𝜈 𝑢, −𝑑 , the edge Λ = Γ of Fig. 1. So the instrument picks up the plate state with the same transfer as a drug well. The remainder 𝜈 𝑢, −𝑑 is the median, over those rows, of drug effect plus noise (App. A.1). 
+
+Estimating the transfer. Stack the 𝑛 training rows into matrices ˜𝑆, ˜𝑊 , ˜𝑍 ∈ R𝑛 ×𝐾 ; the tilde means that each column is centred within its line. The two-stage least squares (2SLS) estimate, with 𝑍 as the instrument for the reading, is ˆΓ = 𝐼 + ˜𝑆 ⊤ ˜𝑍 (︁ ˜𝑊 ⊤ ˜𝑍 )︁ −1. (5) The first stage predicts the reading from the instrument, keeping only the part that moves with 𝑐 𝑢 . The second stage regresses the shift on that prediction, so the reading noise drops out. As the number of independent plates grows, ˆ Γ converges to Γ, given one transfer for all drugs and three conditions (App. F). Each concerns a covariance across a line’s training rows: (M1) Cov ( ˜𝑍 𝑢, −𝑑 , 𝑒 𝑢 ) = Cov ( ˜𝑍 𝑢, −𝑑 , 𝜀 𝑟 ) = 0: 𝑍 is uncorrelated with the noise of the row’s well and reading, as it uses other wells and is centred at 𝑚 𝑙 . Fails if wells exchange material. (M2) Cov ( ˜𝑍 𝑢, −𝑑 , 𝜏 𝑑𝑙 ) = 0: 𝑍 is uncorrelated with the row’s own drug effect, which lets one equation pool all drugs. Can fail if a plate’s drugs are grouped by class or strength, as on Tahoe’s selection plates (Sec. 4; App. M). (M3) Cov ( ˜𝑤 𝑢 , ˜𝑍 𝑢, −𝑑 ) is invertible: 𝑍 moves with the reading in every direction (relevance). Fails if 𝑍 misses a direction. Rows of a plate are not independent, so we test Γ = 𝐼 with plates as clusters. The test uses an Anderson–Rubin-type statistic and a wild bootstrap over plates [3, 11]. To report the transfer as one number, we use Γ = 𝜌𝐼 ; 𝜌 = 1 is full transfer, where subtraction is unbiased. Secs. 5.1–5.3 use ˆ 𝜌 2SLS , which refits Eq. (5) with Γ restricted to 𝜌𝐼 .
+
+Why the instrument is not clean. 𝑍 is built from other drugs’ outcomes, so it contains their effects, 𝜈 , and the plate map chose those drugs together with 𝑑 (Fig. 1). So 𝑍 fails exclusion on the graph: it can relate to the outcome through 𝜈 , not only through the plate state. The fit (5) has no drug terms, so the row’s own drug effect stays in its error, and 2SLS needs only that 𝑍 be uncorrelated with it, the weaker condition (M2). (M2) fails when 𝜈 and 𝜏 𝑑𝑙 move together. Without (M2), ˆ Γ is biased; App. A.1 gives the limit. With few plates, even a chance correlation between 𝑍 and the drug effects can bias ˆ Γ. We call this drug signal in 𝑍 the leak and measure it in Sec. 5.2. A leak can bias ˆ Γ and the corrections that use it, but not the truths that score them: the plate-pair truths (Sec. 4) do not use 
+
+𝑍 .
+
+Denoising the reading. A correction sees only the noisy reading 
+
+𝑤 𝑢 = 𝑐 𝑢 + 𝑒 𝑢 , never the plate state. Even the right Γ, applied to 𝑤 𝑢 ,carries the noise into every corrected row. So we first shrink the reading toward zero, more strongly in directions that are mostly noise. Write Σ𝑐 = Cov (𝑐 𝑢 ) for the covariance of the plate state and 
+
+Σ𝑢 = Cov (𝑒 𝑢 ) for the noise covariance of unit 𝑢 , and assume (A) The plate state and the reading noise have mean zero, E𝑐 𝑢 =
+
+E𝑒 𝑢 = 0, and are independent given the unit’s cell and well counts, 𝑐 𝑢 ⊥⊥ 𝑒 𝑢 . For the units 𝑎, 𝑏 of a plate pair, the pairs 
+
+(𝑐 𝑎 , 𝑒 𝑎 ) and (𝑐 𝑏 , 𝑒 𝑏 ) are independent of each other, and the noise of the pair’s drug wells is independent of both and has mean zero. (A) fails if the noise depends on the plate state beyond these counts. Under (A), Cov (𝑤 𝑢 ) = Σ𝑐 + Σ𝑢 and Cov (𝑐 𝑢 , 𝑤 𝑢 ) = Σ𝑐 . We estimate 
+
+Σ𝑐 and Σ𝑢 from DMSO data alone (App. A.1). Pooled over the line, ˆΣ𝑐 comes from the agreement of each unit’s two DMSO wells, which share the plate state. ˆ Σ𝑢 adds the sampling noise of the unit’s DMSO mean to the extra spread between DMSO wells, pooled over the line. The shrunk reading and the plate term are ˆ𝑐 𝑢 = ˆΣ𝑐 (︁ ˆΣ𝑐 + ˆΣ𝑢 )︁ −1𝑤 𝑢 , ˆ𝑔 𝑢 = ˆΓ ˆ𝑐 𝑢 . (6) ˆ𝑐 𝑢 is the best linear predictor of 𝑐 𝑢 from 𝑤 𝑢 with the estimated covariances, a matrix Wiener filter. It shrinks each direction by its 
+
+reliability , the share of that direction’s variance that is plate state. 
+
+Identify-then-denoise. Our method estimates Γ from the training rows. It then shrinks each unit’s reading and applies ˆ Γ, giving the unit’s plate term ˆ 𝑔 𝑢 of Eq. (6). The corrected row is 𝑌 𝑟 − ˆ𝑔 𝑢 , and ˆ 𝑔 𝑎 − ˆ𝑔 𝑏 
+
+predicts the row difference of a plate pair on plates 𝑎 and 𝑏 . No step uses a plate-pair truth (Sec. 4) or a held-out outcome. As one number for the shrink we use the trace reliability 𝑅 = tr Σ𝑐 /tr (Σ𝑐 + Σ𝑢 ). Its estimate ˆ 𝑅 well is a split-half estimate whose halves are the unit’s two DMSO wells, so differences between wells count as noise. 
+
+## 4 Evaluation Design 
+
+Plate-pair truths. On Tahoe a drug dose sits on one plate, so within a row the plate and the drug effects are mixed. A plate pair 
+
+𝑖 , the same drug 𝑑 in the same line 𝑙 on plates 𝑎 and 𝑏 (rows 𝑟 𝑎 , 𝑟 𝑏 ,units 𝑎, 𝑏 ), is the exception; Eq. (1) gives 
+
+𝐷 𝑖 = 𝑌 𝑟 𝑎 − 𝑌 𝑟 𝑏 
+
+=(︁ 𝑚 𝑙 + 𝜏 𝑑𝑙 + Γ𝑐 𝑎 + 𝜀 𝑟 𝑎 )︁ −(︁ 𝑚 𝑙 + 𝜏 𝑑𝑙 + Γ𝑐 𝑏 + 𝜀 𝑟 𝑏 )︁ 
+
+= Γ (𝑐 𝑎 − 𝑐 𝑏 ) + 𝜉 𝑖 , 𝜉 𝑖 = 𝜀 𝑟 𝑎 − 𝜀 𝑟 𝑏 .
+
+(7) The line mean 𝑚 𝑙 and the drug effect 𝜏 𝑑𝑙 cancel, provided the drug acts alike on both plates; what remains is the plate difference plus the drug wells’ noise. A correction predicts it by ˆ 𝐷 𝑖 = ˆ𝑔 𝑎 − ˆ𝑔 𝑏 , from the plates’ DMSO or other drug wells, never the pair’s own drug wells, so ˆ 𝐷 𝑖 − 𝐷 𝑖 is the plate difference it leaves in the pair. 
+
+Error and summaries. The error on pair 𝑖 and its two summaries are rel 𝑖 = ∥ ˆ𝐷 𝑖 − 𝐷 𝑖 ∥2
+
+∥𝐷 𝑖 ∥2 (no correction: 1 ), (8) rel = 1
+
+𝐶 ∑︁ 𝑐 
+
+1
+
+𝑛 𝑐 ∑︁ 𝑖 ∈𝑐 
+
+rel 𝑖 , RoS =∑︁ 𝑖 ∥ ˆ𝐷 𝑖 − 𝐷 𝑖 ∥2∑︁  
+
+> 𝑖
+
+∥𝐷 𝑖 ∥2 . (9) rel (registered) counts each cluster 𝑐 once: drugs on the selection pairs, lines on the new plates. RoS (post hoc on Tahoe, registered on L1000) is the share of the total plate difference left; the two can differ in sign. A contrast is one correction’s summary minus another’s (< 0: the first errs less). Doses on a single plate are corrected but not scored, and a term both plates share cancels in 𝐷 𝑖 , so the truths cannot see it. 
+
+> 4
+
+.CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 14, 2026. ;https://doi.org/10.64898/2026.12.08.772441 doi: bioRxiv preprint 465 466 467 468 469 470 471 472 473 474 475 476 477 478 479 480 481 482 483 484 485 486 487 488 489 490 491 492 493 494 495 496 497 498 499 500 501 502 503 504 505 506 507 508 509 510 511 512 513 514 515 516 517 518 519 520 521 522  
+
+> From Confounded Screens to Cell Dynamics TRUST ’27
+> 523 524 525 526 527 528 529 530 531 532 533 534 535 536 537 538 539 540 541 542 543 544 545 546 547 548 549 550 551 552 553 554 555 556 557 558 559 560 561 562 563 564 565 566 567 568 569 570 571 572 573 574 575 576 577 578 579 580
+
+Pair sets. 
+
+set plates pairs drugs role selection pairs 6 2,250 56 corrections tried, IDD chosen new plates 8 1,630 4 frozen test, mostly Adagrasib 
+
+Selection pairs are training data for model selection; 74% of them lie on plates 6 and 14, where plate 14 repeats plate 6. The new plates hold 50 lines; Adagrasib is on every plate, and its rows there had been used before, in a held-out-compound test (details: App. A.2). 
+
+Corrections. Raw or shrunk reading difference (Eq. (6)), with transfer Γ = 𝐼 or ˆ Γ: 
+
+> raw:
+
+Δ𝑤 = 𝑤 𝑎 − 𝑤 𝑏 shrunk: Δˆ𝑐 = ˆ𝑐 𝑎 − ˆ𝑐 𝑏 
+
+Γ = 𝐼 Δ𝑤 Δˆ𝑐  
+
+> subtraction denoise only
+
+ˆΓ ˆΓΔ 𝑤 ˆΓΔ ˆ𝑐 = ˆ𝑔 𝑎 − ˆ𝑔 𝑏  
+
+> identify only identify-then-denoise (IDD, ours)
+
+(10) Before reading any new-plate pair we froze the estimators and registered four decisions, each a contrast rel (IDD ) − rel (𝐵 ) (Eq. (9)) judged by its 95% interval over lines: 
+
+𝐵 prediction F1 Δ𝑤 (subtraction) < 0F2 0 (no correction) < 0F3 ˆ𝜅 Δ𝑤 (fitted scalar 𝑎 ) ≤ 0 (tie allowed) F4 ˆ𝜌 tr ˆ𝑅 well Δ𝑤 (target-free 𝑏 ) ≤ 0 (tie allowed) – 𝑍 𝑎 − 𝑍 𝑏 (other-drug median) post hoc comparator (11)  
+
+> 𝑎
+
+ˆ𝜅 fitted on other drugs’ selection-pair truths: a supervised bench-mark. 𝑏 ˆ𝜌 tr = tr ˆ Γ/𝐾 ; no truth used. 
+
+Why shrink first, and the sign rule. Under (A), taking Γ as known and Σ𝑢 as the average over the two units, the best linear predictor of 𝐷 𝑖 from Δ𝑤 is 
+
+Γ Σ 𝑐 (︁ Σ𝑐 + Σ𝑢 )︁ −1Δ𝑤, 
+
+so the transfer acts on the shrunk reading, as in IDD. Subtrac-tion beats no correction in expected squared error if and only if tr (ΓΣ 𝑐 )/ tr (Σ𝑐 + Σ𝑢 ) > 1/2, i.e. 𝜌𝑅 > 1/2 for Γ = 𝜌𝐼 : the reading must share more with the plate shift than it adds as noise. No cor-rection can beat subtraction by more than subtraction’s error minus the drug-well noise (App. A.1, I). 
+
+Intervals. A contrast is resolved by line (or by drug ) when its registered cluster interval excludes 0, and at the plate level when its 95% leave-one-plate-out jackknife interval does (post hoc on Tahoe; approximate with 6 and 8 plates; App. A.2). 
+
+Evidence words. 
+
+confirmatory the single look at the predictor’s sealed test rows pre-registered fixed in writing before the result was computed (e.g., IDD and F1–F4 before any new-plate pair) post hoc found after seeing the data; a lead for a later test (descriptive if untested) tie not resolved; does not show equality holds / not supported a prediction was met or not 
+
+Every claim’s tier: App. Table S10. 
+
+## 5 Results 
+
+Table 1 gives each experiment’s question and short answer. 
+
+## 5.1 Tahoe plate pairs 
+
+Question: does a correction remove the plate difference, and which part of identify-then-denoise (IDD) does the work? Answer: on new plates IDD errs less than no correction and, by line only (not at the plate level), than subtraction (pre-registered; mostly Adagra-sib). Post hoc, under rel, most of the gain comes from the shrink, and whether subtraction helps depends on the summary (details: App. A.3). 
+
+Registered result. IDD was chosen post hoc on the selection pairs (not the lowest there: fusion and nonlinear per-component denois-ers, not in Fig. ?? c, were lower) and frozen before any new-plate pair was read; on the new plates rel = 0.801 (Fig. ?? a). F1–F4 (Sec. 4), with 95% intervals over lines: 
+
+𝐵 rel (IDD ) − rel (𝐵 ) verdict F1 Δ𝑤 −0.416 [ −0.494, −0.339] holds F2 0 −0.199 [ −0.228, −0.169] holds F3 ˆ𝜅 Δ𝑤 −0.008 [ −0.032, +0.016] holds (tie) F4 ˆ𝜌 tr ˆ𝑅 well Δ𝑤 −0.040 [ −0.070, −0.010] holds 
+
+(12) 
+
+• Caveat: Adagrasib at 0.05 𝜇 M supplies 85% of the pairs, its rows used before in a held-out-compound test (App. A.3). Without it (also registered): 0.891, still below 1, on few plate pairs. 
+
+• F3 is a tie, with no registered margin. Post hoc, under rel only F2 is resolved at the plate level (selection pairs: no contrast of IDD), and under RoS both scalars err less than IDD by line (the fitted one also at the plate level, unadjusted): F3 and F4 hold only under rel. 
+
+• Further registered predictions on Tahoe were not supported 
+
+(App. A.3), among them that IDD beats subtraction on the repli-cate plates (a tie). 
+
+Table 1: What each experiment asks and what it found.      
+
+> Experiment Question Answer Tahoe plate pairs (5.1) Does a correction re-move the plate differ-ence? On new plates (pre-registered; mostly one drug), identify-then-denoise beats no cor-rection and, by line only (not by plate), subtraction. Post hoc: mainly by shrinking. Whether subtraction helps depends on the summary. Transfer and instrument (5.2) Do drug wells move as far as DMSO wells? Is the instrument clean? Undetermined:
+
+Γ = 𝐼 not rejected on either set; estimate below 1 (post hoc). Instrument not clean: its drug signal can bias ˆΓ, not the truths. L1000 (5.3) Do the findings hold on another screen? Can di-agnostics pick the cor-rection? Under summed errors every correction beats no correction; the selection rule is not sup-ported. Predictor (5.4) Does our stochastic cell model predict drug-specific responses? Development-validation rows: highest full-profile correlation (point estimate), below the drug mean on the drug-specific score. Sealed test (confirmatory): the registered variant lost. Unseen drugs (post hoc): no drug-specific skill beyond the predicted drug effect. 5
+
+.CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 14, 2026. ;https://doi.org/10.64898/2026.12.08.772441 doi: bioRxiv preprint 581 582 583 584 585 586 587 588 589 590 591 592 593 594 595 596 597 598 599 600 601 602 603 604 605 606 607 608 609 610 611 612 613 614 615 616 617 618 619 620 621 622 623 624 625 626 627 628 629 630 631 632 633 634 635 636 637 638  
+
+> TRUST ’27 Weihang Chen, Hao Li, Wenyu Li, and Fuhai Li
+> 639 640 641 642 643 644 645 646 647 648 649 650 651 652 653 654 655 656 657 658 659 660 661 662 663 664 665 666 667 668 669 670 671 672 673 674 675 676 677 678 679 680 681 682 683 684 685 686 687 688 689 690 691 692 693 694 695 696
+
+Post hoc readings. Eq. (10) on the same pairs, under rel:  
+
+> raw
+
+Δ𝑤 shrunk Δˆ𝑐 
+
+Γ = 𝐼 1.217 0.836  
+
+> subtraction denoise only
+
+ˆΓ 0.988 0.801  
+
+> identify only IDD
+
+(13) 
+
+• Against no correction, the shrink alone gives most of IDD’s gain, the transfer alone little; under RoS the transfer alone gains about as much as IDD (Fig. ?? b). 
+
+• rel: ˆ ΓΔ ˆ𝑐 ties ˆ 𝜌 tr Δˆ𝑐 (not in Fig. ?? ), so no sign that ˆ Γ adds more than one extra scalar shrink below 1. RoS: ˆ Γ even raises the error, by line (IDD 0.695, denoise only 0.646). So identification serves to test the transfer (Sec. 5.2), not to lower the error. 
+
+• Subtraction: above 1 under rel, below under RoS (0.779); neither resolved at the plate level. The sign rule (Sec. 4; RoS) agrees: with 
+
+Γ = 𝜌𝐼 , the new plates’ ˆ 𝑅 well = 0.782 and the selection plates’ ˆ𝜌 2SLS = 0.719 or ˆ 𝜌 tr = 0.822, ˆ 𝜌 ˆ𝑅 well > 1/2; on the selection plates it straddles 1 /2 (undecided). 
+
+• Other-drug median: lowest point error (0.733), but the best of many corrections compared post hoc, and its reference is the plate’s median drug, not DMSO: (𝑌 𝑟 −𝑚 𝑙 ) − 𝑍 𝑢, −𝑑 = 𝜏 𝑑𝑙 −𝜈 𝑢, −𝑑 +𝜀 𝑟 .Plate-pair truths cannot see this (Sec. 4): on the new and replicate plates 𝜈 nearly cancels in the pair prediction Δ𝑍 (Sec. 5.2). 
+
+## 5.2 The transfer and the instrument’s leak 
+
+Question: does Γ = 𝐼 hold (the first assumption of subtraction), and is the instrument 𝑍 free of drug effects? Answer: on Tahoe the transfer is undetermined: the registered test, with little power at so few plates, does not reject Γ = 𝐼 , though ˆ 𝜌 2SLS is below 1 (post hoc). The instrument is not clean ( 𝜈 is large): it can bias ˆ Γ if (M2) fails, but not the truths, which do not use 𝑍 (App. A.4). 
+
+Transfer. Registered on each set: the test of all 𝐾 2 entries of 
+
+Γ = 𝐼 , plates as clusters; ˆ 𝜌 2SLS is post hoc on Tahoe. Intervals: 𝑎 plate jackknife, unadjusted; 𝑏 𝜌 where the test of Γ = 𝜌𝐼 does not reject;  
+
+> 𝑐
+
+jackknife over batches of compound plates:                         
+
+> set plates 𝑝, Γ=𝐼 ˆ𝜌 2SLS [interval ]
+> Tahoe, selection 60.146 0.719 [0.568, 0.870] 𝑎
+> Tahoe, new plates 80.089 0.727 [0.501, 0.953] 𝑎
+> L1000, A549 158 0.575 0.984 [0.920, 1.090] 𝑏
+> L1000, PC3 335 𝑐
+> L1000, U2OS 330 𝑐
+> L1000, MCF7 319 𝑐
+
+(14) Where plates are many (L1000), the transfer is measured close to full, though the registered test rejects Γ = 𝐼 on U2OS and MCF7, so subtraction’s first assumption can fail; the departure is small and changes the error little (Sec. 5.3). On Tahoe’s few plates it is undetermined. The conservative reading: the registered tests on Tahoe do not reject Γ = 𝐼 ; the gain of identify-then-denoise comes mainly from denoising (Sec. 5.1), which helps even when Γ = 𝐼 .
+
+• Post hoc, ˆ 𝜌 2SLS is resolved below 1 at the plate level on the selec-tion plates (also with a 𝑝 -value calibrated by simulation) and on the new plates, there not after Holm’s adjustment over the single-number readings ( 𝑝 = 0.103). The verdict follows the registered test, its false-positive rate at so few plates unverified. 
+
+• Pooled over all 14 plates (exploratory), no 𝜌 in Γ = 𝜌𝐼 passes, 
+
+𝜌 = 1 included ( 𝑝 = 0.0058): either the transfer is not a scalar, or −1 −0.5 0A549 (replication) PC3 U2OS MCF7 
+
+a vs no correction 
+
+> −0.83 −0.84 −0.84 −0.87 −0.80 −0.83 −0.84 −0.86 −0.85 −0.85 −0.84 −0.88
+
+−0.1 0
+
+b IDD − subtraction 
+
+> −0.032 −0.005 +0.001 −0.004
+
+difference in error (< 0: first better)   
+
+> IDD − none subtraction − none median − none
+
+Figure 2: Plate-pair contrasts on L1000 (IDD: identify-then-denoise; median: other-drug median; none: no correction). (a) Corrections against none; (b) identify-then-denoise against subtraction (note the smaller scale). Bars: differences in the ratio of summed errors; below 0, the first correction errs less. Whiskers: 95% intervals that leave out one plate (A549) or one batch of compound plates (other lines). A549 at 24 h: pre-registered replication; other lines: pre-registered prospective test. 
+
+the other drugs’ effects in 𝑍 depend on dose or drug class, which can make 𝜈 move with 𝜏 𝑑𝑙 and break (M2); the design cannot tell which. 
+
+Instrument (post hoc). Size of 𝜈 on a plate: ¯ 𝜈 , a line’s mean of 
+
+𝑍 − 𝑤 𝑢 over its units, against its mean shift ¯ 𝑆 (Eq. (3)), median over lines. Within a pair ( Δ: plate 𝑎 minus 𝑏 ), Δ𝑍 = ΓΔ 𝑐 + Δ𝜈 and 
+
+𝐷 𝑖 = ΓΔ 𝑐 + noise. If Δ𝜈 is uncorrelated with Δ𝑐 and with the truth’s noise (as is that noise with Δ𝑐 under (A)), they share only ΓΔ 𝑐 , so 
+
+E∥Δ𝜈 ∥2 = E∥Δ𝑍 ∥2 − E⟨Δ𝑍, 𝐷 𝑖 ⟩:
+
+selection new plates 
+
+∥ ¯𝜈 ∥2/∥ ¯𝑆 ∥2 0.666 0.914 
+
+E∥Δ𝜈 ∥2/E⟨Δ𝑍, 𝐷 𝑖 ⟩ 0.035 (replicate) 0.023 
+
+(15) 
+
+• 𝜈 is large on each plate (the median drug well is far from a DMSO well), but on the new and replicate plates (the latter only two plates, so no interval) it nearly cancels in Δ𝑍 , the other-drug median’s ˆ 𝐷 𝑖 ; on the other selection pairs this is unresolved. 
+
+• Weak checks of (M2) (rebuilding 𝑍 without the row’s mechanism class) and of the estimator (a DMSO placebo) pass (App. A.4); whether 𝜈 biases ˆ Γ stays open. 
+
+## 5.3 Replication on L1000 and a prospective test 
+
+Question: do the Tahoe findings hold on another screen, and can truth-free diagnostics pick the correction in advance? Answer: under summed errors, every correction beats no correction there. Identify-then-denoise and subtraction differ little on the prospective lines; on A549 the difference is unresolved. The rule for choosing between them did no better than predicting a tie. 
+
+> 6
+
+.CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 14, 2026. ;https://doi.org/10.64898/2026.12.08.772441 doi: bioRxiv preprint 697 698 699 700 701 702 703 704 705 706 707 708 709 710 711 712 713 714 715 716 717 718 719 720 721 722 723 724 725 726 727 728 729 730 731 732 733 734 735 736 737 738 739 740 741 742 743 744 745 746 747 748 749 750 751 752 753 754  
+
+> From Confounded Screens to Cell Dynamics TRUST ’27
+> 755 756 757 758 759 760 761 762 763 764 765 766 767 768 769 770 771 772 773 774 775 776 777 778 779 780 781 782 783 784 785 786 787 788 789 790 791 792 793 794 795 796 797 798 799 800 801 802 803 804 805 806 807 808 809 810 811 812
+
+The second screen. L1000 [45] measures landmark genes in bulk wells, not in single cells. We analyse one line at a time, so a unit (one line on one plate) is a plate. The public profiles are already normalised per plate; the test asks whether a correction removes the plate difference left. An A549 plate has many DMSO wells (median 19), so the reading is nearly noise-free ( ˆ 𝑅 = 0.993). 
+
+Replication (pre-registered). After the Tahoe results were known, but before reading any L1000 expression value for this audit, we froze an addendum to the pre-registration that repeats the plate-pair test on L1000 (App. O). On the A549 line at the primary time, 24 h, it registered 9 claims: the contrasts of Fig. 2, already tested on Tahoe, each under both summaries, and the test of Γ = 𝐼 . A claim replicates if it has the Tahoe sign under the same summary and is resolved at the plate level. Under summed errors every correction beats no correction (Fig. 2a). Under rel, the Tahoe registered summary, only the other-drug median’s gain over no correction is resolved. In all, 4 claims replicate, 5 keep the Tahoe sign without being resolved, and 0 fail. At the secondary time, 6 h, 8 claims replicate and 1 fails: subtraction beats no correction under rel too, unlike on Tahoe. Post hoc, with plates clustered by batch of measurement beads, the 24 h verdicts stand and 5 of the 8 replications at 6 h remain (App. A.5). 
+
+Prospective test (pre-registered). We took the 3 further L1000 lines with the most plates. Before building any truth, we computed for each line the reliability of the reading, the test of Γ = 𝐼 and ˆ 𝜌 2SLS ,and froze a rule that names, from these diagnostics, the correction each line needs (App. A.5). From the rule we froze 12 predictions: for each line, each correction against no correction, and identify-then-denoise against subtraction. Of these, 10 hold, but most were easy: every correction beats no correction on every line. Both misses are in the contrast the rule exists for, identify-then-denoise against subtraction. On PC3 a predicted tie came out as a resolved but negligible gain; on U2OS a predicted gain was absent (Fig. 2b). The registered criterion, that every claim of a line holds, is met on MCF7 alone, so the rule is not supported . A second registered prediction, from the frozen diagnostics plugged into the expected errors behind the sign rule (Sec. 4), predicted a tie on every line and scores the same 10 of 12. Post hoc, the bound of Sec. 4 leaves almost no gain over subtraction on these nearly noise-free readings (App. A.5). 
+
+## 5.4 The stochastic predictor 
+
+Question: does a model that moves control cells to treated cells predict drug-specific responses better than simple baselines? It is a test case for the evaluation: the usual score 𝑟 line also rewards predicting the plate; gap 𝑤 removes that credit. Answer: its full-profile correlation has the highest point estimate. On the drug-specific score it trails the drug mean, and the registered variant lost the sealed test. 
+
+Model. Our predictor moves each DMSO cell of a unit to a pre-dicted treated cell with a stochastic differential equation (SDE). It works in a latent space spanned by the columns of 𝑄 : the 𝐾 compo-nents of 𝑉 plus directions in which DMSO cells vary within a well (App. P): d𝜁 𝑡 =(︁ 𝑠 𝑟 + 𝑓 𝜃 (𝜁 𝑡 , 𝑡 ; 𝑟 ))︁ d𝑡 + 𝜎 (1 − 𝑡 ) d𝐵 𝑡 ,𝑠 𝑟 = 𝑄 ⊤(︁ 𝑎 𝑑 + 𝛽 𝑙 + 𝑉 ( ˆΓ − 𝐼 )𝑉 ⊤𝑤 𝑢 )︁ . (16) latent state  𝜁 𝑡 0 𝑡 1 𝑡 2 1                    
+
+> 𝑓 𝜃
+> mean path
+> 𝑠 𝑟 +𝑓 𝜃
+> skeleton 𝑠 𝑟
+> (same shift for every cell) DMSO: cells end where they start DMSO cells 𝜁 0
+> time courses (MIX-Seq, sci-fate) read-out (Tahoe: 𝑡 =1only) drift at a point 𝜁 :𝑠 𝑟
+> 𝑓 𝜃 (𝜁 , 𝑡 ;𝑟 )=drift 𝑠 𝑟 +𝑓 𝜃
+> DMSO-null loss: constrains end points, not the drift
+
+Figure 3: Eq. (16) in a single latent dimension (schematic). Simulated paths, not fits. DMSO cells start at 𝑡 = 0 and, with-out a drug, stay put (grey). The skeleton 𝑠 𝑟 shifts every cell equally (dashed); 𝑓 𝜃 bends the mean path (bold) and reshapes the cloud. The noise vanishes at the read-out 𝑡 = 1, the single time Tahoe measures. Under the SDE, the Fokker–Planck equation carries the drift to the cells’ distribution; the con-verse does not hold (many drifts give the same distributions). Time courses add earlier times 𝑡 1, 𝑡 2 (exploratory; App. T.1, T.2). Dots, bars: illustrative observed cells and their mean. 
+
+A DMSO cell with expression 𝑥 starts at 𝜁 0 = 𝑄 ⊤ (𝑥 − 𝑚 𝑙 ) and is output at 𝑡 = 1 (Fig. 3). The linear skeleton 𝑠 𝑟 holds a drug effect 𝑎 𝑑 
+
+and a line effect 𝛽 𝑙 , fitted additively to the training shifts, and the plate correction ( ˆΓ − 𝐼 )𝑤 𝑢 , with a ridge-penalised ˆ Γ. The network 
+
+𝑓 𝜃 sees the row’s line, the unit’s DMSO cells and the drug, as an embedding and as the signature 𝑄 ⊤𝑎 𝑑 . 𝜎 is a fixed scale, 𝐵 𝑡 a Brow-nian motion. The model is fitted by bridge matching [44, 46] and losses between predicted and observed sets of treated cells (App. P). Only surviving cells are sequenced, so any cell death enters the fitted drift, and rows that a drug nearly empties are not scored (App. H.12). It applies ˆ Γ to the raw reading; using the shrunk one did not help (exploratory). So its results do not test our correction. Tahoe measures cells at a single time, so 𝑡 is model time: the model is a stochastic map, not the cells’ real dynamics [48]. Time courses served post hoc, exploratory checks of the noise term with related models, not ours: on MIX-Seq trametinib (P-MX), the drift fam-ily closest to ours with an Ornstein–Uhlenbeck or learned noise, held-out time 12 h (interpolation) or the last, 48 h (extrapolation; App. T.1); on sci-fate A549 dexamethasone, a one-step transition model, held-out 6 h and 10 h (App. T.2). 
+
+Compared models. The drug mean , the simplest baseline, predicts the unit’s DMSO reading plus the drug’s mean training shift 𝑆 in other lines. The two-way additive model adds a drug effect and a line effect to the DMSO reading; it is the skeleton without the transfer term. The linear skeleton is 𝑠 𝑟 alone. Our Kronecker model is kernel ridge regression over (drug, line) pairs, with the product of a drug and a line kernel. CPA, scGen and State are published models, trained from scratch on our training split. 
+
+Scores. The predictor is scored on the validation and test rows of the split of Sec. 3. The validation rows were used during devel-opment and model selection, and only then sealed. We call them 
+
+> 7
+
+.CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 14, 2026. ;https://doi.org/10.64898/2026.12.08.772441 doi: bioRxiv preprint 813 814 815 816 817 818 819 820 821 822 823 824 825 826 827 828 829 830 831 832 833 834 835 836 837 838 839 840 841 842 843 844 845 846 847 848 849 850 851 852 853 854 855 856 857 858 859 860 861 862 863 864 865 866 867 868 869 870  
+
+> TRUST ’27 Weihang Chen, Hao Li, Wenyu Li, and Fuhai Li
+> 871 872 873 874 875 876 877 878 879 880 881 882 883 884 885 886 887 888 889 890 891 892 893 894 895 896 897 898 899 900 901 902 903 904 905 906 907 908 909 910 911 912 913 914 915 916 917 918 919 920 921 922 923 924 925 926 927 928
+
+0.00 0.25 0.50 Drug mean Two-way additive Linear skeleton Kronecker, full Kronecker, drug part‡ CPA scGen State (scratch) Ours, no drug sig. 
+
+Our model 
+
+(full profile) 
+
+a rline 
+
+> n/c
+> 0.298 0.378 0.378 0.385 0.235 0.284 0.290 0.399
+> 0.400
+
+0.0 0.1 0.2 (drug-specific) 
+
+b gap w   
+
+> 0.127 0.091 0.091 0.093 0.148 0.013 0.153 0.108 0.118
+> 0.121
+> ours our variants published simple
+
+Figure 4: Predictors on development-validation rows (not the sealed test; these rows also served model selection). (a) 𝑟 line ;(b) gap 𝑤 (Eq. (17) ). Dashed: the drug mean. Whiskers: 95% drug-bootstrap intervals per model, not paired tests (paired: Sec. 5.4). ‡The Kronecker drug part has no line effect and no plate term, which 𝑟 line rewards, so its 𝑟 line is low by construc-tion. Ours, no drug sig.: without the signature input 𝑄 ⊤𝑎 𝑑 .
+
+development-validation rows ; their scores are development results. The test rows were kept out of development and scored once (the 
+
+sealed test ). For a predicted profile ˆ 𝑌 𝑟 we use correlations across genes 𝑔 :
+
+𝑟 line = corr 𝑔 (︁ ˆ𝑌 𝑟 − 𝑚 𝑙 , 𝑌 𝑟 − 𝑚 𝑙 )︁ ,
+
+gap 𝑤 = corr 𝑔 (︁ ˆ𝑌 𝑟 − 𝑊 𝑢 , 𝑌 𝑟 − 𝑊 𝑢 )︁ 
+
+− mean   
+
+> 𝑟 ′∈ R 𝑟
+
+corr 𝑔 (︁ ˆ𝑌 𝑟 − 𝑊 𝑢 , 𝑌 𝑟 ′ − 𝑊 𝑢 )︁ ,
+
+(17) with R𝑟 up to 20 rows of other drugs on the same unit. 𝑟 line , the usual benchmark score, credits everything that is right, including the plate term Γ𝑐 𝑢 shared by all rows of the unit. gap 𝑤 correlates the predicted with the observed shift from the DMSO reading, then subtracts the mean correlation of the predicted shift with other drugs’ observed shifts on the unit. What all drugs of the unit share largely cancels, so gap 𝑤 > 0 only when the prediction matches its own drug better than the other drugs. We call one model higher or lower only when the 95% drug-bootstrap interval of the paired difference excludes 0; otherwise the models tie .
+
+Development-validation rows. Our model has the highest 𝑟 line 
+
+point estimate of the compared predictors, level with its no-signature variant (Fig. 4a; 0.400, +0.102 above the drug mean). On gap 𝑤 it is lower than the drug mean (paired difference −0.0066; Fig. 4b). Only scGen and the Kronecker model’s drug part are higher than the drug mean on gap 𝑤 (App. A.6). The 𝑟 line lead does not show drug skill: the two-way additive model reaches most of it, and the linear skeleton scores like the two-way model on both metrics (paired: a tie). In the one registered look at these rows after the seal, a longer-trained three-seed version of our model leads CPA, scGen and State on 𝑟 line and CPA and State on gap 𝑤 , but trails scGen on gap 𝑤 (paired intervals; App. Table ?? ). CPA and State chose their stopping point by their loss on these rows, which can only favour them, and none of the published models was scored on the sealed test. 
+
+Sealed test (confirmatory). The single look at the test rows was registered for a variant, not for our model. This separable variant 
+
+(not in Fig. 4) splits the drift into a plate part and a plate-free drug part, to keep the plate out of the drug effect. We had predicted that its gap 𝑤 would match or exceed those of our model and of the drug mean. This was not supported : its gap 𝑤 is lower than both. It is the predictor’s only confirmatory result. Our model, scored in the same look and compared afterwards (post hoc), again has a higher 
+
+𝑟 line than the drug mean but a lower gap 𝑤 (differences +0.104 and 
+
+−0.0065). The linear skeleton reaches most of its 𝑟 line lead. 
+
+Unseen drugs (development data, post hoc). Can the model pre-dict treated cells of a drug held out of training (in folds within the training split), given only its descriptors (structure, targets, refer-ence signatures), from which kernel ridge regression predicts the skeleton’s drug effect 𝑎 𝑑 ? Cells are compared by energy distance. 
+
+Answer: no drug-specific skill beyond 𝑎 𝑑 . The same SDE with a drug-free shift per unit in its skeleton beats the SDE in each of the 4 seeds (paired, post hoc; App. Table S52); shuffling drug embeddings changes little, so the largest remaining error is not drug-specific. Against a static network and a one-step map with the same inputs (each run per seed), the SDE wins on its seed average but not in every seed. With an Ornstein–Uhlenbeck reference it beats neither at any noise scale (App. T). On published benchmarks (each one’s primary score), it beats the perturbation mean only on GEARS’ sets, scoring as its Kronecker skeleton; run post hoc there, CPA scores below that baseline, and State, trained longer, trails it on the primary score but beats it on 𝑟 and MSE, as our model does on Replogle–Nadig (point estimates; App. A.6, S.2). 
+
+## 6 Discussion 
+
+What the audit shows. Holds: on new Tahoe plates, identify-then-denoise beat no correction (pre-registered, by line; also at the plate level, post hoc). It also beat subtraction, by line only. Both gains rest mostly on one compound used before there. On L1000, every correction beat no correction under summed errors. Not settled: 
+
+whether subtraction beats no correction on Tahoe; the answer depends on how pairs are summarised and is unresolved at the plate level. Not supported: (a) the registered prediction of the fitted slope from a reliability of random cell halves, which is overstated; (b) the registered predictions of a gain over subtraction on the replicate plates and of a larger one on new plates than on selection pairs; (c) drug-specific skill of the predictor beyond the drug mean; (d) the rule that diagnostics choose the correction, which on L1000’s nearly noise-free readings did no better than predicting a tie; (e) predictions of little or no gain for the transfer on the held-out compound and for richer denoisers, both of which gained more (App. A.3). Open: 
+
+whether the leak biases ˆ Γ, and why the full transfer matrix seems to add no more than one extra shrink factor (post hoc). Possible causes: drug wells truly move less, the reliability is still overstated, or the fixed DMSO position matters (Fig. 1, dotted). 
+
+Limitations. Most results come from one screen. The L1000 ev-idence is one assay of per-plate-normalised bulk profiles, and its 
+
+> 8
+
+.CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 14, 2026. ;https://doi.org/10.64898/2026.12.08.772441 doi: bioRxiv preprint 929 930 931 932 933 934 935 936 937 938 939 940 941 942 943 944 945 946 947 948 949 950 951 952 953 954 955 956 957 958 959 960 961 962 963 964 965 966 967 968 969 970 971 972 973 974 975 976 977 978 979 980 981 982 983 984 985 986 
+
+From Confounded Screens to Cell Dynamics TRUST ’27 
+
+> 987 988 989 990 991 992 993 994 995 996 997 998 999 1000 1001 1002 1003 1004 1005 1006 1007 1008 1009 1010 1011 1012 1013 1014 1015 1016 1017 1018 1019 1020 1021 1022 1023 1024 1025 1026 1027 1028 1029 1030 1031 1032 1033 1034 1035 1036 1037 1038 1039 1040 1041 1042 1043 1044
+
+replication was registered after the Tahoe results were known. Identify-then-denoise was chosen post hoc on the selection pairs. Its new-plate test rests mostly on one compound, used before there, and on few plates, where plate-level tests are approximate (Sec. 4). Our intervals ignore the uncertainty in the estimated covariances and in ˆ Γ, and no Tahoe interval includes retraining with other seeds. We assume one transfer for all drugs, which the pooled-plate test questions (Sec. 5.2). Traceability is not correctness: the build checks that every number comes from a stored file, not that the code is right. The code, the pre-registration file and the predictions of the sealed looks are not yet public. The pre-registration’s dates are self-reported. The seal was procedural: the analysis account and the AI tools could read the sealed files (GenAI disclosure). 
+
+Lessons for trustworthy evaluation. Beyond cells, the audit needs a reference that the confounder shifts but the treatment cannot reach, measured in replicate (here each unit’s DMSO wells), a sec-ond stand-in for the confounder (the other drug wells), a truth in which the treatment cancels (plate pairs), and held-out data kept unread until every choice is fixed. The recipe: (i) test every com-parison at the level of the confounder; (ii) shrink the reference by a reliability measured where its noise enters (here between wells, not cells); (iii) state what any alternative reference measures against; (iv) report, next to the registered summary, one that near-zero truths cannot dominate; (v) score specificity against other treatments that share the confounder (gap 𝑤 ); and (vi) register a margin for a pre-dicted tie (Sec. 5.3). An untested suggestion: first check with the bound of Sec. 4 that the largest possible gain over subtraction is worth having. Other fields would need their own checks. 
+
+Future work. Plate effects may also act on the spread of the treated cells, or through a transfer that depends on drug activity; separating them from drug effects needs more plates per drug dose than Tahoe has. New registered tests are needed: of a rule that picks the correction from diagnostics, on noisy control readings (Sec. 5.3), and of the scalar 𝜌 = 1 instead of all 𝐾 2 entries of Γ = 𝐼 . Screens with drugs on several plates, drug classes spread across plates and DMSO wells at several positions would settle the transfer. 
+
+Conclusion. On new Tahoe plates, identify-then-denoise beat no correction and, by line only, subtraction (pre-registered; largely one compound), mostly by shrinking the noisy reading (post hoc). Whether drug wells move less than DMSO wells stays undeter-mined on Tahoe. On L1000, truth-free diagnostics failed to pick the correction. The predictor’s lead on the usual score comes mostly from linear terms; it trails the drug mean on the drug-specific score, and its registered variant lost the sealed test. 
+
+Reproducibility. The supplement holds proofs, all tables, the pre-registration record and the look ledger (App. Table S67). App. X traces every number to a stored result file, except one exploratory shape check (App. T.3). 
+
+## Acknowledgments 
+
+Withheld for anonymous review. 
+
+## References 
+
+[1] Abhinav K. Adduri, Dhruv Gautam, Beatrice Bevilacqua, et al. 2026. Predicting cellular responses to perturbation across diverse contexts with State. Cell 189, 19 (2026), 5914–5931.e20. Preprint: bioRxiv, 2025, doi:10.1101/2025.06.26.661135. doi:10.1016/j.cell.2026.07.052 [2] Constantin Ahlmann-Eltze, Wolfgang Huber, and Simon Anders. 2025. Deep-learning-based gene perturbation effect prediction does not yet outperform simple linear baselines. Nature Methods 22, 8 (2025), 1657–1661. PMID 40759747. doi:10.1038/s41592-025-02772-6 [3] T. W. Anderson and H. Rubin. 1949. Estimation of the Parameters of a Single Equation in a Complete System of Stochastic Equations. Annals of Mathematical Statistics 20, 1 (1949), 46–63. [4] Joshua D. Angrist, Guido W. Imbens, and Alan B. Krueger. 1999. Jackknife Instrumental Variables Estimation. Journal of Applied Econometrics 14, 1 (1999), 57–67. [5] Anonymous. 2026. Withheld for double-blind review. Preprint (2026). [6] John Arevalo, Ellen Su, Jessica D. Ewald, Robert van Dijk, Anne E. Carpenter, and Shantanu Singh. 2024. Evaluating batch correction methods for image-based cell profiling. Nature Communications 15, 1 (2024), 6516. doi:10.1038/s41467-024-50613-5 [7] Michael Bereket and Theofanis Karaletsos. 2023. Modelling Cellular Perturba-tions with the Sparse Additive Mechanism Shift Variational Autoencoder. In 
+
+Advances in Neural Information Processing Systems .[8] Christine Brideau, Bert Gunter, Bill Pikounis, and Andy Liaw. 2003. Improved statistical methods for hit selection in high-throughput screening. Journal of Biomolecular Screening 8, 6 (2003), 634–647. [9] Charlotte Bunne, Stefan G. Stark, Gabriele Gut, et al. 2023. Learning single-cell perturbation responses using neural optimal transport. Nature Methods 20 (2023), 1759–1768. [10] Juan C. Caicedo, Sam Cooper, Florian Heigwer, Scott Warchal, Peng Qiu, et al. 2017. Data-analysis strategies for image-based cell profiling. Nature Methods 14, 9 (2017), 849–863. doi:10.1038/nmeth.4397 [11] A. Colin Cameron, Jonah B. Gelbach, and Douglas L. Miller. 2008. Bootstrap-Based Improvements for Inference with Clustered Errors. The Review of Economics and Statistics 90, 3 (2008), 414–427. [12] Raymond J. Carroll, David Ruppert, Leonard A. Stefanski, and Ciprian M. Crainiceanu. 2006. Measurement Error in Nonlinear Models: A Modern Perspective 
+
+(2nd ed.). Chapman & Hall/CRC, Boca Raton. [13] Atray Dixit, Oren Parnas, Biyu Li, et al. 2016. Perturb-Seq: Dissecting molecular circuits with scalable single-cell RNA profiling of pooled genetic screens. Cell 
+
+167, 7 (2016), 1853–1866.e17. [14] Mingze Dong, Bao Wang, Jessica Wei, et al. 2023. Causal identification of single-cell experimental perturbation effects with CINEMA-OT. Nature Methods 20 (2023), 1769–1779. [15] Cynthia Dwork, Vitaly Feldman, Moritz Hardt, Toniann Pitassi, Omer Reingold, and Aaron Roth. 2015. The Reusable Holdout: Preserving Validity in Adaptive Data Analysis. Science 349, 6248 (2015), 636–638. doi:10.1126/science.aaa9375 [16] Bradley Efron. 2011. Tweedie’s formula and selection bias. J. Amer. Statist. Assoc. 
+
+106, 496 (2011), 1602–1614. [17] Bradley Efron and Carl Morris. 1973. Stein’s estimation rule and its competitors— an empirical Bayes approach. J. Amer. Statist. Assoc. 68, 341 (1973), 117–130. [18] Wayne A. Fuller. 1987. Measurement Error Models . John Wiley & Sons, New York. [19] Johann A. Gagnon-Bartsch and Terence P. Speed. 2012. Using control genes to correct for unwanted variation in microarray data. Biostatistics 13, 3 (2012), 539–552. [20] Tatsunori Hashimoto, David Gifford, and Tommi Jaakkola. 2016. Learning population-level diffusions with generative RNNs. In International Conference on Machine Learning (ICML) . 2417–2426. [21] Jerry A. Hausman. 1996. Valuation of New Goods under Perfect and Imperfect Competition. In The Economics of New Goods , Timothy F. Bresnahan and Robert J. Gordon (Eds.). University of Chicago Press, 207–248. [22] Leon Hetzel, Simon Böhm, Niki Kilbertus, Stephan Günnemann, Mohammad Lotfollahi, and Fabian J. Theis. 2022. Predicting cellular responses to novel drug perturbations at a single-cell resolution. In Advances in Neural Information Processing Systems . 26711–26722. [23] W. Evan Johnson, Cheng Li, and Ariel Rabinovic. 2007. Adjusting batch effects in microarray expression data using empirical Bayes methods. Biostatistics 8, 1 (2007), 118–127. [24] Sayash Kapoor and Arvind Narayanan. 2023. Leakage and the Reproducibility Crisis in Machine-Learning-Based Science. Patterns 4, 9 (2023), 100804. doi:10. 1016/j.patter.2023.100804 [25] Dominik Klein, Jonas Simon Fleck, Daniil Bobrovskiy, et al. 2025. CellFlow enables generative single-cell phenotype modeling with flow matching. bioRxiv 
+
+(2025). [26] Joshua R. Klein and Aaron Roodman. 2005. Blind Analysis in Nuclear and Particle Physics. Annual Review of Nuclear and Particle Science 55 (2005), 141–163. doi:10.1146/annurev.nucl.55.090704.151521 [27] Xuechen Li, Ting-Kam Leonard Wong, Ricky T. Q. Chen, and David Duvenaud. 2020. Scalable gradients for stochastic differential equations. In International Conference on Artificial Intelligence and Statistics (AISTATS) . 3870–3882. 9
+
+.CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 14, 2026. ;https://doi.org/10.64898/2026.12.08.772441 doi: bioRxiv preprint 1045 1046 1047 1048 1049 1050 1051 1052 1053 1054 1055 1056 1057 1058 1059 1060 1061 1062 1063 1064 1065 1066 1067 1068 1069 1070 1071 1072 1073 1074 1075 1076 1077 1078 1079 1080 1081 1082 1083 1084 1085 1086 1087 1088 1089 1090 1091 1092 1093 1094 1095 1096 1097 1098 1099 1100 1101 1102 
+
+TRUST ’27 Weihang Chen, Hao Li, Wenyu Li, and Fuhai Li 
+
+> 1103 1104 1105 1106 1107 1108 1109 1110 1111 1112 1113 1114 1115 1116 1117 1118 1119 1120 1121 1122 1123 1124 1125 1126 1127 1128 1129 1130 1131 1132 1133 1134 1135 1136 1137 1138 1139 1140 1141 1142 1143 1144 1145 1146 1147 1148 1149 1150 1151 1152 1153 1154 1155 1156 1157 1158 1159 1160
+
+[28] Mohammad Lotfollahi, Anna Klimovskaia Susmelj, Carlo De Donno, et al. 2023. Predicting cellular responses to complex perturbations in high-throughput screens. Molecular Systems Biology 19, 6 (2023), e11517. [29] Mohammad Lotfollahi, F. Alexander Wolf, and Fabian J. Theis. 2019. scGen predicts single-cell perturbation responses. Nature Methods 16 (2019), 715–721. [30] Betina K. Lundholt, Kurt M. Scudder, and Len Pagliaro. 2003. A Simple Technique for Reducing Edge Effect in Cell-Based Assays. Journal of Biomolecular Screening 
+
+8, 5 (2003), 566–570. PMID 14567784. [31] Robert MacCoun and Saul Perlmutter. 2015. Blind Analysis: Hide Results to Seek the Truth. Nature 526, 7572 (2015), 187–189. doi:10.1038/526187a [32] James G. MacKinnon and Matthew D. Webb. 2017. Wild Bootstrap Inference for Wildly Different Cluster Sizes. Journal of Applied Econometrics 32, 2 (2017), 233–254. doi:10.1002/jae.2508 [33] Nathalie Malo, James A. Hanley, Sonia Cerquozzi, Jerry Pelletier, and Robert Nadon. 2006. Statistical practice in high-throughput screening data analysis. 
+
+Nature Biotechnology 24, 2 (2006), 167–175. [34] Wang Miao, Zhi Geng, and Eric J. Tchetgen Tchetgen. 2018. Identifying causal effects with proxy variables of an unmeasured confounder. Biometrika 105, 4 (2018), 987–993. [35] Ramyar Molania, Johann A. Gagnon-Bartsch, Alexander Dobrovic, and Terence P. Speed. 2019. A New Normalization for Nanostring nCounter Gene Expression Data. Nucleic Acids Research 47, 12 (2019), 6073–6083. doi:10.1093/nar/gkz433 [36] John-Patrick Mpindi, Swapnil Potdar, Dmitrii Bychkov, Jani Saarela, Khalid Saeed, Krister Wennerberg, Tero Aittokallio, Päivi Östling, and Olli Kallioniemi. 2015. Impact of normalization methods on high-throughput screening data with high hit rates and drug testing with dose-response data. Bioinformatics 31, 23 (2015), 3815–3821. doi:10.1093/bioinformatics/btv455 [37] Brian A. Nosek, Charles R. Ebersole, Alexander C. DeHaven, and David T. Mellor. 2018. The Preregistration Revolution. Proceedings of the National Academy of Sciences 115, 11 (2018), 2600–2606. doi:10.1073/pnas.1708274114 [38] Inioluwa Deborah Raji, Andrew Smart, Rebecca N. White, Margaret Mitchell, Timnit Gebru, Ben Hutchinson, Jamila Smith-Loud, Daniel Theron, and Parker Barnes. 2020. Closing the AI Accountability Gap: Defining an End-to-End Frame-work for Internal Algorithmic Auditing. In Proceedings of the 2020 Conference on Fairness, Accountability, and Transparency (FAT*) . 33–44. doi:10.1145/3351095. 3372873 [39] Joseph M. Replogle, Reuben A. Saunders, Angela N. Pogson, et al. 2022. Mapping information-rich genotype-phenotype landscapes with genome-scale Perturb-seq. Cell 185, 14 (2022), 2559–2575.e28. [40] Herbert Robbins. 1956. An empirical Bayes approach to statistics. In Proceedings of the Third Berkeley Symposium on Mathematical Statistics and Probability , Vol. 1. University of California Press, 157–163. [41] Yusuf Roohani, Kexin Huang, and Jure Leskovec. 2024. Predicting transcriptional outcomes of novel multigene perturbations with GEARS. Nature Biotechnology 
+
+42 (2024), 927–935. [42] Geoffrey Schiebinger, Jian Shu, Marcin Tabaka, et al. 2019. Optimal-transport analysis of single-cell gene expression identifies developmental trajectories in reprogramming. Cell 176, 4 (2019), 928–943.e22. [43] Xu Shi, Wang Miao, Jennifer C. Nelson, and Eric J. Tchetgen Tchetgen. 2020. Multiply Robust Causal Inference with Double-Negative Control Adjustment for Categorical Unmeasured Confounding. Journal of the Royal Statistical Society: Series B (Statistical Methodology) 82, 2 (2020), 521–540. PMID 33376449. [44] Yuyang Shi, Valentin De Bortoli, Andrew Campbell, and Arnaud Doucet. 2023. Diffusion Schrödinger bridge matching. In Advances in Neural Information Pro-cessing Systems . 62183–62223. [45] Aravind Subramanian, Rajiv Narayan, Steven M. Corsello, David D. Peck, Ted E. Natoli, Xiaodong Lu, Joshua Gould, John F. Davis, Andrew A. Tubelli, Jacob K. Asiedu, et al. 2017. A Next Generation Connectivity Map: L1000 Platform and the First 1,000,000 Profiles. Cell 171, 6 (2017), 1437–1452.e17. doi:10.1016/j.cell. 2017.10.049 [46] Alexander Tong, Nikolay Malkin, Kilian Fatras, et al. 2024. Simulation-free Schrödinger bridges via score and flow matching. In International Conference on Artificial Intelligence and Statistics (AISTATS) . 1279–1287. [47] Ramon Viñas Torné, Maciej Wiatrak, Zoe Piran, Shuyang Fan, Liangze Jiang, Sarah A. Teichmann, Mor Nitzan, and Maria Brbić. 2026. Systema: a framework for evaluating genetic perturbation response prediction beyond systematic vari-ation. Nature Biotechnology 44, 6 (2026), 1050–1059. doi:10.1038/s41587-025-02777-8 [48] Caleb Weinreb, Samuel Wolock, Betsabeh K. Tusi, Merav Socolovsky, and Allon M. Klein. 2018. Fundamental limits on dynamic inference from single-cell snapshots. 
+
+Proceedings of the National Academy of Sciences 115, 10 (2018), E2467–E2476. [49] Yan Wu, Esther Wershof, Sebastian M. Schmon, et al. 2025. PerturBench: Benchmarking Machine Learning Models for Cellular Perturbation Analysis. In Advances in Neural Information Processing Systems , Vol. 38. 106937–106977. arXiv:2408.10609. doi:10.52202/085713-3225 [50] Jesse Zhang, Airol A. Ubas, Richard de Borja, Valentine Svensson, Nicole Thomas, Neha Thakar, Ian Lai, Aidan Winters, Umair Khan, Matthew G. Jones, et al. 2025. Tahoe-100M: A Giga-Scale Single-Cell Perturbation Atlas for Context-Dependent Gene Function and Cellular Modeling. bioRxiv (2025). doi:10.1101/2025.02.20. 639398 10 
+
+.CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 14, 2026. ;https://doi.org/10.64898/2026.12.08.772441 doi: bioRxiv preprint 𝑝 recorded 
+
+𝑐 𝑢 
+
+unmeasured 
+
+𝑑 𝑑 ′
+
+drug other drugs cells in drug well 𝑟 cells in the DMSO wells of 𝑢 
+
+cells in other drug wells of 𝑢 
+
+𝑌 𝑟 𝑊 𝑢 𝑍 𝑢, −𝑑 
+
+outcome reading instrument 
+
+used by the corrections; 𝑌 𝑟 is not an input 
+
+plate map plate map setup 
+
+𝜏 𝑑𝑙 Γ 𝐼 Λ=Γ 𝜏 𝑑 ′𝑙 (in 𝜈 )mean mean median −1 −0.5 0A549 (replication) PC3 U2OS MCF7 
+
+a vs no correction 
+
+> −0.83 −0.84 −0.84 −0.87 −0.80 −0.83 −0.84 −0.86 −0.85 −0.85 −0.84 −0.88
+
+−0.1 0
+
+b IDD − subtraction 
+
+> −0.032 −0.005 +0.001 −0.004
+
+difference in error (< 0: first better) 
+
+IDD − none subtraction − none median − none latent state  𝜁 𝑡 0 𝑡 1 𝑡 2 1
+
+𝑓 𝜃 
+
+mean path 
+
+𝑠 𝑟 + 𝑓 𝜃 
+
+skeleton 𝑠 𝑟 
+
+(same shift for every cell) DMSO: cells end where they start DMSO cells 𝜁 0
+
+time courses (MIX-Seq, sci-fate) read-out (Tahoe: 𝑡 = 1 only) drift at a point 𝜁 : 𝑠 𝑟 
+
+𝑓 𝜃 (𝜁 , 𝑡 ; 𝑟 ) = drift 𝑠 𝑟 + 𝑓 𝜃 
+
+DMSO-null loss: constrains end points, not the drift 0.00 0.25 0.50 Drug mean Two-way additive Linear skeleton Kronecker, full Kronecker, drug part‡ CPA scGen State (scratch) Ours, no drug sig. 
+
+Our model 
+
+(full profile) 
+
+a rline 
+
+n/c 
+
+> 0.298 0.378 0.378 0.385 0.235 0.284 0.290 0.399
+> 0.400
+
+0.0 0.1 0.2 (drug-specific) 
+
+b gap w
+
+> 0.127 0.091 0.091 0.093 0.148 0.013 0.153 0.108 0.118
+> 0.121
+
+ours our variants published simple

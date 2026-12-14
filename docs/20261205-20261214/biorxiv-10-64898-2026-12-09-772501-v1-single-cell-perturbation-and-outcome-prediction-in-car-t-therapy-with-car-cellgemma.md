@@ -15,6 +15,8 @@ motivation: CAR-T疗效受T细胞耗竭、共刺激信号差异及免疫抑制�
 method: 整合49个单细胞队列和555万细胞，用低秩适配CellGemma-E4B与有界FiLM训练CAR-CellGemma，单次前向预测扰动残差。
 result: 在未见扰动和六个外部中心优于基线；零样本筛选36种编辑与CAR构建，分层应答（AUROC约0.64）和PFS（C-index 0.747）。
 conclusion: 表明语言条件连续扰动建模可统一CAR-T编辑筛选与跨中心疗效预测，为机制研究和临床决策提供工具。
+paper_media_checked: true
+reading_section: deep
 ---
 
 ## 摘要

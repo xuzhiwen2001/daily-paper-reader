@@ -14,6 +14,8 @@ motivation: AML抗原密度异质和复发限制CAR-T/ADC持久疗效，而单�
 method: 基于CellGemma-E4B与校准连续表达解码器构建LeukoFlux，在Perturb-seq基准验证后零样本投射BeatAML原代RNA-seq并虚拟筛选药物。
 result: 预测特征逆转可分层venetoclax与sorafenib敏感性（NPM1突变r=-0.72），阴性对照无关联；233药筛选优先出低毒BTK/HDAC抑制剂及抗原诱导剂。
 conclusion: LeukoFlux证明扰动基础模型可零样本服务原代AML药物敏感性预测与CAR-T/ADC抗原致敏策略筛选，为免疫治疗联合用药提供计算依据。
+paper_media_checked: true
+reading_section: deep
 ---
 
 ## 摘要

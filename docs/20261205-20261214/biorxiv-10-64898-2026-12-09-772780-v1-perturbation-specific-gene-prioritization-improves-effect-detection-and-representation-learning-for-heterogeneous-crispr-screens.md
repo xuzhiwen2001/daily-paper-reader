@@ -14,6 +14,8 @@ motivation: 单细胞CRISPR筛选的扰动效应从广泛转录变化到仅少�
 method: 提出pertscan，在各扰动最具判别性的基因空间中检验转录组效应；并设计基因优先自编码器gpAE，按响应基因保留共享潜表征中的扰动特异信号。
 result: "13个体内外筛选中，pertscan在5% FDR下匹配或超过共享空间检验，大筛检出效应最高达2.2倍；gpAE对弱/中等效应的区分优于无基因优先及现有嵌入方法。"
 conclusion: 扰动特异基因优先策略能提升异质CRISPR筛选的效应发现与潜表征质量，尤其利于弱、中等效应，并可推广至体内外筛选分析。
+paper_media_checked: true
+reading_section: quick
 ---
 
 ## 摘要
