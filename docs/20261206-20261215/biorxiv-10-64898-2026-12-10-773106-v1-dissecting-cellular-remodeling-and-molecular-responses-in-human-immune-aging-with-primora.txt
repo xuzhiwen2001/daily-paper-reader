@@ -1,0 +1,1882 @@
+Dissecting cellular remodeling and molecular responses in human immune aging 
+1 
+with PRIMORA 
+2 
+Wanzhe Xu1,†, Zhenhua Zhang1,2,†, Jinyu Wu1, Yizhou Zhuang1, Yawen Zhang1, Yuan Gao3,*, Wenchao Gu4,*, 
+3 
+Xiucai Ye5,*, Yitao Yang6,* & Kenta Nakai1,6,* 
+4 
+1 Department of Computational Biology and Medical Science, The University of Tokyo, Kashiwa, Japan. 
+5 
+2 National and Local United Engineering Lab of Druggability and New Drugs Evaluation, Guangdong Provincial Key 
+6 
+Laboratory of New Drug Design and Evaluation, School of Pharmaceutical Sciences, Sun Yat-sen University, Guangzhou 
+7 
+510006, China. 
+8 
+3 Department of Geriatrics, Laboratory of Research and Translation for Geriatric Diseases, The First Affiliated Hospital of 
+9 
+Chongqing Medical University, Chongqing, 400016, China. 
+10 
+4 Department of Artificial Intelligence Medicine, Graduate School of Medicine, Chiba University, Chiba, Japan. 
+11 
+5 Department of Computer Science, University of Tsukuba, Tsukuba 3058577, Japan. 
+12 
+6 Human Genome Center, The Institute of Medical Science, The University of Tokyo, Tokyo, Japan. 
+13 
+†These authors contributed equally: Wanzhe Xu, Zhenhua Zhang. 
+14 
+* Kenta Nakai (knakai@ims.u-tokyo.ac.jp) 
+15 
+Abstract 
+16 
+Single-cell atlases are a common reference for human immune aging, yet annotating new data directly, 
+17 
+separating proportion shifts from continuous within-type changes, and linking gene changes to aging states 
+18 
+remain difficult. These limitations share one cause: atlas cells are observed and labeled rather than placed in a 
+19 
+unified, interpretable, and editable representation. To address this, we present PRIMORA, a foundation model 
+20 
+atlas pretrained on 30.8 million human blood cells that aligns gene expression with natural language while 
+21 
+keeping it editable. Using this representation, PRIMORA annotates new data without reintegration, separates 
+22 
+compositional shifts from continuous state drift, and perturbs genes to yield interpretable molecular responses. 
+23 
+Applying this framework across the human lifespan reveals that naive CD4 T cells remain stable in abundance 
+24 
+yet drift as one population toward memory states. Furthermore, module exchange links this drift to continuum 
+25 
+genes including TSHZ2 and AFF3, whereas effector T-cell shifts center on cytotoxic programs. PRIMORA 
+26 
+enables immune assessment across cohorts and interventions and prioritizes candidate aging genes. 
+27 
+Introduction 
+28 
+Single-cell transcriptomics makes it possible to catalogue circulating immune cells at single-cell resolution, 
+29 
+and large-scale peripheral blood atlases are building references in this way across diverse human populations.1–
+30 
+4 Across the human lifespan, single-cell studies spanning young adulthood to extreme longevity have charted 
+31 
+broad reorganization of the peripheral immune system with age, including steep loss of naive CD8 T cells, 
+32 
+accumulation of differentiated cytotoxic effector populations, and widespread transcriptional shifts linked to 
+33 
+heightened infection risk, blunted vaccine responses, and chronic inflammation.5–9 Together, these studies have 
+34 
+established a common cellular reference for research on human immune aging. 
+35 
+However, conventional atlases use discrete type labels defined by clustering and marker genes as the basic unit 
+36 
+of knowledge, limiting both how they are used across cohorts and how age-related changes are interpreted. For 
+37 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+new datasets to make use of an atlas, they typically must be reintegrated with the reference or paired with 
+38 
+project-specific label-transfer models.10–12 Type labels also summarize what a cell is, yet struggle to express 
+39 
+continuous molecular differences within the same type, entangling changes in cell proportions with changes in 
+40 
+intrinsic cell state. Peripheral T cells illustrate this challenge: whereas naive CD8 T cells contract markedly 
+41 
+with age alongside expansion of differentiated effector subsets,13,14 naive CD4 T cells remain largely stable in 
+42 
+abundance yet accumulate extensive age-associated transcriptional differences.1 Whether cells bearing the 
+43 
+same label undergo turnover of finer subgroups or a continuous shift in state remains difficult to resolve from 
+44 
+discrete annotations alone. 
+45 
+The knowledge carried by an atlas is also mainly observational. Age-associated expression profiles and 
+46 
+inferred regulatory networks15 record where genes change with age and which transcripts covary. Answering 
+47 
+molecular questions, however, requires knowing how perturbing a gene or gene set in a defined immune 
+48 
+context reshapes its identity readout or aging state. Obtaining such responses experimentally at atlas scale 
+49 
+remains difficult, as genetic perturbation screens in primary human T cells read out mainly proliferation or 
+50 
+individual cytokines, or cover limited gene sets under in vitro stimulation.16,17 
+51 
+Single-cell foundation models offer new possibilities for addressing this gap. Models pretrained on large 
+52 
+transcriptomic corpora learn contextual relationships between genes and support in silico perturbation by 
+53 
+modifying inputs; 18–20in parallel, aligning expression with natural language attaches readable biological 
+54 
+semantics to cell representations. 21 Yet these advances remain fragmented and unsuited for aging studies: 
+55 
+rank-based inputs miss magnitude changes that preserve gene order, perturbations in expression-only models 
+56 
+yield latent shifts without semantic readouts, and general purpose models do not organize knowledge around 
+57 
+human blood cell types or aging states. Consequently, to investigate an immune aging question, researchers 
+58 
+must still assemble cohorts, define cellular contexts, and perform large-scale inference themselves 
+59 
+Therefore, we propose a peripheral immune aging atlas centered on a foundation model and built PRIMORA. 
+60 
+Pretrained across 30.8 million healthy human blood transcriptomes and paired expression–language 
+61 
+descriptions from 19 cohorts, PRIMORA aligns cell representations with biological language while keeping 
+62 
+gene expression editable, establishing a unified coordinate across the human lifespan. In this coordinate, the 
+63 
+atlas is no longer only a static catalogue of cell types, but becomes a reference that can be annotated, 
+64 
+interpreted, and perturbed. We show that PRIMORA annotates new cohorts without reintegration, reads out 
+65 
+continuous functional states, and separates compositional shifts from intrinsic remodeling. Using this 
+66 
+decomposition, we find that cell abundance and internal state change differently across lineages over the 
+67 
+lifespan. Specifically, naive CD4 T cells remain stable in proportion yet drift as an undivided population along 
+68 
+a naive-to-memory continuum, whereas CD8 T cells progress through ordered cytotoxic states. Building on 
+69 
+this, systematic in silico perturbation adds a layer of interpretable molecular responses on top of the atlas, 
+70 
+recovering lineage transcription factors without supervision. Moreover, young-versus-older module exchange 
+71 
+shows that the naive CD4 T-cell shift links to continuum genes including TSHZ2 and AFF3, whereas effector 
+72 
+T-cell shifts center on cytotoxic and inflammatory programs.Across cytokine stimulation, seasonal influenza 
+73 
+vaccination, single-cell surface protein profiling, and independent population cohorts, a unified workflow from 
+74 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+direct mapping and state tracking to perturbation-based interpretation captures acute immune activation and 
+75 
+age-related differentiation while preserving lineage identity.  
+76 
+Results 
+77 
+PRIMORA maps 19 cohorts into a shared immune aging atlas 
+78 
+We pretrained the dual-encoder foundation model PRIMORA on 30,825,975 healthy PBMCs and paired 
+79 
+descriptions from 19 public cohorts (1,876 donors; 1,840 with exact ages from infancy to 100 years; Fig. 1a–e, 
+80 
+Supplementary Fig. 1, Supplementary Table 1, and Methods). Each cell's expression profilewas paired with 
+81 
+text specifying cell identity and expression-derived state, excluding age, sex, and cohort from text and model 
+82 
+inputs (Fig. 1a). At inference, the expression encoder alone maps single-cell transcriptomes to PRIMORA 
+83 
+representations, enabling direct readout of 23 fine-grained immune identities, 18 functional program scores, 
+84 
+and similarities to arbitrary text prompts. (Fig. 1d). 
+85 
+In this representation space, homologous immune cells converged across cohorts without batch integration, 
+86 
+encompassing 25,495,014 cells across 23 identities spanning CD4 T, CD8 T, unconventional T, natural killer 
+87 
+(NK), B, myeloid, and hematopoietic stem/progenitor cells (HSPCs; Fig. 1f and Supplementary Fig. 1). On 
+88 
+25,705 cells from 92 held-out validation donors, zero-shot text-prompted readout matched reference labels at 
+89 
+95.4% (98.5% at lineage level; Fig. 1g and Supplementary Fig. 1). Across 24,000 held-out cells, PRIMORA 
+90 
+outperformed seven representation and integration methods in clustering and biological conservation  while 
+91 
+matching Harmony in batch correction without batch labels (Supplementary Fig. 1 and Supplementary Table 
+92 
+2).10,11 
+93 
+Building on this unified representation, we partitioned the space into 1,500 Milo neighborhoods 22 across 1,415 
+94 
+baseline adults from six cohorts identified 616 age-associated neighborhoods among 1,168 single-identity 
+95 
+neighborhoods (Fig. 1h): naive CD8 T, mucosal-associated invariant T (MAIT), and γδ T neighborhoods 
+96 
+contracted, whereas GZMB+ CD8 effector-memory T (TEM), CD16 monocyte, and NK CD16high 
+97 
+neighborhoods expanded.5,13 Concurrently, 30 of 284 evaluable program-by-identity pairs shifted with age (Fig. 
+98 
+1i and Supplementary Fig. 1): MHC-II presentation rose across eight identities，led by γδ T alongside CD4 
+99 
+TEM, GZMB+ CD8 TEM, regulatory T (Treg), MAIT, and NK CD56bright persisting in T cells after adjusting 
+100 
+for donor monocyte share (Supplementary Fig. 1), while proteostasis declined across ten identities. Whereas 
+101 
+neighborhoods moved uniformly within most identities, naive CD4 T cells split into contracting  and 
+102 
+expanding neighborhoods across neighborhood scales (Fig. 1h). 
+103 
+We pretrained the dual-encoder foundation model PRIMORA end-to-end on 30,825,975 healthy PBMCs and 
+104 
+paired descriptions from 19 public cohorts. The text and expression encoders were aligned in a shared 
+105 
+representation space (Fig. 1a). The text and expression encoders were aligned in a shared representation space. 
+106 
+At inference, taking single-cell transcriptomes alone, the expression encoder outputs PRIMORA 
+107 
+representations, enabling direct readout of 23 fine-grained immune identities, 18 functional program scores, 
+108 
+and similarities to arbitrary text prompts, thereby supporting zero-shot annotation of new datasets, four-layer 
+109 
+aging decomposition, and in silico perturbation (Fig. 1c–e). 
+110 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+In this representation space, homologous immune cells converged across cohorts without batch integration, 
+111 
+encompassing 25,495,014 cells across 23 fine-grained identities spanning CD4 T, CD8 T, unconventional T, 
+112 
+natural killer (NK), B, myeloid, and hematopoietic stem/progenitor cells (HSPCs; Fig. 1g and Supplementary 
+113 
+Fig. 1). On 25,705 cells from 92 held-out validation donors, zero-shot text-prompted readout matched 
+114 
+reference labels at 95.4% (98.5% at lineage level; Fig. 1h and Supplementary Fig. 1). Across 24,000 held-out 
+115 
+cells, PRIMORA outperformed seven representation and integration methods in clustering and biological 
+116 
+conservation while matching Harmony in batch correction without batch labels (Supplementary Fig. 1 and 
+117 
+Supplementary Table 2). 10,11 
+118 
+Building on this unified representation, we partitioned the space into 1,500 Milo neighborhoods22 across 1,415 
+119 
+adults from six cohorts, identifying 616 age-associated neighborhoods among 1,168 single-identity 
+120 
+neighborhoods (Fig. 1i): naive CD8 T, mucosal-associated invariant T (MAIT), and γδ T neighborhoods 
+121 
+contracted, whereas GZMB+ CD8 effector-memory T (TEM), CD16 monocyte, and NK CD16high 
+122 
+neighborhoods expanded. 5,13 Concurrently, 30 of 284 evaluable program-by-identity pairs shifted with age 
+123 
+(Fig. 1j and Supplementary Fig. 1): MHC-II presentation rose across eight identities—including γδ T, CD4 
+124 
+TEM, GZMB+ CD8 TEM, regulatory T (Treg), MAIT, and NK CD56bright—persisting in T cells after 
+125 
+adjusting for donor monocyte share (Supplementary Fig. 1), while proteostasis declined across ten identities. 
+126 
+Whereas neighborhoods moved uniformly within most identities, naive CD4 T cells split into contracting and 
+127 
+expanding neighborhoods across neighborhood scales (Fig. 1i). 
+128 
+Naive CD4 T cells drift along an undivided continuum with age 
+129 
+Opposing neighborhood shifts within naive CD4 T cells could reflect subcluster turnover or continuous drift of 
+130 
+an undivided population. Although expert annotations subdivide CD4 T cells into over ten subsets,1 we 
+131 
+resampled donors across 120,000 reference CD4 T cells and nine Leiden resolutions to test cluster stability 
+132 
+(Methods). Only the coarsest split into naive, memory, and Treg clusters was fully reproducible (Fig. 2a,b and 
+133 
+Supplementary Fig. 2). At finer resolutions, Treg and CD4 TEM remained stable, whereas 77 of 80 subclusters 
+134 
+split from naive or central-memory (TCM) CD4 T cells failed reproducibility gating. Across the other seven 
+135 
+compartments, stable clusters likewise matched the 23 identities, with only NK CD16high, naive B, and CD14 
+136 
+monocytes splitting into pairs sharing the same dominant expert label (Supplementary Figs. 6–8 and 
+137 
+Supplementary Table 3). 
+138 
+Variation within naive CD4 T cells instead followed a principal continuum explaining half of within-cluster 
+139 
+variance from the naive core toward memory cells (Fig. 2a and Methods).23 Sound Life expert subsets ordered 
+140 
+sequentially along this axis (Fig. 2c): recent-thymic-emigrant-like SOX4+ naive cells8,24 at the front (median 
+141 
+0.07), core naive cells next (0.18; 25% > 0.56), and memory subsets beyond 1.0 (1.16), with 17% of expert 
+142 
+core naive cells mapping to CD4 TCM in the rear transition zone. Depth-matched comparison across axis ends 
+143 
+identified 665 continuum-varying genes (Fig. 2d and Supplementary Table 3): LEF1, TCF7, SATB1, CCR7, 
+144 
+SOX4, and CD31-encoding PECAM125 declined, whereas ANXA1, S100A4, CRIP1, AHNAK, ITGB1, IRF1, 
+145 
+and STAT1 increased. 
+146 
+ Across 1,456 adults from six cohorts, naive CD4 T cells shifted rightward with age (Fig. 2e): front-decile 
+147 
+share fell from 41% (18–29 years) to 17% (≥ 70 years), while rear-half share doubled from 17% to 34%. 
+148 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+Donor mean position advanced by +0.023 per decade across all six cohorts (Fig. 2f) and replicated in OneK1K 
+149 
+(964 donors, +0.014 per decade, P = 6 × 10−69), with positive slopes across the 10th, 50th, and 90th percentiles 
+150 
+in every cohort (Supplementary Table 3), retaining 89% of the slope after depth adjustment and 74% after 
+151 
+adjusting for the naive-to-TCM ratio.1,25 Donor position was longitudinally stable across 81 Sound Life pairs 
+152 
+around1.5 years apart (r = 0.81 Fig. 2g). 
+153 
+In silico program deletion showed that removing naive stemness genes (CCR7, SELL, TCF7, and LEF1) shifted 
+154 
+naive CD4 T cells 10-fold further than matched random gene sets (Fig. 2h). By comparison, CD4 TEM cells 
+155 
+depended on cytotoxic genes (43-fold), Treg cells depended on regulatory genes (84-fold), and CD4 TCM cells 
+156 
+showed less than 2% of the naive shift, linking the rightward drift to stemness loss. Across all stable clusters in the 
+157 
+atlas, within-cluster shifts explained at least 96% of the age slopes in 29 of the 30 pairs from Fig. 1j (Supplementary 
+158 
+Table 3). 
+159 
+Ordered CD8 T-cell states advance toward cytotoxicity with age 
+160 
+Unlike naive CD4 T cells, 18,275 unintegrated CD8 T cells from 1,484 donors across seven cohorts formed 
+161 
+four distinct states ordered along a continuous trajectory from naive CD8 T through CD8 TCM and GZMK+ 
+162 
+CD8 TEM to GZMB+ CD8 TEM (Fig. 3a),26,27 with adjacent PAGA connectivities of 0.20, 0.11, and 0.13 
+163 
+versus near-zero otherwise (Fig. 3b).28 Fifteen-nearest-neighbor same-cohort fraction dropped from 96% in 
+164 
+unintegrated expression to 52% in PRIMORA (50% in Harmony), while same state purity reached 97.8% 
+165 
+(93.5% in Harmony). 
+166 
+Pseudotime shifted from early positions at ages 18–39 toward late effector states at ages 60 and older (Fig. 3c 
+167 
+and Supplementary Fig. 3),9,13 tracking sequential waves from CCR7, LEF1, TCF7, and SELL to mid-
+168 
+trajectory GZMK and EOMES and terminal TBX21, ZEB2, GZMB, and PRF1 (Fig. 3d,e),29,30 concordant with 
+169 
+Harmony diffusion pseudotime (Spearman ρ = 0.85; Fig. 3f and Supplementary Fig. 3). Donor mean position 
+170 
+was highly stable across 81 Sound Life pairs (r = 0.95; 0.89 at ages 25–35 and 0.96 at ages 55–65; Fig. 3g), 
+171 
+while CMV seropositivity elevated GZMB+ CD8 TEM share by 27–29 percentage points across both age strata 
+172 
+(87 donors; Fig. 3h).14 
+173 
+After deleting each of 2,034 expressed genes in naive CD8 T cells, CCR7, CD8A, TCF7, LEF1, and SELL 
+174 
+drove the strongest shifts toward effector memory (BACH2 ranked ninth). 31,32  Conversely, deleting NKG7, 
+175 
+PRF1, and GNLY shifted cells back toward the naive state (Fig. 3i and Supplementary Fig. 3). Donor-level 
+176 
+multi-bin editing further confirmed bidirectional dose responses for TCF7 and LEF1, along with a concordant 
+177 
+trend for BACH2 (13 donors, q = 0.10). By contrast, in silico editing of ZEB2 in GZMB⁺ CD8 TEM cells 
+178 
+produced shifts opposite to murine developmental knockout phenotypes (deletion q = 0.03, +2 bins q = 0.003; 
+179 
+Fig. 3j), 30 distinguishing steady-state co-expression dependencies from downstream cascades triggered by 
+180 
+developmental knockouts. 
+181 
+Immune proportions condense into two stable aging trait axes 
+182 
+Across 1,473 adults from seven cohorts, the first principal component (PC1) primarily captured the overall 
+183 
+compositional balance between myeloid and lymphoid cells. By contrast, age-related compositional variation 
+184 
+was concentrated along two orthogonal axes, PC2 and PC3: PC2 contrasted naive CD8 and CD4 T cells 
+185 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+against GZMK⁺ CD8, GZMB⁺ CD8, and CD4 TEM cells (within-cohort r = 0.51), whereas PC3 contrasted 
+186 
+MAIT and γδ T cells against B cells (r = 0.39; Fig. 4a,b and Supplementary Fig. 4).5 Across 81 longitudinal 
+187 
+Sound Life pairs,1 proportions were highly stable (r = 0.97 for naive CD8 T; 0.96, 0.94, and 0.93 for GZMB+ 
+188 
+CD8, MAIT, and GZMK+ CD8; Fig. 4c). Age correlated strongest with naive CD8 T (r = −0.60), CD16 
+189 
+monocytes (+0.35), and MAIT (−0.33), whereas CMV coupled selectively to GZMB+ over GZMK+ CD8 TEM 
+190 
+(r = 0.73 versus 0.38; 87 donors; Fig. 4d). Sex-by-age interactions were absent except in CD14 monocytes 
+191 
+internally (0.11 difference per decade, q = 2.8 × 10−4; Fig. 4g), which did not replicate in OneK1K or 
+192 
+Terekhova (P = 0.78 and 0.59; Supplementary Fig. 4). 
+193 
+From ages 18–29 to 70 and older, naive CD8 T share of T cells fell from 18.3% to 2.6%, whereas CD4 TCM 
+194 
+rose from 26.3% to 40.7% and GZMB+ CD8 TEM from 8.7% to 18.9% (Fig. 4e), consistent across cohorts and 
+195 
+non-linear trajectories (1,464 donors aged 20–88 years; Fig. 4f,i, Supplementary Fig. 4, and Supplementary 
+196 
+Table 4). Paired complete blood counts in Sound Life showed around 75% absolute loss of naive CD8 T cells 
+197 
+between ages 25–35 and 55–65 (170 to 44 cells per μl in women; 150 to 41 cells per μl in men) without 
+198 
+significant absolute gain in GZMB+ CD8 TEM (1.3 to1.5-fold, P = 0.17 and 0.70; Fig. 4h), indicating that 
+199 
+proportional effector skewing primarily reflects absolute naive T-cell loss.13 
+200 
+Intrinsic T-cell remodeling decouples from proportional turnover 
+201 
+Within-identity pseudo-bulk meta-analysis across six cohorts (Methods) identified 1,510 age DEGs, 87% in T 
+202 
+cells (Fig. 5a,b): γδ T (413: 300 up, 113 down), naive CD4 T (320), Treg (147), and CD4 TEM (105) led, 
+203 
+versus 12 in CD14 monocytes and 6 in naive B cells, achieving 86%/81% (γδ T) and 84%/86% (naive CD4 T) 
+204 
+directional concordance in OneK1K and Terekhova (Fig. 5a, Supplementary Fig. 4, and Supplementary Table 
+205 
+5). Across the 22 identities, Compositional age slopes and internal age-DEG counts were not synchronized  
+206 
+(Spearman ρ = 0.47; donor-adjusted ρ = 0.37; Fig. 5c): steeply depleted naive CD8 T cells showed only 87 
+207 
+DEGs and expanded CD16 monocytes showed only 25, indicating limited internal change; by contrast, 
+208 
+compositionally stable naive CD4 T cells exhibited 320 DEGs and extensive intrinsic remodeling.1 Co-
+209 
+depleted γδ T and MAIT cells also underwent marked internal shifts, with 413 and 50 DEGs, respectively 
+210 
+(Supplementary Fig. 5), whereas NK, B, and dendritic-cell subsets each showed ≤ 34 DEGs (Supplementary 
+211 
+Figs. 6–9). 
+212 
+MSigDB Hallmark enrichment33 showed widespread MYC target downregulation (16/22 identities, NES = 
+213 
+−1.37 to −2.29) alongside IFN-γ (10 identities) and IFN-α (5 identities) upregulation (Fig. 5d), exemplified in 
+214 
+CD14 monocytes (NES = +2.03 and −2.29; Fig. 5f,g), whereas negative TNFα–NF-κB enrichment (12 
+215 
+identities) reflected ex vivo handling-sensitive transcripts (NFKBIA, TNFAIP3)34 (Methods). Out-of-fold 
+216 
+SCENIC15 identified 6 of 493 regulons passing FDR—falling LEF1 in γδ T, rising RARA, PRDM1, MAF, and 
+217 
+ELK3 in Treg,35 and rising CEBPD in NK CD56bright (Fig. 5e)—all sign-concordant in OneK1K and 
+218 
+Terekhova (Supplementary Fig. 4 and Supplementary Table 5). 
+219 
+Stringent external replication (OneK1K and Terekhova) confirmed 212 of 1,311 evaluable pairs (Fig. 5h and 
+220 
+Supplementary Table 5), including upregulated LGALS1 across nine identities and downregulated SOX4 (naive 
+221 
+CD4/CD8, γδ T)8,24,36 and KLRB1. Notably, 144 of the 212 pairs (123 genes) lay outside all 18 programs and 
+222 
+67 canonical T-cell markers, concentrated in naive CD4 T (44) and γδ T (47). In naive CD4 T cells, 24 of the 
+223 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+44 genes belonged to the 665 continuum genes from Fig. 2d with 100% directional concordance, including 
+224 
+rising TSHZ2, SESN3, and FAM13A and falling AFF3 and SERPINE2.,1,37 In effector T cells, upregulation of 
+225 
+ALOX5AP and TSPO in CD4 TEM and GZMK⁺ CD8 TEM, as well as ZEB2, GZMB, and KLRF1 in γδ T cells, 
+226 
+also replicated across cohorts. 1,38 1,38  
+227 
+In silico editing resolves distinct T-cell aging substrates 
+228 
+Separate encoding of gene identity and expression bin enabled systematic deletion, downregulation, and 
+229 
+upregulation across all 23 identities and 18,298 genes, yielding overall L2 shifts, self-centroid shifts, and shifts 
+230 
+along nine cross-validated T-cell aging axes (Fig. 6a, Supplementary Fig. 4, Supplementary Table 6, and 
+231 
+Methods).18 Perturbation responses were symmetric, graded, and reproducible. In naive CD8 T cells, gene 
+232 
+deletion opposed +1-bin upregulation (ρ = −0.58 across 8,754 genes; 98% opposite among the top 497; Fig. 
+233 
+6b), while −1- and +1-bin perturbation vectors showed median cosine similarities of −0.94 to −0.97 across all 
+234 
+23 identities (Supplementary Fig. 4). multi-step transcription factor edits also produced monotonic shifts along 
+235 
+the aging axis (Fig. 6d), and split-half donor rankings were consistent across identities (ρ = 0.41–0.84 for self-
+236 
+centroid shifts; ρ = 0.54–0.92 for aging-axis shifts; Fig. 6g).Lineage markers induced 2.2-fold larger median 
+237 
+L2 shifts than matched background genes (Fig. 6f), and deletion self-centroid rankings recovered canonical 
+238 
+lineage transcription factors (Fig. 6h and Supplementary Figs. 2, 3, and 5–9): FOXP3 and IKZF2 in Treg,39 
+239 
+LEF1 and TCF7 in naive CD4 T, RORC and ZBTB16 in MAIT, ZBTB16 in γδ T, EOMES in GZMK+ CD8 
+240 
+TEM,5 ZNF366 and IRF8 in cDC1,40 IRF7 and IRF8 in pDC, IRF8, SPIB, and TCF4 in ASDC,41 and GATA3 
+241 
+and TCF7 in NK CD56bright, whereas mature B, NK CD16high, and CD14 monocytes prioritized 
+242 
+homeostatic and effector factors (Supplementary Figs. 6–8). 
+243 
+Along the nine T-cell aging axes, outlier deletion shifts highlighted LEF1, TCF7, TBX21, ZEB2, and EOMES 
+244 
+(Fig. 6e) ; deleting age-downregulated genes (SOX4, ZBTB16, TCF7) shifted representations toward the older 
+245 
+pole, whereas deleting age-upregulated genes (EOMES, PRDM1) shifted them toward the younger pole.  
+246 
+Across 1,052 evaluable age DEGs, 786 (75%) matched empirical aging directions, exceeding age-invariant 
+247 
+genes (52%–56%) and matching a 20-PC linear model (76%; Fig. 6c); concordance reached 78% (193/247) in 
+248 
+naive CD4 T, 77% (265/345) in γδ T, and 76% (55/72) in naive CD8 T. Swapping specific gene modules 
+249 
+between cohort-matched young (under 40 years) and older (60 years and older) cells,net of same-age swaps 
+250 
+(Fig. 6i and Methods) , revealed distinct drivers across T-cell identities.  In naive CD4 T cells, all 18 curated 
+251 
+programs transferred only 5% of the aging gap (random 15%), whereas non-program genes transferred the full 
+252 
+gap: the 665 continuum genes carried 62% (random 8%) and the 123 replicated non-program genes carried 36% 
+253 
+(random 1%). Conversely, curated programs carried 66% of the aging gap in CD4 TEM, 52% in γδ T (with 34% 
+254 
+from the 11-gene cytotoxic granule program), and ~50% in naive CD8 T (Supplementary Table 6). 
+255 
+Cytokine stimulation and vaccination validate dynamic readouts 
+256 
+Encoding 24,413 unmodeled leukocytes from eight systemic lupus erythematosus donors cultured for 6 h with 
+257 
+or without interferon-β (IFN-β)42 tested whether identity and program readouts separate stable lineage 
+258 
+assignment from acute activation: four-lineage concordance with author annotations remained high both in 
+259 
+control cells (97.9%) and after stimulation (94.4%; Fig. 7a). Simultaneously, the interferon response program 
+260 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+rose across all seven lineages and all eight donors (for example, from 0.54 to 0.92 in CD4 T cells), ranking 
+261 
+first among all 18 programs in six of seven lineages alongside uniform increases in MHC-I antigen processing 
+262 
+(Fig. 7b, Supplementary Fig. 10, and Supplementary Table 7). 
+263 
+In Sound Life, comparing same-batch Day 0 and Day 7 PBMCs across two seasonal influenza vaccination 
+264 
+campaigns (80 pairs in Season 1, 74 in Season 2, and 52 unvaccinated control-window pairs; Fig. 7c)1,43 
+265 
+detected post-vaccination plasmablast expansion (CLR +0.42 and +0.22) absent in unvaccinated controls (Fig. 
+266 
+7d). Across 278 evaluable identity-by-program pairs, eight shifted reproducibly in both seasons while 
+267 
+remaining unchanged in controls (Fig. 7e and Supplementary Fig. 10). These were led by the inhibitory-
+268 
+receptor program (PDCD1, TIGIT, CTLA4) in CD4 TCM cells (paired t = 5.0 and 3.6; unvaccinated t = 0.1), 
+269 
+consistent with day 7 expansion of PD-1⁺ICOS⁺ circulating follicular helper-like CD4 T cells,44 alongside the 
+270 
+atypical B-cell program in intermediate B cells. Guided by these program shifts, paired differential expression 
+271 
+across intermediate B, memory B, and CD4 TCM cells localized the strongest transcriptional response to 
+272 
+intermediate B cells: 123 of 11,474 tested genes changed concordantly across both seasons without shifting in 
+273 
+controls, led by 2.3- and 2.4-fold upregulation of AICDA—essential for class-switch recombination and 
+274 
+somatic hypermutation45—and CXCR3 (Fig. 7f and Supplementary Fig. 7). 
+275 
+Surface proteomics and external cohorts validate the reference 
+276 
+Projecting transcriptomes alone from 16 unstimulated trimodal TEA-seq T-cell samples—(eight children aged 
+277 
+11–13 years and eight adults aged 55–65 years)36 onto the reference coordinates enabled orthogonal 
+278 
+benchmarking against unseen same-cell surface proteins. across 331,553 predicted CD4 or CD8 T cells, 
+279 
+transcriptomic calls matched surface CD4/CD8 phenotypes at 90.2%, rising to 95.7% among single-positive 
+280 
+cells after excluding 5.7% protein double-positive or double-negative cells (Fig. 8a,b and Supplementary Table 
+281 
+8). By identity, agreement reached 95.8%, 97.3%, and 94.6% in naive CD4 T, Treg, and naive CD8 T cells 
+282 
+compared with 73.1% in CD4 TEM and 77.5% in GZMB⁺ CD8 TEM cells (Fig. 8d); canonical markers 
+283 
+localized to expected identities CD25 on Treg, TCR Vα7.2 on MAIT, and CD45RA, CD27, and CCR7 on 
+284 
+naive subsets (Fig. 8c and Supplementary Fig. 10); Discordant cells primarily represented surface CD4+ 
+285 
+cytotoxic T cells transcriptionally resembling GZMB+ CD8 TEM , accounting for under 5% in most samples 
+286 
+and 14%–31% in three older adults.46  
+287 
+Projecting 83,187 protein-gated CD8+ T cells onto the four states from Fig. 3 reproduced the surface 
+288 
+differentiation cascade across all 16 samples—sequential loss of CD27, CCR7, CD127, and CD28, terminal 
+289 
+gain of KLRG1, CD244, and CD57, and peak PD-1 in GZMK+ CD8 TEM (Fig. 8e and Supplementary Fig. 
+290 
+10)26. Pediatric with 7 of 8 children spanning 0.16–0.21 versus 0.24–0.66 in adults (P = 0.007; Fig. 8f). 
+291 
+Finally, applying the compositional trait loadings from Fig. 4 directly to the independent OneK1K (981 
+292 
+donors)4 and Terekhova (166 donors)6 cohorts reproduced age correlations along both axes (r = 0.51 and 0.26 
+293 
+in OneK1K; r = 0.54 and 0.44 in Terekhova; Fig. 8g) and yielded strong concordance of age slopes across all 
+294 
+22 identities (r = 0.97 between internal and external meta-estimates, 20/22 concordant in sign, Fig. 8h; r = 0.87 
+295 
+between external cohorts, Supplementary Fig. 4).  
+296 
+Discussion 
+297 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+PRIMORA advances human peripheral immune aging atlases from static, separately integrated, cohort-
+298 
+specific datasets into an editable , unified foundation-model reference. Specifically, across 30.8 million cells, 
+299 
+the model aligns discretized gene-expression bins with cell-identity and functional-state text. As a result, 
+300 
+PRIMORA maps unintegrated datasets directly onto 23 immune identities and 18 continuous functional 
+301 
+programs in a single forward pass, while controlling residual intra-identity batch variation through within-
+302 
+cohort modeling and random-effects synthesis. 
+303 
+Separating cell proportions from intrinsic states within this unified coordinate reveals pronounced asynchrony 
+304 
+across organizational layers of immune aging. At the compositional level, inter-individual variation condenses 
+305 
+into two longitudinally stable trait axes capturing naive-to-effector T-cell turnover and loss of MAIT and γδ T 
+306 
+cells; Further along the CD8 T-cell differentiation trajectory, age shifts the overall distribution forward,  
+307 
+whereas latent CMV infection selectively increases terminal GZMB+ relative to GZMK+ effector-memory 
+308 
+subsets, consistent with multi-cohort analyses linking GZMK+/GZMB+ effector-memory balance to chronic 
+309 
+viral exposure and health trajectories.47 By contrast, at the cell-intrinsic level, transcriptional remodeling 
+310 
+concentrates in T cells and is not synchronized with proportional loss: severely depleted naive CD8 T cells 
+311 
+change modestly internally, whereas minimally depleted naive CD4 T cells lack donor-reproducible 
+312 
+subclusters and instead shift as a single population along a longitudinally stable naive-to-memory continuum. 
+313 
+Cluster granularity in continuous populations should therefore be governed by cross-donor resampling stability 
+314 
+rather than preset high resolutions that fragment continuous drift into non-reproducible subclusters. At the 
+315 
+molecular level, over half of externally replicated non-program aging genes in naive CD4 T cells—including 
+316 
+upregulated TSHZ2 and FAM13A and downregulated AFF3 and SERPINE2—progress along this continuum 
+317 
+and carry about 62% of the young-versus-older aging-axis gap upon in silico module exchange, whereas 
+318 
+curated effector programs carry 52%–66% of the gap in γδ T and CD4 TEM cells, establishing distinct 
+319 
+molecular substrates of aging in naive versus effector T cells. 
+320 
+Building on this unified representation, systematic input editing across all 23 identities adds a queryable 
+321 
+attribution layer that prioritizes canonical lineage transcription factors—including FOXP3, TCF7, RORC, 
+322 
+ZBTB16, and TCF4—and aligns directionally with empirical aging gradients. Importantly, because the encoder 
+323 
+is pretrained on steady-state observational transcriptomes, input editing quantifies how strongly specific genes 
+324 
+or modules sustain cell representations on observed manifolds rather than predicting downstream 
+325 
+transcriptional cascades after genetic knockout; Accordingly, steady-state deletion shifts differ from in vitro 
+326 
+activated T-cell knockouts, leukemic CRISPRi screens, and developmental Zeb2 deletion16,30,48 (Methods and 
+327 
+Supplementary Table 6). Thus, positioning in silico editing as steady-state manifold attribution and candidate 
+328 
+prioritization—iteratively calibrated against expanding primary human perturbation atlases17—bridges 
+329 
+population atlases and targeted functional experiments. 
+330 
+Crucially, external validation across IFN-β stimulation, longitudinal influenza vaccination, trimodal TEA-seq 
+331 
+proteomics, and independent cohorts demonstrates that a single forward pass decouples stable lineage identity 
+332 
+from acute program activation and guides downstream discoveries such as day 7 AICDA induction in 
+333 
+intermediate B cells.   Looking ahead,  incorporating pediatric, extreme-longevity, and disease cohorts 
+334 
+alongside surface-protein, chromatin, and adaptive receptor modalities will further link clonal dynamics to 
+335 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+continuous states, while the dual-encoder pretraining framework readily generalizes to solid-organ aging 
+336 
+atlases. Together with its open web portal, PRIMORA transforms population immune atlases from static 
+337 
+cluster catalogs into an editable, queryable reference for quantifying immune aging, evaluating interventions, 
+338 
+and nominating candidate regulators. 
+339 
+Methods 
+340 
+Reference corpus and paired text construction 
+341 
+The pretraining corpus comprised 30,825,975 PBMCs from 1,876 healthy donors across 19 publicly available 
+342 
+human scRNA-seq cohorts (publications, accessions, platforms, and sample sizes in Supplementary Table 1); 
+343 
+for disease cohorts, only healthy control donors were included. Major cohorts included Sound Life and its 
+344 
+longitudinal follow-up,1 CIMA,3 and AIDA,2 together with 15 public cohorts spanning infancy to 
+345 
+supercentenarians.7,38,46 Published raw count matrices were harmonized to HGNC gene symbols. Exact age 
+346 
+was recorded for 1,840 donors. Within each cohort, ~5% of donors were held out for validation and ~5% for 
+347 
+testing (92 donors each), leaving 1,692 donors for pretraining; test-set donors were excluded from all 
+348 
+downstream analyses. 
+349 
+Original annotations were cross-checked and harmonized into 32 labels: 23 fine-grained immune identities 
+350 
+consistently resolvable across cohorts (25,495,014 cells; Fig. 1f and Supplementary Fig. 1) and 9 broader 
+351 
+coarse labels; effector-memory CD8 T cells were divided into GZMK+ and GZMB+ identities, while cells with 
+352 
+ambiguous lineage or conflicting annotations were excluded.  
+353 
+Model architecture and pretraining objectives 
+354 
+PRIMORA uses a dual-encoder multimodal pretraining architecture comprising a gene-expression encoder, a 
+355 
+text encoder, and a continuous program head (Fig. 1b). The expression encoder is a 12-layer, 512-dimensional 
+356 
+Transformer jointly encoding gene identity and discretized expression level,19 pretrained end-to-end across the 
+357 
+19-cohort PBMC corpus. Because gene-identity and expression-bin embeddings are summed, individual genes 
+358 
+or modules can be modified independently while holding other inputs fixed. The text encoder (PubMedBERT 
+359 
+projected to 512 dimensions) and expression encoder output layer-normalized, L2-normalized CLS 
+360 
+embeddings into a shared spherical space. 
+361 
+Unified coordinate, identity readout, and representation benchmarking 
+362 
+For the center panorama in Fig. 1f, UMAP was fitted on held-out validation cells sampled in natural blood 
+363 
+proportions across the top 36 principal components (PCs; explaining 95.6% variance and preserving all 18 
+364 
+state axes; 26,105 cells from 92 donors displayed); within-compartment nearest-neighbor graphs, continuum 
+365 
+axes, and neighborhood analyses used the top 20 PCs of PRIMORA representations fitted once on donor-
+366 
+balanced reference cells. Cell identity was read out without training classifiers either by maximum cosine 
+367 
+similarity to the 23 identity text embeddings (evaluated on 25,705 cells from 92 validation donors with donor-
+368 
+bootstrap 95% confidence intervals; Fig. 1g) or by maximum cosine similarity to the 23 training-set reference 
+369 
+centroids (used for all external datasets). Representation benchmarks on 24,000 validation cells compared 
+370 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+eight representations—PRIMORA, scGPT,19 scVI,49 Harmony,11 Seurat RPCA,50 Scanorama, fastMNN, and 
+371 
+unintegrated expression—using cohort as batch under unscaled scIB metrics10 (Supplementary Table 2). 
+372 
+Cluster-free abundance testing (Fig. 1h) followed Milo:22 baseline adult cells were partitioned into 1,500 k-
+373 
+means neighborhoods in 20-PC space, donor neighborhood counts were CLR-transformed and regressed on 
+374 
+age (per decade) within each of six adult cohorts adjusting for sex and log total cells with HC3 robust standard 
+375 
+errors, and slopes were combined via DerSimonian–Laird random-effects meta-analysis across the 1,168 
+376 
+neighborhoods with ≥ 70% single-identity purity and ≥ 3 evaluable cohorts (replicated at 500 and 3,000 
+377 
+neighborhoods). Age effects on programs (Fig. 1i) regressed donor-by-identity mean program-head outputs on 
+378 
+age within cohorts followed by random-effects meta-analysis and Benjamini–Hochberg false discovery rate 
+379 
+(FDR) correction across 284 evaluable pairs, with sensitivity models controlling for log monocyte share and 
+380 
+B-cell share (Supplementary Fig. 1). 
+381 
+Subcluster stability screening and the naive CD4 T-cell continuum 
+382 
+Stability screening was performed independently across eight compartments (CD4 T, CD8 T, unconventional 
+383 
+T, NK, B, monocytes, dendritic cells, and HSPCs) using donor-balanced reference cells (120,000 for CD4 T, 
+384 
+11,506 for HSPCs, and 60,000 each otherwise) clustered on 15-nearest-neighbor graphs across nine Leiden 
+385 
+resolutions (0.05–0.75). At each resolution, 80% donor subsampling without replacement was repeated 20 
+386 
+times, defining reproducibility as a mean best-match Jaccard index of at least 0.75.  Each compartment 
+387 
+selected the highest resolution at which all clusters comprising at least 0.5% of cells were stable, drew < 80% 
+388 
+of cells from any single cohort after donor balancing, and appeared in > 50% of donors across at least three 
+389 
+cohorts (Supplementary Table 3). Expert fine subsets were taken from Sound Life annotations.1 
+390 
+The naive CD4 T-cell continuum axis was defined as PC1 of 3,000 naive-cluster reference cells in 20 PC 
+391 
+space oriented toward the memory centroid and scaled to 0 - 1 at the 1st and 99th percentiles. Donor mean 
+392 
+positions (adult donors with at least 25 naive CD4 T cells across six major cohorts with at least 35 donors) 
+393 
+were regressed on age, adjusting for sex and log cell count, and combined by random-effects meta-analysis, 
+394 
+with external replication in OneK1K, sensitivity analyses further adjusted for sequencing depth (log₁₀ UMI) 
+395 
+and the naive-to-TCM ratio (Supplementary Table 3).  Retest ICC was estimated across 81 Sound Life pairs 
+396 
+sampled at least 300 days apart. Continuum-associated genes (Fig. 2d) compared the top three versus bottom 
+397 
+three axis deciles within matched donor and UMI deciles across half of the donors (identifying 665 genes at q 
+398 
+< 0.05 among 8,458 tested genes) and evaluated sign concordance in the held-out half. Program occlusion (Fig. 
+399 
+2h) deleted all genes of nine candidate programs across the four CD4 T-cell identities in 92 validation donors, 
+400 
+comparing net displacement along self-identity unit vectors against 1,000 size- and expression-matched 
+401 
+random gene sets. 
+402 
+CD8 T-cell differentiation trajectory 
+403 
+Trajectory analyses used 18,275 CD8 T cells from 1,484 baseline adult donors across seven cohorts (8,455 
+404 
+naive, 440 TCM, 3,134 GZMK+ TEM, and 6,246 GZMB+ TEM). PHATE,27 PAGA,28 diffusion pseudotime, 
+405 
+and slingshot (rooted solely at naive CD8 T, scaled to 0–1) were computed on the 20 PCs. Trajectory-
+406 
+associated genes were tested via tradeSeq29 on 4,500 cells across 365 candidate genes (339 significant; top 150 
+407 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+ordered by peak pseudotime in Fig. 3d) and benchmarked against diffusion pseudotime on 2,000 highly 
+408 
+variable genes integrated by Harmony (Fig. 3f). Donor positions weighted identity mean projections by cell 
+409 
+count; longitudinal stability used 81 Sound Life pairs (median 548 days apart, excluding Day 7 post-
+410 
+vaccination draws), and CMV effects were tested across 87 serology-typed donors using HC3 linear models. 
+411 
+Compositional and pseudo-bulk transcriptional aging analyses 
+412 
+Compositional principal component analysis (PCA) was performed on centered log-ratio (CLR)-transformed 
+413 
+proportions across 22 identities (excluding ultra-rare ASDCs) in 1,473 adult donors (at least 500 cells per 
+414 
+donor; seven cohorts), with fixed loadings projected onto external cohorts (Fig. 8g). Per-identity age slopes 
+415 
+and sex-by-age interactions were estimated in six major cohorts (at least 40 donors) adjusting for sex and 
+416 
+combined by random-effects meta-analysis; non-linear trajectories (Fig. 4f) were fitted across 1,464 donors 
+417 
+aged 20–88 years using generalized additive models with cohort fixed effects. Absolute blood cell counts per 
+418 
+microliter were obtained by multiplying Sound Life complete blood count lymphocyte counts by each 
+419 
+identity's share of total lymphocytes (Fig. 4h). 
+420 
+Pseudo-bulk differential expression averaged expression per donor and identity and regressed on age within major 
+421 
+cohorts (at least 25 donors and an age span of at least 15 years), adjusting for sex, sequencing depth, and cell count, 
+422 
+followed by random-effects meta-analysis and within-identity Benjamini–Hochberg FDR control. External 
+423 
+replication (Fig. 5h) tested 1,357 internally filtered pairs (1,311 evaluable in both OneK1K and Terekhova), 
+424 
+requiring concordant sign and |z| ≥ 1.96 in both cohorts; non-program genes were defined by excluding all 18 
+425 
+curated program gene sets and 67 canonical T-cell markers (Supplementary Table 5). Pathway analysis ranked 
+426 
+genes by meta-analytic z score across all 22 identities against the 50 MSigDB Hallmark gene sets33 after excluding 
+427 
+22 ex vivo handling-sensitive genes34. Transcription factor regulons were inferred using five-fold cross-validated 
+428 
+pySCENIC15, and out-of-fold activity scores were tested for age effects using the same meta-analytic framework 
+429 
+(Supplementary Table 5). 
+430 
+In silico input editing, aging-axis attribution, and module exchange 
+431 
+For gene g in cell input x, edited input x̃ either deleted g or shifted its bin by k steps along the cell's observed 
+432 
+bin ladder while holding remaining tokens fixed, yielding: 
+433 
+Δz = f(x̃) − f(x),   r = Δz · a,   d = ǁΔzǁ2 
+(1) 
+where f is the expression encoder, d is overall L2 displacement, and r projects Δz onto unit direction a: self-
+434 
+centroid direction, CD8 naive to TEM direction (Fig. 3i,j), or intra-identity aging axes fitted by ridge 
+435 
+regression across nine cross-cohort validated T-cell identities (orthogonalized against self-centroid shifts): 
+436 
+rage⊥ = rage − βrself 
+(2) 
+Atlas-wide attribution covered all 23 identities using age-stratified sampling, applying gene deletion and ±1-
+437 
+bin edits (plus ±2- and ±3-bin edits for 1,402 transcription factors and program genes), with q values calibrated 
+438 
+against empirical distributions of detection-matched neutral genes. Split-donor reproducibility (Fig. 6g) was 
+439 
+evaluated using rank correlations and jackknife confidence intervals across non-overlapping donor halves, and 
+440 
+directional concordance (Fig. 6c) was benchmarked against age-invariant genes (|z| < 1) and an aging axis built 
+441 
+from the top 20 linear expression PCs. 
+442 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+Within cohort module exchange (Fig. 6i) paired cells between young (under 40 years) and older (60 years and 
+443 
+older) donors, bidirectionally swapped target gene modules net of same-age swaps, and read out the fraction of 
+444 
+the aging gap transferred along independently fitted aging axes; eight identities passing 2,000 age 
+445 
+permutations (P < 0.05) were evaluated using 1,000 donor-bootstrap confidence intervals alongside 25 size- 
+446 
+and detection-matched random gene sets (Supplementary Table 6). Experimental perturbation comparisons 
+447 
+evaluated cosine AUROC in primary human T-cell CRISPR knockouts (GSE119450) 16 and directional 
+448 
+agreement across seven programs in Jurkat genome-wide CRISPRi screens (GSE264667) 48 (Supplementary 
+449 
+Table 6). 
+450 
+External perturbation and trimodal proteomic validation 
+451 
+External datasets underwent identical preprocessing, encoding, and centroid readout. IFN-β-stimulated 
+452 
+PBMCs (GSE96583, 8 paired donors)42 used paired t-tests with FDR control across 126 lineage-by-program 
+453 
+pairs. Sound Life influenza vaccination analyzed same-batch Day 0–Day 7 pairs via paired t-tests on 
+454 
+plasmablast CLR shares and 278 evaluable identity-by-program quantile scores combined across two seasons 
+455 
+by Stouffer's method (requiring combined q < 0.05, concordant seasonal P < 0.05, and unvaccinated |t| < 2), 
+456 
+plus paired edgeR tests on raw pseudo-bulk counts. Unstimulated TEA-seq samples (GSE214546, 16 
+457 
+samples)36 used standardized CLR antibody-derived tags (CD4/CD8a thresholds −0.25/+0.45 matching Otsu 
+458 
+thresholds −0.26/+0.42) and 15-nearest-neighbor projection onto Fig. 3 reference CD8 cells. OneK1K4 and 
+459 
+Terekhova6 cohorts used single baseline draws per donor. 
+460 
+Statistics and reproducibility 
+461 
+No statistical method was used to predetermine sample size; all eligible healthy baseline donors and cells 
+462 
+meeting quality and minimum cell-count thresholds across the 19 pretraining cohorts and external validation 
+463 
+cohorts were included. Investigators were not blinded during computational analyses because all pipelines 
+464 
+were deterministic and automated with fixed random seeds. All association analyses treated individual donors 
+465 
+as the independent statistical unit under a three-stage hierarchy (within-donor aggregation, within-cohort 
+466 
+covariate-adjusted HC3 regression, and DerSimonian–Laird random-effects meta-analysis). Across held-out 
+467 
+validation donors, median per-donor compositional correlation between predicted and harmonized reference 
+468 
+labels was 0.999. Pre-specified exclusions comprised post-vaccination Day 7 draws in baseline aging analyses 
+469 
+and 45 CIMA sub-batch donors whose cells localized to cohort-isolated high-immediate-early-gene 
+470 
+neighborhoods (retaining these donors with batch covariates left conclusions unchanged), as well as test-set 
+471 
+donors (n = 92) held out from all downstream analyses. Two-sided P values were adjusted for multiple 
+472 
+comparisons within each test family via the Benjamini–Hochberg procedure.  
+473 
+Ethics statement 
+474 
+This study analyzed exclusively de-identified, publicly available human PBMC datasets from previously 
+475 
+published studies (publications and repository accessions in Supplementary Table 1). All original studies 
+476 
+received approval from their respective institutional review boards or ethics committees, with written informed 
+477 
+consent obtained from all participants or legal guardians as documented in the primary publications. 
+478 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+Data availability 
+479 
+All 19 pretraining PBMC cohorts are publicly available, with primary references and accession numbers 
+480 
+detailed in Supplementary Table 1; Sound Life and its follow-up cohort are available in the Gene Expression 
+481 
+Omnibus (GEO) under accession numbers GSE271896 and GSE275067,1 and cohorts including AIDA were 
+482 
+obtained through CZ CELLxGENE Discover.51 External validation and perturbation datasets are available in 
+483 
+GEO under accession numbers GSE96583 (IFN-β stimulation),42 GSE214546 (trimodal TEA-seq T cells),36 
+484 
+GSE119450 (primary T-cell CRISPR knockouts),16 and GSE264667 (Jurkat genome-wide CRISPRi),48 from 
+485 
+the original publication for OneK1K,4 on Synapse under accession syn49637038 for the Terekhova cohort,6 
+486 
+and from MSigDB for Hallmark gene sets.33 
+487 
+Code availability 
+488 
+Interactive single-gene multi-cohort expression queries and pan-atlas in silico perturbation reports (deletion, 
+489 
+downregulation, and upregulation across all 23 immune identities) are publicly accessible through the 
+490 
+PRIMORA web server at https://primoraatlas.com/. Precomputed PRIMORA representations, 23-identity and 
+491 
+18-program readouts, stable subcluster annotations, naive CD4 T continuum coordinates, and source data for 
+492 
+all main and supplementary figures are released with this study.  
+493 
+References 
+494 
+1. Gong, Q. et al. Multi-omic profiling reveals age-related immune dynamics in healthy adults. Nature 648, 
+495 
+696–706 (2025). 
+496 
+2. Kock, K. H. et al. Asian diversity in human immune cells. Cell 188, 2288–2306.e24 (2025). 
+497 
+3. Yin, J. et al. Chinese Immune Multi-Omics Atlas. Science 391, eadt3130 (2026). 
+498 
+4. Yazar, S. et al. Single-cell eQTL mapping identifies cell type–specific genetic control of autoimmune 
+499 
+disease. Science 376, eabf3041 (2022). 
+500 
+5. Mogilenko, D. A. et al. Immune ageing at single-cell resolution. Nat. Rev. Immunol. 22, 484–498 (2022). 
+501 
+6. Terekhova, M. et al. Single-cell atlas of healthy human blood unveils age-related loss of 
+502 
+NKG2C+GZMB−CD8+ memory T cells and accumulation of type 2 memory T cells. Immunity 56, 2836–
+503 
+2854.e9 (2023). 
+504 
+7. Luo, O. J. et al. Multidimensional single-cell analysis of human peripheral blood reveals characteristic 
+505 
+features of the immune system landscape in aging and frailty. Nat. Aging 2, 348–364 (2022). 
+506 
+8. Deng, Y. et al. Single-cell analysis of human thymus and peripheral blood unveils the dynamics of T cell 
+507 
+development and aging. Nat. Aging 5, 2494–2513 (2025). 
+508 
+9. Mogilenko, D. A. et al. Comprehensive profiling of an aging immune system reveals clonal GZMK+ CD8+ 
+509 
+T cells as conserved hallmark of inflammaging. Immunity 54, 99–115.e12 (2021). 
+510 
+10. Luecken, M. D. et al. Benchmarking atlas-level data integration in single-cell genomics. Nat. Methods 19, 
+511 
+41–50 (2022). 
+512 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+11. Korsunsky, I. et al. Fast, sensitive and accurate integration of single-cell data with Harmony. Nat. Methods 
+513 
+16, 1289–1296 (2019). 
+514 
+12. Sikkema, L. et al. An integrated cell atlas of the lung in health and disease. Nat. Med. 29, 1563–1577 
+515 
+(2023). 
+516 
+13. Wertheimer, A. M. et al. Aging and cytomegalovirus infection differentially and jointly affect distinct 
+517 
+circulating T cell subsets in humans. J. Immunol. 192, 2143–2155 (2014). 
+518 
+14. Klenerman, P. & Oxenius, A. T cell responses to cytomegalovirus. Nat. Rev. Immunol. 16, 367–377 (2016). 
+519 
+15. Aibar, S. et al. SCENIC: single-cell regulatory network inference and clustering. Nat. Methods 14, 1083–
+520 
+1086 (2017). 
+521 
+16. Shifrut, E. et al. Genome-wide CRISPR screens in primary human T cells reveal key regulators of immune 
+522 
+function. Cell 175, 1958–1971.e15 (2018). 
+523 
+17. Schmidt, R. et al. CRISPR activation and interference screens decode stimulation responses in primary 
+524 
+human T cells. Science 375, eabj4008 (2022). 
+525 
+18. Theodoris, C. V. et al. Transfer learning enables predictions in network biology. Nature 618, 616–624 
+526 
+(2023). 
+527 
+19. Cui, H. et al. scGPT: toward building a foundation model for single-cell multi-omics using generative AI. 
+528 
+Nat. Methods 21, 1470–1480 (2024). 
+529 
+20. Zeng, Y. et al. CellFM: a large-scale foundation model pre-trained on transcriptomics of 100 million 
+530 
+human cells. Nat. Commun. 16, 4679 (2025). 
+531 
+21. Schaefer, M. et al. Multimodal learning enables chat-based exploration of single-cell data. Nat. Biotechnol. 
+532 
+44, 1722–1732 (2026). 
+533 
+22. Dann, E. et al. Differential abundance testing on single-cell data using k-nearest neighbor graphs. Nat. 
+534 
+Biotechnol. 40, 245–253 (2022). 
+535 
+23. Cano-Gamez, K. et al. Single-cell transcriptomics identifies an effectorness gradient shaping the response 
+536 
+of CD4⁺ T cells to cytokines. Nat. Commun. 11, 1801 (2020). 
+537 
+24. Bohacova, P. et al. Multidimensional profiling of human T cells reveals high CD38 expression, marking 
+538 
+recent thymic emigrants and age-related naive T cell remodeling. Immunity 57, 2362–2379.e10 (2024). 
+539 
+25. Kimmig, S. et al. Two subsets of naive T helper cells with distinct T cell receptor excision circle content in 
+540 
+human adult peripheral blood. J. Exp. Med. 195, 789–794 (2002). 
+541 
+26. Romero, P. et al. Four functionally distinct populations of human effector-memory CD8+ T lymphocytes. J. 
+542 
+Immunol. 178, 4112–4119 (2007). 
+543 
+27. Moon, K. R. et al. Visualizing structure and transitions in high-dimensional biological data. Nat. 
+544 
+Biotechnol. 37, 1482–1492 (2019). 
+545 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+28. Wolf, F. A. et al. PAGA: graph abstraction reconciles clustering with trajectory inference through a 
+546 
+topology preserving map of single cells. Genome Biol. 20, 59 (2019). 
+547 
+29. Van den Berge, K. et al. Trajectory-based differential expression analysis for single-cell sequencing data. 
+548 
+Nat. Commun. 11, 1201 (2020). 
+549 
+30. Omilusik, K. D. et al. Transcriptional repressor ZEB2 promotes terminal differentiation of CD8+ effector 
+550 
+and memory T cell populations during infection. J. Exp. Med. 212, 2027–2039 (2015). 
+551 
+31. Gattinoni, L. et al. Wnt signaling arrests effector T cell differentiation and generates CD8+ memory stem 
+552 
+cells. Nat. Med. 15, 808–813 (2009). 
+553 
+32. Roychoudhuri, R. et al. BACH2 regulates CD8+ T cell differentiation by controlling access of AP-1 
+554 
+factors to enhancers. Nat. Immunol. 17, 851–860 (2016). 
+555 
+33. Liberzon, A. et al. The Molecular Signatures Database (MSigDB) hallmark gene set collection. Cell Syst. 1, 
+556 
+417–425 (2015). 
+557 
+34. Massoni-Badosa, R. et al. Sampling time-dependent artifacts in single-cell genomics studies. Genome Biol. 
+558 
+21, 112 (2020). 
+559 
+35. Cretney, E. et al. The transcription factors Blimp-1 and IRF4 jointly control the differentiation and 
+560 
+function of effector regulatory T cells. Nat. Immunol. 12, 304–311 (2011). 
+561 
+36. Thomson, Z. et al. Trimodal single-cell profiling reveals a novel pediatric CD8αα+ T cell subset and broad 
+562 
+age-related molecular reprogramming across the T cell compartment. Nat. Immunol. 24, 1947–1959 (2023). 
+563 
+37. Lumnitzer, M. E. et al. AFF3 maintains metabolic quiescence in naive CD8 T cells and prevents premature 
+564 
+immune aging. JCI Insight 11, e207387 (2026). 
+565 
+38. Nehar-Belaid, D. et al. Single-cell map of the healthy human immune system across the lifespan reveals 
+566 
+unique infant immune signatures. Nat. Commun. 17, 7545 (2026). 
+567 
+39. Fontenot, J. D., Gavin, M. A. & Rudensky, A. Y. Foxp3 programs the development and function of 
+568 
+CD4+CD25+ regulatory T cells. Nat. Immunol. 4, 330–336 (2003). 
+569 
+40. Zhang, S. et al. Type 1 conventional dendritic cell fate and function are controlled by DC-SCRIPT. Sci. 
+570 
+Immunol. 6, eabf4432 (2021). 
+571 
+41. Cisse, B. et al. Transcription factor E2-2 is an essential and specific regulator of plasmacytoid dendritic 
+572 
+cell development. Cell 135, 37–48 (2008). 
+573 
+42. Kang, H. M. et al. Multiplexed droplet single-cell RNA-sequencing using natural genetic variation. Nat. 
+574 
+Biotechnol. 36, 89–94 (2018). 
+575 
+43. Wrammert, J. et al. Rapid cloning of high-affinity human monoclonal antibodies against influenza virus. 
+576 
+Nature 453, 667–671 (2008). 
+577 
+44. Bentebibel, S.-E. et al. Induction of ICOS+CXCR3+CXCR5+ TH cells correlates with antibody responses 
+578 
+to influenza vaccination. Sci. Transl. Med. 5, 176ra32 (2013). 
+579 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+45. Muramatsu, M. et al. Class switch recombination and hypermutation require activation-induced cytidine 
+580 
+deaminase (AID), a potential RNA editing enzyme. Cell 102, 553–563 (2000). 
+581 
+46. Hashimoto, K. et al. Single-cell transcriptomics reveals expansion of cytotoxic CD4 T cells in 
+582 
+supercentenarians. Proc. Natl Acad. Sci. USA 116, 24242–24251 (2019). 
+583 
+47. Terekhova, M. et al. Single-cell analyses of global cohorts outline determinants of immune aging and link 
+584 
+the ratio of GZMK+ to GZMB+ Tem cells to health trajectories. Immunity 
+585 
+https://doi.org/10.1016/j.immuni.2026.09.012 (2026). 
+586 
+48. Nadig, A. et al. Transcriptome-wide analysis of differential expression in perturbation atlases. Nat. Genet. 
+587 
+57, 1228–1237 (2025). 
+588 
+49. Lopez, R. et al. Deep generative modeling for single-cell transcriptomics. Nat. Methods 15, 1053–1058 
+589 
+(2018). 
+590 
+50. Hao, Y. et al. Integrated analysis of multimodal single-cell data. Cell 184, 3573–3587.e29 (2021). 
+591 
+51. CZI Cell Science Program et al. CZ CELLxGENE Discover: a single-cell data platform for scalable 
+592 
+exploration, analysis and modeling of aggregated data. Nucleic Acids Res. 53, D886–D900 (2025). 
+593 
+Acknowledgements 
+594 
+Computational resources for model inference and device testing were provided by the SHIROKANE 
+595 
+supercomputer system at the Human Genome Center, The Institute of Medical Science, The University of 
+596 
+Tokyo. Model training and data analyses were performed using the Supermicro ARS-111GL-DNHR-LCC and 
+597 
+FUJITSU Server PRIMERGY CX2550 M7 (Miyabi) systems at the Joint Center for Advanced High-
+598 
+Performance Computing (JCAHPC). This work was supported by the Japan Society for the Promotion of 
+599 
+Science (JSPS) KAKENHI (grant no. JP26K25585) and the Japan Science and Technology Agency (JST) 
+600 
+SPRING program (grant no. JPMJSP2108). 
+601 
+Author contributions 
+602 
+W.X. and Z.Z. contributed equally to this work. Conceptualization: W.X. Methodology: W.X., Z.Z. and Y.Y. 
+603 
+Software: W.X. Formal analysis: W.X. and Z.Z. Investigation: W.X. and Z.Z. Data curation: W.X., Y.Y. and 
+604 
+Z.Z. Statistical analysis: W.X., Y.Y. and Z.Z. Web server development: W.X. Writing—original draft: W.X. 
+605 
+and Z.Z. Writing—review and editing: W.X., Z.Z., X.Y., Ya.Z., Yi.Z., Y.G., W.G., Y.Y. and K.N. All authors 
+606 
+read and approved the final manuscript. 
+607 
+Competing interests 
+608 
+The authors declare no competing interests. 
+609 
+ 
+610 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+Figures and legends 
+611 
+ 
+612 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+Fig. 1 | PRIMORA maps peripheral blood cells across 19 cohorts into a shared coordinate and resolves 
+613 
+age-associated shifts. 
+614 
+a, PRIMORA links gene-expression profiles to descriptions of cell identity and state across 30.8 million PBMCs 
+615 
+from 1,876 donors in 19 cohorts. b, Functional state calibration, high–low state contrasts, and alignment of cell 
+616 
+identities across cohorts. c, The frozen model assigns cell identities, scores 18 functional programs, and matches 
+617 
+text prompts in stimulation, vaccination, proteomic, and independent cohort datasets. d, Four levels of immune 
+618 
+aging are examined: naive CD4 T-cell state drift, CD8 T-cell differentiation, immune cell composition, and gene 
+619 
+expression within cell types. e, In silico gene editing measures shifts along the naive–effector axis. Module 
+620 
+exchange between younger and older donors estimates how much each gene set contributes to the age-associated 
+621 
+difference. f, Donor ages and cohort composition for 1,840 donors with known age (top and middle). Dots and bars 
+622 
+show the median and interquartile range for 1,468 adults across six cohorts (bottom). g, Atlas of 23 immune 
+623 
+identities across 25,495,014 cells. The central UMAP shows 26,105 held-out cells from 92 donors. Rings show 
+624 
+lineage, cell and donor counts, cohort composition, donor age, and identity, from inside out. h, Text-predicted 
+625 
+identities (left) and reference labels (right) agree for 95.4% of 25,705 held-out cells from 92 donors. Chord width 
+626 
+indicates cell count. i, Neighborhood abundance changes per decade (log₂ fold change) across 1,168 neighborhoods 
+627 
+from 1,415 donors in six cohorts. Colored points indicate q < 0.05. Vertical ticks mark medians. j, Age associations 
+628 
+for 18 programs across 22 identities. Color shows percentage-point change per decade, point size shows −log₁₀(q), 
+629 
+and black outlines indicate q < 0.05. Gray squares denote inapplicable pairs and open squares indicate fewer than 
+630 
+three evaluable cohorts. 
+631 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+ 
+632 
+Fig. 2 | Naive CD4 T cells lack reproducible discrete subclusters and shift along a continuous naive-to-
+633 
+memory axis with age. 
+634 
+ 
+635 
+a, UMAP of 14,450 reference CD4 T cells in PRIMORA space showing three stable clusters (S1–S3, dashed 
+636 
+outlines), with naive cells colored by continuum position and memory and Treg clusters each in a single color. b, 
+637 
+Cross-donor clustering stability across four CD4 T identities and nine Leiden resolutions (20 × 80% donor 
+638 
+subsamples; color, lowest Jaccard index among ≥ 0.5% clusters; numbers, cluster counts; white dots, minimum 
+639 
+Jaccard ≥ 0.75; top bars, total clusters). c, Axis distributions of 10 Sound Life expert subsets (≥ 30 cells; 20,677 
+640 
+cells across four CD4 T identities) ordered by median position (fill, median; dots and bars, median and IQR; vertical 
+641 
+dashed line, axis endpoint). d, Depth-matched expression changes relative to Decile 1 across 10 axis deciles in held-
+642 
+out donors for the top seven increasing and decreasing genes selected in discovery donors. e, Age-stratified naive 
+643 
+CD4 T distribution across 20 cohort-centered axis bins (1,456 donors, six cohorts; donor counts in parentheses; 
+644 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+color, ratio to overall mean; diamonds, medians; top, overall mean; right, front-decile [blue] and rear-half [red] 
+645 
+shares). f, Donor mean axis-position slopes per decade (95% CIs) across six internal cohorts (circles), random-
+646 
+effects meta-analysis (diamond), and OneK1K (square; donor counts in parentheses). g, Mean axis position across 
+647 
+81 Sound Life longitudinal pairs (median interval 548 days), colored by age group. h, In silico program occlusion 
+648 
+across four CD4 T identities and nine programs (400 validation cells per identity; color, net displacement away 
+649 
+from self-identity; size, fold over matched-random 95th percentile; dark rims, q < 0.05; right, top-displacing 
+650 
+program with 95% CI). Axis coordinates 0 and 1 mark the 1st and 99th reference percentiles. 
+651 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+ 
+652 
+Fig. 3 | Four CD8 T-cell states align along a canonical differentiation trajectory and advance toward 
+653 
+terminal effector states with age. 
+654 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+a, PHATE embedding of 18,275 unintegrated CD8 T cells from 1,484 donors across seven cohorts colored by 
+655 
+identity, black curve shows the slingshot trajectory toward GZMB⁺ CD8 TEM , with 15-nearest-neighbor 
+656 
+same-cohort fractions noted above.. b, PAGA state connectivity graph (line width and labels indicate 
+657 
+connectivity, dashed lines indicate near-zero links). c, Cell density along pseudotime across three age strata 
+658 
+(top) and density difference between ≥ 60 and 18–39 years (bottom). d, Smoothed standardized expression 
+659 
+heatmap of the top 150 tradeSeq trajectory-associated genes ordered by peak pseudotime across 60 bins, with 
+660 
+identity shares above. e, Single-cell expression and smoothed curves along pseudotime for six representative 
+661 
+genes. f, Concordance between diffusion pseudotimes inferred independently from Harmony-integrated 
+662 
+expression (x axis) and PRIMORA representations (y axis; Spearman ρ = 0.85, n = 18,275 cells), with peak-
+663 
+normalized identity densities on the margins. g, Longitudinal trajectories of donor mean CD8 pseudotime 
+664 
+across 81 Sound Life pairs (median interval 548 days; lines and ribbons show mixed-effects fits and 95% CIs). 
+665 
+h, GZMB⁺ CD8 TEM share of total CD8 T cells stratified by CMV serostatus and age (87 donors; q values 
+666 
+from HC3 robust linear models). i, Ranked displacement toward effector memory upon single-gene deletion 
+667 
+across 2,034 expressed genes in naive CD8 T cells (160 cells, 42 donors; gray band marks 95% interval of 
+668 
+detection-matched neutral genes). j, Donor-paired  displacements after gene deletion (zero), −2-bin 
+669 
+downregulation, or +2-bin upregulation for TCF7, LEF1, and BACH2 in naive CD8 T cells and ZEB2 in 
+670 
+GZMB⁺ CD8 TEM (q < 0.05, **q < 0.01, ***q < 0.001; n.s., not significant; Wilcoxon signed-rank test, BH-
+671 
+adjusted across 12 tests). 
+672 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+ 
+673 
+Fig. 4 | Immune cell proportions organize into two longitudinally stable aging trait axes. 
+674 
+a, Distribution and age-group density contours of 1,473 adult donors on compositional PC2 and PC3 (within-
+675 
+cohort age correlations r shown on axes).b, Loadings of 22 immune identities on compositional PC2 and PC3 
+676 
+(arrows label top 12 identities; dashed circles mark 0.25 and 0.50). c, Longitudinal retest correlations and 95% 
+677 
+CIs across 22 identities in Sound Life (81 pairs, median 548 days apart) alongside within-cohort age 
+678 
+correlations (Y/O denotes median retest r in young/older groups). d, Associations between host factors (age 
+679 
+and sex meta-analyzed across six cohorts; CMV across 87 typed donors, dashed links; gray q ≥ 0.05) and 22 
+680 
+CLR proportions, with inter identity correlation matrix at upper right. e, Cohort-adjusted T-cell compartment 
+681 
+shares across adult age brackets (donor counts in parentheses). f, Generalized additive model smooth 
+682 
+trajectories and 95% bands across age (1,464 donors aged 20–88 years, cohort fixed effects) overlaid with 
+683 
+donor partial residuals and six-bin medians ± IQRs (edf, effective degrees of freedom). g, Male versus female 
+684 
+compositional age slopes per decade across six cohorts (circles indicate sex-by-age interaction q < 0.05). h, 
+685 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+Complete-blood-count-derived absolute cell counts per microliter of blood in Sound Life stratified by sex and 
+686 
+age group. i, Ternary shares of naive, GZMK⁺, and GZMB⁺ CD8 T cells per donor colored by age. All 
+687 
+proportions are centered log-ratio (CLR) transformed. 
+688 
+ 
+689 
+Fig. 5 | Cell-intrinsic transcriptional aging concentrates in T cells and decouples from proportional loss. 
+690 
+a, Number of significant age DEGs  projected onto the reference UMAP, with directional concordance rates in 
+691 
+OneK1K and Terekhova shown in parentheses. b, Number of tested genes (top), age-upregulated and age-
+692 
+downregulated DEGs, and sex- or CMV-associated DEGs (bottom; CMV in 87 donors) across 22 identities. c, 
+693 
+Square-root age DEG count versus compositional age slope across 22 identities (point size indicates donor 
+694 
+count; rank and donor-adjusted partial correlations above). d, Circular heatmap of NES values for the top eight 
+695 
+MSigDB Hallmark gene sets across 22 identities (rings 1–8 from outer to inner; black dots indicate FDR < 
+696 
+0.05). e, Ranked meta-analytic age z scores across 493 out-of-fold pySCENIC regulons in 19 identities, 
+697 
+highlighting the six FDR-significant regulons. f, Donor score distributions for Hallmark IFN-γ response (top) 
+698 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+and MYC targets (bottom) in CD14 monocytes across three age groups. g, Running enrichment curves for 
+699 
+IFN-γ response (top) and MYC targets (bottom) in CD14 monocytes. h, Representative age DEGs 
+700 
+significantly replicated across both external cohorts. Black rims indicate genes passing internal FDR correction 
+701 
+and reaching P < 0.05 with concordant direction in both OneK1K and Terekhova; the left six are top program 
+702 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+or canonical marker genes, and the right twelve are top non-program genes. 
+703 
+ 
+704 
+Fig. 6 | In silico single-gene and module editing resolves lineage transcription factors and distinct aging-gap 
+705 
+substrates. 
+706 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+a, Input-bin editing schematic showing original  TCF7 expression bins (black dots) and +2-bin, −2-bin, and 
+707 
+deleted target bins across 24 naive CD8 T cells from 24 donors.  b, Aging-axis displacements upon gene 
+708 
+deletion (x axis) versus +1-bin upregulation (y axis) across 8,754 genes in naive CD8 T cells (GZMK off-scale 
+709 
+at lower right; red dashed box encloses 95% of non-transcription-factor genes). c, Directional concordance 
+710 
+between deletion aging-axis shifts and empirical aging slopes across nine T-cell identities, compared against a 
+711 
+20-PC linear expression baseline (light diamonds) and age-invariant |z| < 1 genes (dark diamonds), with 
+712 
+concordant/total gene counts shown beside each bar. d, Bidirectional aging-axis shifts upon deletion, −1 bin, 
+713 
+and +1 bin edits for representative transcription factors in CD4 TEM, γδ T, and CD4 TCM alongside empirical 
+714 
+age z score and detection rates. e, Aging-axis displacement versus detection-calibrated outlier statistics upon 
+715 
+single-gene deletion across nine T-cell identities. f, Fold overall L2 displacement relative to detection-matched 
+716 
+background across four gene categories. g, Split-donor rank correlations and jackknife 95% CIs for self-
+717 
+centroid readouts (blue, 23 identities) and aging-axis readouts (red, nine T-cell identities). h, Alluvial mapping 
+718 
+between all 23 identities (left) and their top three transcription factors ranked by self-centroid cosine drop upon 
+719 
+deletion (right, 38 unique factors; bold denotes factors shared by at least two identities; left bars show top-
+720 
+factor cosine drop). i, Fraction of the young (under 40 years) versus older (60 years and older) aging-axis gap 
+721 
+transferred by within-cohort exchange of five gene modules (net of same-age swaps) across eight permutation-
+722 
+qualified T-cell identities;Circles show 10-pairing means, error bars show 1,000-iteration donor-bootstrap 95% 
+723 
+CIs, gray bands show the range of 25 size and detection matched random sets.  
+724 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+ 
+725 
+Fig. 7 | In vitro interferon stimulation and in vivo influenza vaccination validate stable identity and dynamic 
+726 
+program readouts. 
+727 
+a, Four-lineage concordance between PRIMORA readouts and author annotations across eight paired control 
+728 
+and 6-h IFN-β-stimulated SLE PBMC samples (24,413 cells). b, Mean program-head changes (stimulated 
+729 
+minus control) across 18 programs and seven lineages (circles indicate q < 0.01 with 8/8 donor concordance; 
+730 
+black boxes mark top-responding program per lineage). c, Paired longitudinal design in Sound Life across 
+731 
+Season 1 vaccinated (80 same-batch pairs), Season 2 vaccinated (74 pairs), and unvaccinated control windows 
+732 
+(52 pairs), showing batch, age, CMV status, plasmablast change, and three program shifts from outer to inner 
+733 
+rings. d, Paired Day 0 versus Day 7 plasmablast CLR proportions across the three cohorts (paired t-test q 
+734 
+values). e, Paired t statistics across representative identity-by-program pairs (black rims mark the eight pairs 
+735 
+with combined q < 0.05, concordant seasonal P < 0.05, and no change in unvaccinated controls). f, Paired Day 
+736 
+7 versus Day 0 gene expression changes in intermediate B cells (Season 1; colored points mark the 123 genes 
+737 
+significant at q < 0.05 with concordant sign in both seasons and unchanged in unvaccinated controls). 
+738 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+ 
+739 
+Fig. 8 | Single-cell surface proteomics and independent cohorts validate the unified reference across 
+740 
+modalities and populations. 
+741 
+a, Projection of unstimulated trimodal TEA-seq T cells onto the PRIMORA reference UMAP colored by 
+742 
+protein-gated lineage (gray, reference cells). b, Per-sample CD4/CD8 lineage agreement with surface protein 
+743 
+across all predicted CD4/CD8 T cells (left) and fraction of surface CD4⁺ cells among cells predicted as 
+744 
+GZMB⁺ CD8 TEM (right). c, Standardized CLR distributions of 15 surface proteins across 10 predicted T-cell 
+745 
+identities. d, Bivariate surface CD4 versus CD8a protein distributions across eight predicted T-cell identities 
+746 
+(dashed lines mark gating thresholds; percentages indicate Concordant CD4⁺ or CD8⁺ share). e, Surface 
+747 
+protein profiles (sample mean ± s.e.m.) across 83,187 protein-gated CD8⁺ T cells assigned to the four 
+748 
+differentiation states. f, Per-sample four-state shares (top) and mean trajectory positions (bottom, Wilcoxon 
+749 
+rank-sum test) across eight pediatric and eight older-adult TEA-seq samples. g, Frozen compositional PC2 and 
+750 
+PC3 scores across age in the independent OneK1K (981 donors) and Terekhova (166 donors) cohorts (smooth 
+751 
+fits and 95% bands). h, Concordance of compositional age slopes per decade across 22 identities between 
+752 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 
+
+
+internal six-cohort meta-estimates (x axis) and external two-cohort meta-estimates (y axis; error bars show 
+753 
+s.e.). 
+754 
+.
+CC-BY-NC-ND 4.0 International license
+available under a 
+(which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made 
+The copyright holder for this preprint
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.10.773106
+doi: 
+bioRxiv preprint 

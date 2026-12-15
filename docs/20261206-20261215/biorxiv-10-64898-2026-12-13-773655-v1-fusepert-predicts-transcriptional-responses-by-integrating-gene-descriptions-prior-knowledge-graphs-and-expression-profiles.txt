@@ -1,0 +1,3322 @@
+ 
+FusePert predicts transcriptional responses by integrating gene descriptions, 
+prior knowledge graphs and expression profiles 
+ 
+Kangning Dong1* and Shihua Zhang2,3,4* 
+ 
+1School of Mathematics, Renmin University of China, Beijing 100872, China; 
+2State Key Laboratory of Mathematical Sciences, Academy of Mathematics and 
+Systems Science, Chinese Academy of Sciences, Beijing 100190, China; 
+3School of Mathematical Sciences, University of Chinese Academy of Sciences, 
+Beijing 100049, China; 
+4Key Laboratory of Systems Health Science of Zhejiang Province, School of Life 
+Science, Hangzhou Institute for Advanced Study, University of Chinese Academy of 
+Sciences, Chinese Academy of Sciences, Hangzhou 310024, China. 
+ 
+*Correspondence: dongkangning@ruc.edu.cn; zsh@amss.ac.cn. 
+ 
+ 
+ 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+Abstract 
+Pooled CRISPR screens measure transcriptional responses to thousands of 
+perturbations, yet exhaustive profiling across genes, gene pairs and cellular contexts 
+remains prohibitive. Most perturbation prediction methods model genes as targets or 
+readouts, but rarely in both roles, and often use descriptions or prior graphs in 
+isolation. Here we present FusePert, a neural network framework that models each 
+gene in both roles by jointly integrating expression profiles, language-model 
+embeddings of gene descriptions and multiple prior knowledge graphs. These 
+embeddings initialize the representations, which a provenance-preserving multi-graph 
+transformer refines by integrating complementary prior graphs. Across 12 perturbation 
+benchmarks, FusePert outperforms seven existing methods in prediction accuracy 
+and perturbation specificity and generalizes to held-out cellular contexts and unseen 
+gene pairs. Beyond prediction, the fitted attention reweights prior connections and 
+yields directed response and undirected functional networks that link perturbation 
+targets to downstream programs. FusePert thus provides a unified framework for 
+predicting and interpreting perturbation responses, showing how gene descriptions 
+and prior graphs can be combined toward virtual-cell models. 
+ 
+ 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+Introduction 
+Predicting how a cell responds to a genetic perturbation is central to functional 
+genomics and prioritizing therapeutic targets. Pooled CRISPR screens coupled to 
+single-cell RNA sequencing can now measure transcriptional responses to 
+perturbations of thousands of genes in parallel.1–3 A genome-wide screen is 
+comprehensive in targets but typically covers only one set of conditions. The same 
+perturbation can elicit different responses across cell types or culture conditions.4,5 
+Gene pairs present a further challenge because the number of combinations grows 
+quadratically with the number of targets and their joint effects can be non-additive.6,7 
+In silico prediction of these responses could help identify which genes to target, alone 
+or in combination, to shift a cellular program in the desired direction for a given cell 
+type. 
+Existing methods for predicting perturbation response broadly fall into three 
+categories based on how they derive perturbation target representations. The first 
+derives target representations from measured expression profiles. CPA learns a per-
+perturbation vector from training profiles and combines these vectors to predict 
+untested combinations.8 The Ahlmann-Eltze linear model derives target 
+representations from principal components of the training expression profiles.9 The 
+second uses prior graphs to encode relationships between genes. GEARS learns 
+target embeddings from a graph of shared Gene Ontology annotations, and TxPert 
+integrates evidence from several biological graphs.10,11 The third uses language 
+models to encode descriptions of gene function, as in Scouter and scLAMBDA.12,13 
+These approaches have improved prediction in their own settings, and they provide 
+complementary information. Fusing these three sources of information into a single 
+representation of each gene, with prior knowledge as input and measured responses 
+as supervision, should therefore describe a target more completely than any one 
+source alone. 
+Despite advances in learning representations from single-cell transcriptomes and in 
+modeling distributions of perturbed cell states,14–16 benchmarks show that current 
+methods often struggle to predict the transcriptional changes specific to each 
+perturbation.9,17,18 Many perturbations elicit shared transcriptional changes, so even 
+the mean response across training perturbations can correlate with the measured 
+profile of a held-out target. To test whether a prediction captures perturbation-specific 
+changes, Systema introduced centroid accuracy (CA), which measures how often a 
+prediction is closer to the measured centroid of the correct perturbation than to that of 
+another perturbation.17 On this metric, most methods scored only slightly above the 
+perturbed-mean baseline when predicting responses to unseen single-gene 
+perturbations.17 
+Limited perturbation specificity may in part reflect insufficient supervision for 
+learning target representations. A screen typically targets only a subset of the genes it 
+measures, yet it records how each measured gene responds across many 
+perturbations. These responses reflect the gene's upstream regulators, whereas its 
+own perturbation effect reflects its downstream targets. Both provide complementary 
+information about the gene’s function, suggesting that a representation learned from 
+the readout role can supervise the target role. A gene's measured responses to other 
+perturbations could then help predict the transcriptional effects of perturbing that gene, 
+even if it was never targeted during training. 
+To this end, we developed FusePert to predict transcriptional responses by 
+modeling genes as both perturbation targets and expression readouts. FusePert 
+combines four biological prior graphs with language-model embeddings of gene 
+descriptions, yielding a unified representation of each gene from which it derives 
+distinct target and readout vectors. These vectors are then combined with gene 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+expression profiles of control cells to predict transcriptional responses to perturbations. 
+Across 12 single-gene perturbation benchmarks, FusePert improved Pearson Δ by 12% 
+and centroid accuracy by 8.5% over the strongest comparator for each metric. In 
+seven held-out cellular contexts, the gains were larger: 61.8% higher Pearson Δ and 
+19.3% higher centroid accuracy than the best comparator for each metric. Modeling 
+genes as both targets and readouts also allows us to investigate perturbation-informed 
+gene networks. From the learned representations, we derived a directed network that 
+scores each target–readout pair and an undirected network that connects genes with 
+similar representations. Together, these networks link targets to the transcriptional 
+programs they are predicted to control, including for genes that were never perturbed. 
+ 
+ 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+Results 
+Overview of FusePert 
+FusePert predicts the transcriptional response to a single-gene or paired perturbation 
+from the identities of the target genes and the expression profile of matched control 
+cells (Fig. 1). The model first encodes the mean expression profile of control cells 
+matched to the perturbed cell by cellular context and batch, yielding a basal cell state 
+(Fig. 1a and Methods, “Batch-matched control expression”). For a single-gene 
+perturbation, the model transforms the perturbation target vector into a shift that is 
+added to this state. For a pair, it sums the two target vectors before applying the same 
+nonlinear transformation, allowing the joint response to depart from additivity. For 
+each measured gene, the decoder uses the dot product of its readout vector and the 
+perturbed cell state to predict that gene’s expression rate (Fig. 1b and Methods, 
+“FusePert architecture”).19 
+FusePert derives the perturbation target and readout vectors for each gene from a 
+single graph fusion encoder (Fig. 1c). The gene encoder has two inputs: gene-
+description embeddings from Qwen3-Embedding-8B and a provenance-preserving 
+union graph. The embeddings provide the initial node features. The union graph 
+combines edges based on protein associations (STRING), shared functional 
+annotations (Gene Ontology), gene co-dependency in CRISPR knockout screens 
+(DepMap) and morphological similarity after gene knockout (JUMP), retaining a label 
+for each source that supports an edge. A multi-graph transformer updates each gene’s 
+embedding by weighting its neighbors according to the representations of both genes 
+and the sources supporting their connection (Methods, “Gene encoding by graph 
+fusion” and Supplementary Note 1).10,20 Two learned projections map the resulting 
+unified gene representation to the perturbation target vector and the expression 
+readout vector used by the decoder. We evaluated the model’s predictions for unseen 
+single-gene perturbations, untested gene pairs and perturbations in held-out cellular 
+contexts. We also examined how each prior source contributed to the reweighting of 
+individual connections and used the learned gene representations to infer 
+perturbation-informed gene networks (Fig. 1d). 
+ 
+FusePert improves accuracy and specificity for predicting unseen single-gene 
+perturbations 
+We evaluated the accuracy and specificity of FusePert’s predictions for unseen targets 
+across 12 single-gene perturbation benchmarks spanning CRISPR interference, 
+activation and knockout (see the “Data description” subsection of the Methods). We 
+calculated Pearson correlations between predicted and measured expression changes 
+across all 5,000 readout genes (Pearson Δ) and across the 50 genes with the largest 
+absolute measured changes (Pearson Δ Top-50). For perturbation specificity, we used 
+centroid accuracy (CA), which measures the fraction of alternative perturbations 
+whose measured centroids are farther from the prediction than the correct centroid 
+(Supplementary Fig. S1a).17 Each method was evaluated on the test targets it 
+covered (Supplementary Table S1). FusePert had the highest mean score across 
+benchmarks on all three metrics, with relative gains of 8.5–13.0% over the strongest 
+external comparator for each metric (Fig. 2a, with individual FusePert runs shown in 
+Supplementary Fig. S1b). Across all 5,000 readout genes, FusePert achieved a 
+mean Pearson Δ of 0.448, compared with 0.399 for TxPert-2G. The advantage was 
+larger for the 50 strongest measured responses, with a mean Pearson Δ Top-50 of 
+0.655 for FusePert and 0.579 for TxPert-2G. FusePert also had higher perturbation 
+specificity, with a mean CA of 0.635 for FusePert and 0.586 for scLAMBDA. To match 
+the two graphs used by TxPert-2G, we also evaluated FusePert-2G, a variant 
+restricted to STRING and Gene Ontology. FusePert-2G outperformed TxPert-2G on 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+all three metrics in 11 of 12 benchmarks. HepG2 was the exception, where it was 
+higher on Pearson Δ Top-50 and CA (Fig. 2a). 
+The gain in specificity held for individual targets, not only in the benchmark mean. 
+FusePert achieved a higher CA than TxPert-2G for 70 of 97 shared test targets in H1 
+cells (Fig. 2b, right) and 195 of 272 in K562 cells (Fig. 2c, right). Across most rank 
+cutoffs, FusePert retrieved the correct perturbation more often than TxPert-2G in both 
+H1 and K562 cells (Fig. 2d). In K562, this gain in perturbation specificity translated 
+into a nearly threefold increase in top-ten retrieval rate, from 8.8% with TxPert-2G to 
+26.1% with FusePert (Supplementary Fig. S1c). 
+FusePert also recovered the direction and magnitude of the strongest responses. 
+As illustrative examples, we examined CYCS perturbation in H1 cells and RNMT 
+perturbation in K562 cells, excluding the target gene and focusing on the 15 genes 
+with the largest absolute measured changes (Fig. 2e). In both examples, FusePert 
+predicted the correct direction for all 15 genes and had the lowest mean absolute error 
+in response magnitude among the four methods shown. TxPert-2G achieved the 
+highest mean Pearson Δ among the external comparators across the 12 benchmarks 
+(Fig. 2a), yet consistently underestimated the magnitude of the strongest responses in 
+these two examples. It predicted the smallest mean absolute changes of the four 
+methods (0.025 log-normalized units in H1 and 0.042 in K562), compared with 
+measured values of 0.215 and 0.508, respectively. After RNMT perturbation in K562 
+cells, FusePert correctly predicted the direction of change for two induced histone 
+genes, HIST1H2BJ and HIST1H4C, whereas both TxPert-2G and scLAMBDA 
+predicted decreases (Fig. 2e, bottom). When genes were ranked by predicted 
+absolute change, FusePert recovered modestly more of the 50 strongest measured 
+responders, 11.3 versus 10.1 in H1 (scLAMBDA) and 21.1 versus 20.1 in K562 
+(TxPert-2G) (Supplementary Fig. S1d). Taken together, these results show that 
+FusePert more accurately predicts transcriptional changes induced by unseen single-
+gene perturbations and better distinguishes responses elicited with different targets. 
+ 
+Effects of training target coverage, model design and biological priors 
+To test whether FusePert could distinguish unseen perturbations when few targets 
+were available for training, we subsampled the K562 training targets and evaluated 
+the same held-out targets at each training set size (see “Ablation studies” in Methods, 
+Fig. 3a and Supplementary Fig. S2a, b). At 20% coverage, FusePert still led on both 
+Pearson Δ (0.524 versus 0.479 for TxPert-2G) and CA (0.774 versus 0.659 for 
+Scouter). At 5% coverage, FusePert’s Pearson Δ was comparable to that of 
+scLAMBDA, while its CA remained the highest among the methods tested. Even a 
+gene withheld as a target contributes a training signal through its measured responses 
+to other perturbations, which may explain why specificity held at low coverage. 
+We next examined which components supported these predictions using the full 
+K562 training set (Fig. 3b, Supplementary Fig. S2c, d and Supplementary Table 
+S2). Replacing the graph fusion encoder with an MLP reduced Pearson Δ from 0.605 
+to 0.463 and CA from 0.855 to 0.724. Retaining graph fusion but replacing the Qwen 
+inputs with trainable, randomly initialized gene embeddings reduced Pearson Δ to 
+0.549 and CA to 0.792. Replacing the gene readout vectors and inner-product 
+decoder with an MLP reduced Pearson Δ (0.605 to 0.595) and Pearson Δ Top-50 
+(0.781 to 0.765) but increased CA (0.855 to 0.866). The readout decoder thus 
+improved expression accuracy but reduced specificity relative to the MLP decoder. 
+Among the loss terms, removing the loss on the direction of the full expression 
+response produced the largest decrease in Pearson Δ (to 0.532). The remaining loss 
+terms changed Pearson Δ by less than 0.01. We also compared three control input 
+strategies. Using the batch-matched mean control profile yielded a slightly higher 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+mean Pearson Δ (0.605 versus 0.603 and 0.601) and less variation across five 
+training seeds than sampling a single control cell from either the same batch or the full 
+control pool. Together, these ablations indicate that a single representation built from 
+prior knowledge as input and measured responses as supervision captures more of 
+the target than either alone. 
+We then asked how much FusePert gained from the biological information in its 
+initial gene features. All four text embeddings yielded only slightly higher mean 
+Pearson Δ than either protein sequence embedding (0.602–0.605 versus 0.597–0.601; 
+Fig. 3c and Supplementary Fig. S2e).21 Unexpectedly, fixed random gene vectors 
+still yielded a Pearson Δ of 0.596, and permuting all available Qwen vectors among 
+genes reduced it only to 0.592 (Fig. 3d and Supplementary Fig. S2f). Both exceeded 
+the 0.549 obtained with trainable random vectors. Thus, with the prior graphs intact, 
+FusePert retained most of its accuracy even when the input features contained little 
+gene-specific biological information. 
+We next compared the contributions of different prior graph sources (Fig. 3e and 
+Supplementary Fig. S2g). Starting from STRING and Gene Ontology (Pearson Δ of 
+0.597), adding DepMap raised Pearson Δ to 0.605, indistinguishable from the full 
+model, whereas adding JUMP raised it to 0.599. JUMP connected 1,909 of the 5,653 
+genes in the K562 graph, compared with 5,181 for DepMap, which may partly explain 
+its smaller contribution. Adding a co-expression or an ESM-2 sequence similarity 
+graph to the four default graphs yields no further improvement. To test how much the 
+predictions depended on which genes were connected, we randomly rewired all four 
+graphs while preserving the number of edges in each source (Fig. 3f and 
+Supplementary Fig. S2f). Rewiring reduced Pearson Δ from 0.605 to 0.489 and CA 
+from 0.855 to 0.733. Both declines were larger than those observed after permuting 
+the Qwen embeddings among genes, suggesting that the specific connections in the 
+prior graphs were particularly important for predicting responses to unseen targets in 
+K562 cells. 
+ 
+FusePert generalizes effectively across cellular contexts 
+Predicting responses in a new cellular context poses an additional challenge, because 
+the same perturbation can elicit different transcriptional changes across cell lines or 
+culture conditions. We evaluated this setting by holding out each of four cell lines and, 
+separately, each of three melanoma culture conditions (see the “Cross-context 
+prediction settings” subsection of the Methods). FusePert ranked first on Pearson Δ, 
+Pearson Δ Top-50 and CA in all seven held-out contexts (Fig. 4a, Supplementary Fig. 
+S3a). Averaged across contexts, FusePert outperformed the strongest comparator for 
+each metric by 61.8%, 77.7% and 19.3%, respectively. 
+In held-out K562 cells, FusePert identified the most responsive genes and predicted 
+their direction of change more accurately than existing methods. Across 1,057 targets, 
+FusePert predicted the direction of 88.7% of the 50 strongest measured changes on 
+average, compared with 82.4% for TxPert-2G (Fig. 4b). Among the 50 genes that 
+FusePert predicted would change most, 57.1% showed a measured change of at least 
+0.10 log-normalized units in the predicted direction, compared with 49.3% for TxPert-
+2G (Supplementary Fig. S3b). Using signed matches at a 0.10 threshold (Methods, 
+“Evaluation metrics”), FusePert had the highest median F1 score (0.358) and Jaccard 
+index (0.218) across the 1,057 perturbations, followed by GEARS (0.223 and 0.125, 
+respectively; Fig. 4c). Ranking genes by absolute predicted change also gave 
+FusePert the highest median AUROC for detecting responsive genes 
+(Supplementary Fig. S3e).  
+FusePert also captured cell-line-specific responses better than direct transfer from 
+another cell line. Across the 661 targets shared by Jurkat and K562, FusePert was the 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+only model to exceed direct transfer from Jurkat in median Pearson Δ (0.506 versus 
+0.444, Fig. 4d). For individual targets, FusePert outperformed direct transfer for 77.9% 
+of those shared with Jurkat, 93.1% of those shared with HepG2 and 88.8% of those 
+shared with RPE1 (Supplementary Fig. S3g). 
+We also assessed whether FusePert identified the perturbations that most strongly 
+affected each Hallmark gene set in K562 cells.22 FusePert achieved the highest mean 
+Spearman correlation between predicted and measured pathway responses 
+(Supplementary Fig. S3h and Supplementary Table S3). Fig. 4e shows the 24 
+perturbations with the strongest measured responses across pathways and the 18 
+pathways whose responses varied most across perturbations. Perturbing CHMP3 
+decreased the mean expression of unfolded protein response genes and increased 
+that of reactive oxygen species pathway genes, whereas perturbing EIF2S1 had the 
+opposite effect on both gene sets (Fig. 4e, red boxes). FusePert was the only model 
+shown that recovered all four directions. All seven Mediator subunit perturbations 
+shown increased the mean expression of heme metabolism genes (Fig. 4e, blue 
+boxes). FusePert recovered all seven increases, whereas TxPert-2G and scLAMBDA 
+predicted decreases. Together, these results show that FusePert captured both the 
+direction of the strongest gene responses and the coordinated changes in expression 
+programs in a held-out cell line. 
+ 
+FusePert captures non-additive transcriptional responses to paired gene 
+perturbations 
+Genetic interactions can amplify or buffer the transcriptional response expected from 
+adding two single-gene effects. In the Norman K562 CRISPRa screen, predictions 
+from several methods correlated well with the measured transcriptional responses to 
+joint gene activation (see the “Paired perturbation prediction settings” subsection of 
+the Methods).6,9 In the combination holdout, FusePert, Scouter and scLAMBDA 
+achieved similar Pearson Δ values (0.861–0.867), and simply adding the two 
+measured single-gene responses yielded 0.882. In the gene holdout, FusePert 
+achieved a Pearson Δ of 0.767, compared with 0.758 for TxPert-2G, 0.757 for 
+scLAMBDA and 0.747 for the additive baseline (Fig. 5a and Supplementary Note 2).  
+The powerful performance of the additive baseline motivated us to focus on gene 
+pairs with pronounced non-additive effects. For each pair, we calculated Pearson’s r 
+between predicted and measured non-additive residuals across the 50 genes with the 
+largest absolute measured residuals (Supplementary Note 1). When neither gene 
+had been perturbed during training (Seen-0), the strongest non-additive responses 
+were difficult to predict. For the top 25% of pairs by non-additive strength in this group, 
+FusePert had the highest mean residual correlation (0.218 across three pairs), 
+followed by Scouter (0.045). The other four methods had negative mean correlations 
+(Fig. 5b and Supplementary Fig. S4a). Across all 69 test pairs in the gene holdout, 
+FusePert had the highest median residual correlation (0.752 versus 0.725 for TxPert-
+2G, Fig. 5c). 
+Joint activation of CNN1 and UBASH3A produced the strongest measured non-
+additive response in the Seen-0 group (Fig. 5d). Among the six models, FusePert 
+predicted the expression change closest to the measured value for nine of the ten 
+genes with the largest absolute measured residuals. For GYPA, joint activation 
+increased expression by 0.500 log-normalized units, compared with an additive 
+expectation of 0.020. FusePert predicted an increase of 0.348, whereas the other 
+models predicted increases of 0.007–0.224. For this unseen target pair, FusePert best 
+captured the magnitude of expression changes in genes whose responses departed 
+most from additivity. 
+ 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+In silico prediction extends the Norman screen to all pairwise gene 
+combinations 
+The number of possible gene combinations across all sizes grows exponentially with 
+the number of targets, making in silico prediction essential for exploring untested 
+multigene perturbations. Even for two-gene perturbations, the Norman screen 
+measured only 131 of the 5,460 possible pairs among its 105 targets. To explore the 
+transcriptional programs that untested combinations might elicit, we trained FusePert 
+on all measured perturbations and grouped the predicted single- and paired-
+perturbation profiles into 32 clusters (Leiden clustering with resolution=1.0; Fig. 5e, 
+Supplementary Note 4 and Supplementary Table S4).23 One cluster, C17, 
+resembled the high erythroid marker phenotype previously predicted by GEARS.11 
+Among nine candidate erythroid clusters, C17 had the highest mean predicted 
+expression across 12 erythroid markers and contained 198 untested gene pairs 
+predicted to share this signature (Supplementary Fig. S4d–f). 
+Beyond the erythroid clusters, Gene Ontology enrichment analysis of genes with the 
+largest predicted expression changes linked C6 to energy metabolism and C18 to 
+interferon responses. The measured IRF1 + SET pair clustered with SET alone in C6, 
+where genes predicted to decrease were enriched for cellular respiration and ATP 
+synthesis. The untested pairs IRF1 + PLK4 and IRF1 + MAP4K5 clustered with IRF1 
+alone in C18, where genes predicted to increase were enriched for cytokine and 
+interferon responses (Fig. 5e, f and Supplementary Tables S4 and S5). These 
+predictions can guide experimental follow-up by linking untested gene pairs to specific 
+transcriptional programs. 
+ 
+Provenance-preserving attention reweights prior connections in a cell-type-
+specific manner 
+FusePert combines language model embeddings of gene descriptions with biological 
+prior networks. However, these general priors do not specify which connections are 
+the most relevant in a given cell type. FusePert’s provenance-preserving graph 
+transformer enables the model to integrate the prior networks and reweight their 
+connections using perturbation responses measured in the cell type of interest. For 
+each connection, we measured how much it stood out from other incoming 
+connections to the same gene by subtracting its mean pre-softmax attention score 
+from its own score. We termed this difference the neighborhood relative attention 
+margin (NRAM). Because the transformer retains the source labels of each connection, 
+we could then attribute the margin to each prior source (Fig. 6a and Supplementary 
+Note 1). 
+The relative contributions of the four priors changed across transformer layers in 
+K562 cells. In all five fits, the four sources contributed most similarly in the first layer. 
+STRING made the largest contribution in the second layer in four of the five fits. GO 
+peaked in the second layer in three fits, whereas DepMap and JUMP consistently 
+peaked in the third or fourth layer (Fig. 6b and Supplementary Fig. S5a). These 
+patterns suggest that the earlier layers draw more heavily on protein associations and 
+functional annotations, whereas the later layers rely more on the knockout phenotypes 
+captured by DepMap and JUMP. 
+We next ranked prior connections by their NRAM. Overall, FusePert tended to 
+assign higher weights to connections supported by more prior sources (Fig. 6c). 
+Among connections supported by a single source, those from DepMap ranked 
+modestly higher as a group (median percentile rank of 59.5). This pattern reflects 
+FusePert’s ability to weight connections differently depending on which prior supports 
+them. In the heme, iron and globin subnetwork, DepMap alone linked TFRC to both 
+ALAS1 and FECH. Both connections scored above their neighborhood means in every 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+fit and ranked in the top 10% of all prior connections when percentile ranks were 
+averaged across fits (Fig. 6d and Supplementary Fig. S5b). The TFRC–ALAS1 
+connection is consistent with pathway-level evidence linking transferrin availability to 
+aminolevulinate synthesis in K562 cells.24 Separate knockout studies in K562 cells 
+support the TFRC–FECH connection through the respective roles of these genes in 
+iron uptake and hemoglobin accumulation.25,26 
+Given the erythroid differentiation potential of K562 cells, we next asked which 
+connections FusePert prioritized among regulators of the erythroid program. Of the 49 
+prior connections among these regulators, the three with the highest mean margins 
+linked GATA1, LMO2 and MYB to one another. All three were supported by STRING 
+and DepMap and had positive margins in every fit (Fig. 6e and Supplementary Fig. 
+S5c). By contrast, connections involving NFE2, a key regulator of erythroid 
+differentiation,27 showed lower mean margins, with negative values for its links to 
+TAL1 and ZFPM1. Consistent with the low margin for the NFE2–TAL1 connection, 
+reciprocal knockdown experiments in K562 cells found that reducing either factor had 
+little effect on the expression of the other.28  
+We then expanded the analysis from erythroid regulators to all 117 neighbors of 
+NFE2 in the reweighted network (Fig. 6f and Supplementary Fig. S6a–c). The fetal 
+γ-globin genes HBG2 and HBG1 ranked fourth and sixth, respectively, with positive 
+margins in all five fits. The K562 essential-gene screen used to train and test FusePert 
+did not target NFE2. We therefore used the genome-wide K562 CRISPRi screen to 
+ask whether the higher-ranked globin genes responded more strongly to NFE2 
+knockdown.3 NFE2 knockdown reduced HBG2 and HBG1 expression by 0.445 and 
+0.220 log-normalized units, respectively (adjusted P = 0.0033 and 0.028), compared 
+with a non-significant decrease of 0.080 for HBD (Fig. 6g and Supplementary Fig. 
+S6d). The absolute value changes of the four erythroid regulators shown in Fig. 6g 
+are less than 0.05 log-normalized units. Together, these results show that FusePert 
+can use attention to integrate and reweight connections from multiple prior networks, 
+yielding a cell-type-specific biological prior network. 
+ 
+FusePert links perturbation targets to downstream gene programs through two 
+complementary networks 
+Modeling genes as both perturbation targets and expression readouts allowed us to 
+ask which genes respond to a given perturbation and which of those genes share a 
+function. We derived two networks from the FusePert model trained on K562 cells (Fig. 
+7a). The directed response network (FusePert-resp) scores each target–readout pair 
+by the cosine similarity between the target-induced shift in cell state and the readout 
+vector. The sign indicates the predicted response direction, and the magnitude ranks 
+potential responders. The undirected functional network (FusePert-func) connects 
+genes by the similarity of their centered unified representations (Supplementary Note 
+1). 
+The two networks captured different relationships in K562 cells. FusePert-resp 
+performed best in recovering the top-50 responsive genes for each of 268 held-out 
+perturbations, with a mean average precision (AP) of 0.194 versus 0.128 for PSGRN 
+(Fig. 7b and Supplementary Fig. S7a). It also ranked first on the KnockTF reference 
+of 121 experiments covering 102 factors, even though absolute AP was low for all 
+methods (Supplementary Fig. S7b and Supplementary Table S6).29 FusePert-func 
+performed best in recovering pairs of proteins in the same CORUM complex and 
+transcription factor–target pairs in the BEELINE ChIP-seq reference (Fig. 7c).30,31 
+Networks inferred in one cell line could also serve as priors in another. Adding both 
+Jurkat-derived networks to the four K562 priors modestly improved mean Pearson Δ 
+and centroid accuracy across five fits (Fig. 7d). 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+Perturbing different genes in the same pathway can reveal a shared response 
+involving several cellular processes.3,32 To identify these responses in K562 cells, we 
+combined FusePert-resp and FusePert-func in a single map linking perturbation 
+targets to downstream gene programs (Fig. 7e). We grouped 5,653 genes by their 
+predicted shifts in cell state (MLP v(𝑖)
+pert
+ for gene i), yielding 43 perturbation groups 
+that included 4,566 unassayed targets (Fig. 7f and Supplementary Fig. S8a). 
+FusePert-func defined 33 functional modules among 5,632 genes (Fig. 7g, 
+Supplementary Fig. S8b, c and Supplementary Tables S7–S10). We used 
+FusePert-resp to link each perturbation group to each functional module by averaging 
+the signed scores from the group’s targets to the module’s readout genes 
+(Supplementary Note 5). Across 1,155 pairs represented by held-out targets, these 
+scores tracked the measured changes in module expression (Spearman ρ = 0.788, 
+Fig. 7h, top). For unassayed targets, the scores agreed with the model’s own 
+predicted expression changes (ρ = 0.958 across 1,419 pairs, Fig. 7h, bottom). Unlike 
+D-SPIN, which requires experimentally profiled knockdowns, FusePert can assign 
+unassayed targets to perturbation groups based on their predicted shifts in cell state.32 
+We examined two perturbation groups whose member genes were enriched for 
+mitochondrial protein import (G9) and cytoplasmic translation (G37), respectively 
+(Supplementary Tables S8–S10). Across all 33 functional modules, signed network 
+scores tracked the measured module responses for the 15 G9 and eight G37 targets 
+held out from training (Spearman ρ = 0.924 and 0.875, respectively; Fig. 7h, i). For 
+the held-out G9 targets, the network predicted a decrease in M3, enriched for cellular 
+respiration genes, and an increase in M5, enriched for plasma membrane amino acid 
+transport genes; both changes were observed. For the held-out G37 targets, the 
+predicted decrease in the cytoplasmic translation module and increase in the 
+proteasome/NEDD8 module were likewise observed (Fig. 7i and Supplementary Fig. 
+S9d). The G9 response was also evident for individual components of the 
+mitochondrial presequence import motor.33 Knockdown of the held-out targets PAM16 
+and GRPEL1 reproduced the decrease in respiration gene expression and the 
+increase in amino acid transport gene expression seen for the training targets HSPA9 
+and TIMM44 (Fig. 7j). For the unassayed G9 members TIMM17A and TOMM7, the 
+model predicts the same opposing changes in respiration and amino acid transport 
+gene expression. 
+ 
+Conclusion and Discussion 
+FusePert predicts transcriptional responses to untested targets, gene pairs and 
+perturbations in held-out cellular contexts. It represents each gene in two roles, as a 
+perturbation target and as an expression readout, by combining language-model 
+embeddings of gene descriptions with four biological prior graphs. This single 
+representation supports both a predictor of unseen perturbations and a map from 
+targets to downstream programs. Across single-gene benchmarks, its most consistent 
+gains were in predicting the greatest measured changes and in distinguishing the 
+correct target from other perturbations. It also transferred to held-out cellular contexts 
+and, when single-gene effects were incomplete, to gene pairs. The same 
+representation yielded two complementary networks: a directed response network that 
+links targets to readouts and an undirected functional network that groups genes with 
+similar representations. Together, these networks connect perturbation targets to the 
+transcriptional programs they are predicted to control. 
+A central goal of virtual-cell models is not only to reproduce observed responses but 
+to generate new, testable hypotheses. FusePert relates prior biological knowledge to 
+measurable transcriptional effects at two scales. For NFE2, attention ranked two fetal 
+globin genes highly among existing neighbors with similar prior support. A separate 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+knockdown supplied the sign and magnitude of their responses, consistent with 
+previous evidence for a role of NFE2 in γ-globin transcription.27 At the level of gene 
+programs, measured PAM16 and GRPEL1 perturbations reproduced the opposing 
+responses of respiration and amino acid transport seen in training members of a 
+mitochondrial import group. The network thus links a functional assignment to a 
+specific expression phenotype. The RNA measurements leave open which 
+intermediate steps connect a defect in protein import to these downstream changes.33–
+35 
+Several limitations qualify these results. All benchmarks used cultured cells, and 
+testing generalization to primary human tissues will require perturbation data across 
+cell types and donors. Most benchmarks assess mean expression changes, whereas 
+FusePert is trained on single-cell counts, so whether it captures distributional shifts 
+within a population remains open. 
+The approach may generalize to any entity having a language-model embedding of 
+its description, a prior knowledge graph and two measurable roles. For a drug with 
+known targets, a text embedding of its mechanism can combine with a network linking 
+the drug to its target proteins, and expression changes under other treatments could 
+help predict its transcriptional response. In cross-panel proteomics, a shared 
+representation derived from protein descriptions and interaction networks could 
+support both sample characterization and abundance prediction for unseen proteins. 
+The two gene roles connect a prediction for an untested target to measurable 
+changes in specific transcripts and gene programs. For example, an unassayed 
+member of the mitochondrial import group is predicted to reduce respiration gene 
+expression and increase amino acid transport gene expression when perturbed. More 
+generally, treating genes as both inputs and outputs turns existing perturbation 
+screens into a self-supervised resource for annotating unassayed genes. Testing 
+these predictions in primary tissues and other perturbation modalities is the next step. 
+ 
+ 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+Methods 
+Data description 
+We used public single-cell CRISPR screens in human cells to evaluate predictions for 
+untested single-gene perturbations, held-out cellular contexts and untested gene pairs 
+(Supplementary Table S11). After preprocessing, the 12 single-gene benchmarks 
+ranged from 21,193 cells in the neuronal CRISPRa dataset to 414,694 cells in the H1 
+dataset, including control cells. Seven benchmarks used CRISPR interference 
+(CRISPRi). Adamson et al. profiled K562 cells,2 Replogle et al. profiled K562 and 
+RPE1 cells,3 and Nadig et al. profiled Jurkat and HepG2 cells.4 The Arc Virtual Cell 
+Challenge provided CRISPRi profiles for H1 embryonic stem cells.36 Tian et al. profiled 
+both CRISPRi and CRISPRa perturbations in neurons derived from induced 
+pluripotent stem cells.37 We obtained both neuronal datasets from scPerturb.38 Four 
+knockout benchmarks came from the Frangieh screen of 248 targets in patient-derived 
+melanoma cells. We evaluated basal culture, interferon-γ exposure and T-cell co-
+culture separately and also evaluated the three conditions pooled.5 For gene pairs, we 
+used the Norman K562 CRISPRa screen, which included 236 measured single- and 
+double-perturbation conditions across 105 target genes.6 
+The Replogle K562 essential-gene screen also supplied the data for model 
+development and gene network inference. We assessed the transcriptional response 
+to NFE2 knockdown using the genome-wide K562 CRISPRi screen from the same 
+study.3 
+ 
+Data split and preprocessing 
+We split each single-gene benchmark by perturbation target, keeping all cells with the 
+same target in one split. For the Replogle K562 essential-gene screen, we used the 
+same split as GEARS and TxPert (733 training, 82 validation and 272 test targets).10,11 
+For H1 cells, we used the official Arc Virtual Cell Challenge split (150 training, 50 
+validation and 100 test targets).36 For the remaining ten benchmarks, we assigned 
+approximately 67.5% of targets to training, 7.5% to validation and 25% to testing. We 
+kept these assignments fixed across repeated fits. 
+We used 5,000 highly variable genes as readouts to encode control expression and 
+evaluate predictions. We normalized each cell to 4,000 counts across these genes 
+and applied a log1p transformation. We retained the raw counts to compute the 
+negative binomial likelihood during training. 
+ 
+Cross-context prediction settings 
+We evaluated transfer between K562, Jurkat, RPE1 and HepG2 cells and, in a 
+separate analysis, between three melanoma culture conditions (basal culture, 
+interferon-γ exposure and T-cell co-culture). Within each analysis, we held out one 
+context at a time for testing and used perturbed cells only from the remaining contexts 
+for training and validation. Control cells from all contexts, including the held-out 
+context, contributed to count reconstruction during training. We selected 5,000 highly 
+variable genes across all retained cells, including perturbed cells from the held-out 
+context, using cellular context as the batch key. We evaluated one fit per method and 
+held-out context (seed 2026). 
+ 
+Paired perturbation prediction settings 
+We evaluated two holdout settings in the Norman K562 CRISPRa screen (Fig. 5a). In 
+the combination holdout, we retained all 105 single-gene perturbations for training and 
+split the 131 measured gene pairs among the training, validation and test sets. Both 
+genes in each of the 31 test pairs had therefore been perturbed individually during 
+training. In the gene holdout, we followed the GEARS procedure and excluded from 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+training every single-gene or paired perturbation involving a selected subset of 
+genes.11 We also held out some pairs formed entirely from the remaining genes. Of 
+the 69 test pairs, 10 had neither gene perturbed individually during training (Seen-0), 
+43 had one (Seen-1) and 16 had both (Seen-2).  
+The additive baseline summed the two measured single-gene responses relative to 
+control, substituting the mean training response for any constituent whose single-gene 
+measurement was unavailable during training. 
+ 
+Batch-matched control expression 
+Following TxPert, we matched each perturbed cell to controls from the same cellular 
+context and experimental batch.10 The mean log-normalized expression of these 
+controls served as the basal input for that cell. Because this input is a batch-level 
+mean, all cells in a batch share the same basal state. We calculated the mean 
+response (Δ) to each perturbation by subtracting each cell’s matched control profile 
+from its log-normalized expression and averaging the differences across cells. We 
+tested this control input strategy in an ablation study (Fig. 3b). 
+ 
+FusePert architecture 
+Given a batch-matched control expression profile x and a set 𝑇 of one or two target 
+genes, FusePert predicts the post-perturbation expression profile ˆy (Fig. 1a–c). The 
+cell encoder maps x to a basal cell state ucell. A graph fusion network combines gene 
+text embeddings with biological prior graphs to learn a unified representation v(𝑖)
+unified 
+for each gene 𝑖. FusePert projects this representation into a perturbation target vector 
+v(𝑖)
+pert and an expression readout vector v(𝑖)
+readout. It sums the target vectors for the 
+genes in 𝑇 and passes the sum through a multilayer perceptron (MLP) to obtain the 
+shift from the basal state. 
+z(𝑇) = ucell + MLP
+ ∑︁
+𝑖∈𝑇
+v(𝑖)
+pert
+!
+For each measured gene 𝑗, the decoder uses the scaled inner product of the 
+perturbed state z(𝑇) and the gene’s readout vector v( 𝑗)
+readout to compute the log 
+expression rate.19 
+𝜂𝑗(𝑇) = 𝑎𝑗
+z(𝑇)⊤v( 𝑗)
+readout
+√
+𝐷
++ 𝑏𝑗+ 𝛿𝑗(𝑇)
+Here, 𝐷 is the embedding dimension, 𝑎𝑗 is a learned positive scale and 𝑏𝑗 is a gene-
+specific bias. The direct-target correction 𝛿𝑗(𝑇) is zero unless 𝑗 is itself perturbed. For 
+each measured target 𝑗∈𝑇, we compute the direct-target correction as 
+𝛿𝑗(𝑇) = 𝜎softplus
+
+MLPdirect
+ [ucell ∥v( 𝑗)
+pert]
+,
+where ∥ denotes concatenation and MLPdirect has a 128-unit GELU hidden layer and a 
+scalar output. We set 𝜎= +1 for CRISPRa (Tian CRISPRa and Norman) and 𝜎= −1
+ for CRISPRi and knockout. 
+We model the observed count 𝑌𝑗 for gene 𝑗 using a negative binomial distribution, 
+𝑌𝑗∼NB(𝜇𝑗, 𝜃𝑗),
+𝜇𝑗= 𝐿𝑐exp 𝜂𝑗(𝑇),
+where 𝐿𝑐 is the cell’s library size across the readout genes and 𝜃𝑗 is the learned gene-
+specific inverse dispersion. The corresponding prediction on the log-normalized scale 
+is ˆ𝑦𝑗= log 1 + 4,000 exp(𝜂𝑗(𝑇)). 
+ 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+Basal cell state encoder 
+The cell encoder maps the batch-matched mean expression profile to a 128-
+dimensional basal state ucell. It uses a 512-unit hidden layer with layer normalization, 
+a leaky ReLU (negative slope 0.01) and dropout of 0.2, followed by a 128-dimensional 
+linear projection and layer normalization. 
+ 
+Gene encoding by graph fusion 
+FusePert initializes gene representations from text embeddings and refines them with 
+a multi-graph transformer. Two learned projections map each gene’s unified 
+representation to a perturbation target vector and an expression readout vector (Fig. 
+1c). 
+ 
+Gene text embeddings. Advances in large language models have made it possible to 
+encode the biological knowledge in curated gene descriptions as vectors that capture 
+functional relationships between genes. GenePT showed that representations derived 
+from NCBI gene summaries could match or outperform models pretrained on millions 
+of single-cell expression profiles in classifying gene properties and cell types.39 
+FusePert applies principal component analysis (PCA) to the 4,096-dimensional 
+Qwen3-Embedding-8B vectors to obtain a 512-dimensional input vector tLLM
+𝑖
+ for gene 
+𝑖. We obtained the precomputed Qwen embeddings from the MLGenX collection 
+(Supplementary Table S12).21 A learned affine transformation followed by a GELU 
+maps tLLM
+𝑖
+ to a 128-dimensional initial node state, 
+o(0)
+𝑖
+= GELU
+
+WintLLM
+𝑖
++ bin
+
+.
+For a gene without a text embedding, we used a gene-specific trainable vector 
+initialized to zero as its initial state. 
+ 
+Biological prior graph construction. The graph contained the readout genes and all 
+perturbation targets, including held-out targets. Four sources provided evidence for 
+connections between mapped human genes (Supplementary Table S12). We ranked 
+STRING v12.0 protein associations by their combined evidence scores.40 For Gene 
+Ontology (GO), we retained terms annotated to 2–500 genes and scored each pair by 
+the Jaccard similarity of its annotation sets.41 For DepMap, we retained genes with 
+Chronos gene-effect estimates in at least 80% of cell models, imputed missing values 
+with the gene median and calculated cosine similarity between standardized gene-
+effect profiles across cell models.42 For JUMP CRISPR, we calculated cosine similarity 
+between consensus morphological profiles of phenotypically active gene knockouts.43 
+Within each source, we retained an undirected edge if either gene ranked the other 
+among its top 20 neighbors. For GO, DepMap and JUMP, we also required a similarity 
+of at least 0.1. We combined the four prior graphs into a provenance-preserving union 
+graph. Each gene pair retained in at least one prior graph appeared as a single 
+undirected edge, with four binary indicators recording which sources supported it. We 
+represented each connection in both directions and added a self-loop at each gene. 
+ 
+Multi-graph transformer. The transformer updates each gene’s representation by 
+attending to its neighbors in the provenance-preserving union graph.10,20 Each 
+attention head scores a connection using both the current representations of the two 
+genes and the prior sources that support the connection. Four successive layers, each 
+with four heads, propagate information across the same graph. At layer ℓ, we 
+normalize the incoming 128-dimensional state of gene 𝑖 before computing attention, 
+h(ℓ)
+𝑖
+= LayerNormℓ
+
+o(ℓ−1)
+𝑖
+
+,
+ℓ= 1, . . . , 4.
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+Omitting layer and head indices, we write the query, key and value projections for a 
+message from neighbor 𝑗 to gene 𝑖 as 
+q𝑖= WQh𝑖,
+k𝑗= WKh𝑗,
+v𝑗= WVh𝑗.
+The three projections map the input states to 32 dimensions and are shared across 
+prior sources within each head.  
+Let G denote the set of input prior graphs. For an edge supported by 𝑚 prior sources, 
+the normalized indicator 𝑝𝑖𝑗,𝑟 equals 1
+√𝑚 for each supporting source 𝑟 and zero 
+otherwise. Each head in each layer learns a weight vector w𝑟 and a scalar bias 𝛽𝑟 for 
+each prior source. The corresponding edge vector and bias are 
+e(𝑟)
+𝑖𝑗= 𝑝𝑖𝑗,𝑟w𝑟,
+𝑏(𝑟)
+𝑖𝑗= 𝑝𝑖𝑗,𝑟𝛽𝑟.
+For a prior edge from gene 𝑗 to gene 𝑖, each supporting source contributes a term that 
+depends on the query of gene 𝑖, the key of gene 𝑗 and the learned parameters for that 
+source. Adding these terms to a source-independent baseline gives the attention 
+score 𝑠𝑖𝑗 (Fig. 1c). 
+𝑠𝑖𝑗= 𝑠bias
+𝑖𝑗
++
+∑︁
+𝑟∈G
+
+(q𝑖⊙k𝑗)⊤e(𝑟)
+𝑖𝑗
+√𝑑ℎ
++ 𝑏(𝑟)
+𝑖𝑗
+
+,
+𝑠bias
+𝑖𝑗
+= (q𝑖⊙k𝑗)⊤w0
+√𝑑ℎ
++ 𝑏0.
+Here, ⊙ denotes elementwise multiplication and 𝑑ℎ= 32 is the head dimension. The 
+baseline score depends on the query and key through a learned vector w0 and a 
+scalar intercept 𝑏0, both shared across sources within the head. 
+For each gene 𝑖, we apply softmax to the attention scores over its neighborhood N𝑖 
+and use the resulting weights to aggregate the value vectors v𝑗. 
+𝛼𝑖𝑗=
+exp(𝑠𝑖𝑗)
+Í
+𝑘∈N𝑖exp(𝑠𝑖𝑘),
+g𝑖=
+∑︁
+𝑗∈N𝑖
+𝛼𝑖𝑗v𝑗.
+The weighted sum g𝑖 is the 32-dimensional output of one attention head for gene 𝑖. 
+The layer concatenates the four head outputs, applies a linear projection and adds the 
+result to its 128-dimensional input. We apply layer normalization followed by a 
+feedforward network with a 512-unit GELU hidden layer, then add the result to the pre-
+normalization state to obtain the layer output o(ℓ)
+𝑖
+. We used dropout of 0.1 on the initial 
+node states, attention weights and outputs, and feedforward activations and outputs. 
+Applying layer normalization to the final transformer output o𝑖 gives the unified gene 
+representation v(𝑖)
+unified = LayerNorm(o𝑖). 
+ 
+Perturbation target and readout projections. From the unified representation, 
+FusePert learns one projection to encode the gene when it is perturbed and another to 
+decode its expression when it is measured as a readout (Fig. 1c), 
+v(𝑖)
+𝑠
+= LayerNorm𝑠
+ W𝑠v(𝑖)
+unified + b𝑠
+,
+𝑠∈pert, readout.
+We initialized both projection matrices to the identity and both biases to zero. Each 
+projection has its own layer normalization parameters. 
+ Loss function 
+We minimized the following loss 
+L = LNB + 0.25 Ltarget + LTop-50 + 0.10 Lcos
+We evaluated the negative binomial likelihood of raw counts 𝑌𝑐𝑗 for all cells 𝑐 in a 
+minibatch, including controls, and all output genes 𝑗. 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+LNB = −mean𝑐,𝑗
+
+log 𝑝NB(𝑌𝑐𝑗| 𝜇𝑐𝑗, 𝜃𝑗)
+
+.
+For each cell 𝑐 with at least one measured target, we applied the smooth L1 loss 𝜌 
+with 𝛽= 1 to the difference between predicted and observed log-normalized 
+expression for each measured target 𝑗∈𝑇𝑐. 
+Ltarget = mean𝑐
+
+mean𝑗∈𝑇𝑐[𝜌( ˆ𝑦𝑐𝑗−𝑦𝑐𝑗)]
+
+.
+For each perturbed cell 𝑐, we compared its predicted change from the batch-matched 
+control, bΔ𝑐𝑗, with the mean observed change for the same perturbation, Δ𝑡𝑐,𝑗. The Top-
+50 loss uses the set 𝑆𝑡𝑐 of 50 readouts with the largest absolute mean observed 
+changes for perturbation 𝑡𝑐. 
+LTop-50 = mean𝑐
+h
+mean𝑗∈𝑆𝑡𝑐
+
+𝜌 bΔ𝑐𝑗−Δ𝑡𝑐,𝑗
+i
+.
+For response direction, we used the centered cosine similarity, equivalent to the 
+Pearson correlation corr𝑗 across all readouts. We included cells for which both profiles 
+had nonzero variance. 
+Lcos = mean𝑐
+
+1 −corr𝑗(bΔ𝑐𝑗, Δ𝑡𝑐,𝑗)
+
+.
+ 
+Model training 
+We trained FusePert with AdamW. The learning rate increased linearly from 10⁻⁵ to 
+10⁻³ over the first 10% of scheduled training steps and then followed a cosine decay 
+schedule to 10⁻⁵. For single-gene benchmarks, we used batches of 512 cells and 
+trained for up to 100 epochs, with a 20-epoch early-stopping patience period 
+beginning after epoch 60. For paired perturbations, we used batches of 128 cells and 
+trained for 200 epochs without early stopping. In both settings, we selected the 
+checkpoint with the highest Pearson Δ on the validation set. 
+ Baselines 
+We compared FusePert with eight comparator configurations: FusePert-2G, TxPert-
+2G, GEARS, scLAMBDA, Scouter, scGPT, the perturbed-mean baseline and the 
+Ahlmann-Eltze linear model. All methods used the same target splits, readouts and 
+control strategy; coverage is reported in Supplementary Table S1. Versions, 
+hyperparameters and implementation sources are in Supplementary Note 2.  
+ Evaluation metrics 
+For each test perturbation, we averaged the predicted and measured expression 
+profiles across cells and subtracted the same matched control mean from each 
+centroid. Pearson Δ is the Pearson correlation between the resulting response vectors 
+across readout genes. Pearson Δ Top-50 restricts the correlation to the 50 genes with 
+the largest measured absolute changes.  
+We assessed perturbation specificity with Systema centroid accuracy (CA).17 Let 
+d(t,u) be the Euclidean distance across readouts between the predicted expression 
+centroid for perturbation t and the measured centroid for candidate u. The K 
+candidates comprise all measured perturbations in the reference context across splits, 
+including the correct match t. The per-target score is 
+CA𝑡=
+1
+𝐾−1
+∑︁
+𝑢≠𝑡
+1
+
+𝑑(𝑡, 𝑢) > 𝑑(𝑡, 𝑡)
+
+For each perturbation, we defined the predicted responsive set as genes with an 
+absolute predicted change of at least 0.10 log-normalized units and the measured 
+responsive set as genes with an absolute measured change of at least 0.10 log-
+normalized units. A gene was a signed match if it belonged to both sets and its 
+predicted and measured changes had the same sign. Let P and R denote the 
+predicted and measured responsive gene sets, respectively, and M the set of signed 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+matches. We computed F1 as 2|M| / (|P| + |R|) and the signed Jaccard index as |M| / 
+(|P| + |R| − |M|). For each perturbation, we computed F1 and Jaccard and reported the 
+median across the 1,057 perturbations. For AUROC, we ranked genes by absolute 
+predicted change, used the measured responsive set as ground truth, and reported 
+the median AUROC across perturbations. 
+ 
+Ablation studies 
+We refitted each K562 configuration with five seeds (2026–2030) and evaluated 
+predictions for the same 272 held-out targets (Fig. 3b–f, Supplementary Fig. S2c–g 
+and Supplementary Table S2). To test graph fusion, we replaced the multi-graph 
+transformer with a two-layer MLP. The trainable-embedding variant replaced Qwen 
+inputs with randomly initialized 512-dimensional vectors optimized jointly. The MLP-
+decoder variant replaced the readout projection and inner-product decoder with a two-
+layer MLP. We varied individual loss terms and replaced the batch-mean control input 
+with a single control cell from the same batch or from the full control pool. 
+We also compared gene features (GenePT, Llama, KaLM, ProtT5, ESM-2 and fixed 
+random vectors; all reduced to 512 dimensions by PCA), permuted Qwen vectors 
+among 10–100% of genes, tested prior-graph subsets with an added co-expression or 
+ESM-2 similarity graph, and rewired 10–100% of edges within each prior. Training 
+target coverage was varied from 5% to 100%; at 5–80%, subset seeds 101–105 were 
+paired with training seeds 2026–2030, and at 100% all five fits used the complete 
+training set. All comparisons used the same split and test targets. 
+ 
+In silico prediction of unmeasured pairs 
+We fitted a separate model to all 236 measured Norman conditions. We predicted 
+expression using the same 300 control cells sampled with replacement (seed 42), 
+averaged predictions over controls and obtained one profile per condition (5,565 
+profiles). We performed PCA on the 5,565 profiles without scaling genes, retained 30 
+components, built a 15-nearest-neighbor graph with cosine distance and applied 
+Leiden clustering at resolution 1 (seed 42), giving 32 clusters (Supplementary Note 
+4). 
+For each cluster, we ranked increases and decreases in mean predicted expression 
+relative to the shared control mean, retained up to 100 genes per direction with |Δ| ≥ 
+0.05, and tested GO Biological Process, MSigDB Hallmark and Reactome sets44 with 
+10–500 represented members by one-sided hypergeometric tests against the 5,000 
+readouts; Benjamini–Hochberg correction covered 565,760 tests.45 We reported terms 
+with adjusted P < 0.05 and at least three overlapping genes. 
+ 
+NFE2 knockdown analysis 
+We tested NFE2 neighbors in the genome-wide K562 CRISPRi screen: 145 NFE2-
+knockdown cells and 31,163 controls in 108 matched GEM groups. Counts were 
+normalized to 10,000 per cell and log1p-transformed. Within each group, we 
+subtracted the mean control profile from the mean knockdown profile and combined 
+differences across groups in proportion to their numbers of knockdown cells. Program 
+scores standardized each gene against controls, averaged within the program and 
+scaled to the control standard deviation. We estimated 95% confidence intervals from 
+4,000 bootstrap resamples of GEM groups and two-sided P values from 4,999 within-
+group permutations, with Benjamini–Hochberg correction across 49 tests (40 genes, 
+seven programs and two program contrasts).45 
+ 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+Response and functional networks 
+FusePert-resp scores a target–readout pair by the cosine between the target-induced 
+shift 𝑓(𝑠𝑖) = MLP 𝑣pert(𝑖) and the readout vector 𝑑𝑗; the sign preserves the 
+predicted direction and the magnitude ranks responders. FusePert-func scores a gene 
+pair by the cosine between centered unified representations and is symmetric. 
+We compared both networks with 11 methods fitted to K562 data (Fig. 7b, c and 
+Supplementary Fig. S7). Response-gene recovery used the 50 strongest measured 
+|Δ| responses for each of 268 held-out K562 perturbations on the common network 
+coverage (268 of the 272 test targets; Supplementary Table S11) and the KnockTF 
+2.0 reference (121 experiments, 102 factors; Supplementary Table S6). Functional 
+associations used CORUM v5.3 co-complex pairs (21,915 positives among 
+14,674,653 eligible pairs). TF binding used the BEELINE human non-specific ChIP-
+seq reference (158 factors in the common comparison, 329 in the extended analysis). 
+We report average precision, AUROC, precision@50 and early precision; for directed 
+methods we used the larger of the two directional scores for an unordered pair 
+(Supplementary Note 3). 
+To test transfer, we restricted the Jurkat networks to shared genes, selected up to 
+20 neighbors per gene by positive functional similarity or by response magnitude, kept 
+a connection if either endpoint selected it, and added the resulting functional graph, 
+response graph or both to the four K562 priors; each configuration used five K562 fits. 
+ 
+Perturbation groups and functional modules 
+We grouped perturbations by the shifts they induce: each gene was connected to up 
+to 15 neighbors by positive cosine similarity between single-gene perturbation shifts. 
+Functional modules used cosine similarity between centered unified gene vectors with 
+up to 30 neighbors. Leiden clustering23 of each weighted graph at resolution 3 gave 43 
+perturbation groups (5,653 genes) and 33 functional modules (5,632 genes); 21 genes 
+fell outside the functional network. Annotations used one-sided hypergeometric tests 
+against the corresponding gene universe, at least three overlapping genes and 
+Benjamini–Hochberg correction within each library; enrichment themes defined six 
+programs (Supplementary Note 5). 
+The group–module score averaged signed FusePert-resp scores from a group’s 
+targets to the module readouts, excluding the target itself, and then averaged across 
+targets with equal weight. For Fig. 7e, we subtracted row and column means and 
+added back the grand mean; Fig. 7h uses the original scores. Expression changes 
+were measured for assayed targets and predicted (difference with and without 
+perturbation) for unassayed targets; we averaged within modules and groups and 
+compared with network scores by Spearman correlation. 
+G9 and G37 were selected from enriched groups containing training, held-out and 
+unassayed targets using response magnitude and agreement with network scores in 
+training data. For each held-out target, we correlated its measured profile across the 
+33 modules with the mean training profile of its own group and with each of 37 
+alternative group profiles (Supplementary Fig. S9e). 
+ 
+Data availability 
+The original screens are available through the accessions and public resources in 
+Supplementary Table S11, including GSE90546, GSE264667, Replogle Figshare 
+record 20029387, scPerturb and the Arc Virtual Cell Challenge. Supplementary 
+Table S12 identifies the external graph, embedding, pathway and network resources. 
+Supplementary Table S6 lists the original GEO and ENCODE accessions for the 
+KnockTF K562 experiments screened. Source Data accompany Figs. 2–7 and their 
+supplementary figures. Supplementary Tables S1–S12 report benchmark coverage, 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+the experimental cohorts, condition and gene assignments, annotations, enrichment 
+and resource provenance. 
+ 
+Funding 
+This work has been supported by the National Natural Science Foundation of China 
+(nos. 62402498 to K.D. and 32341013 to S.Z.), The Zhejiang Province Vanguard 
+Goose-Leading Initiative (no. 2025C01114), and the CAS Project for Young Scientists 
+in Basic Research (no. YSBR-034 to S.Z.). 
+ 
+Author contributions 
+K.D. and S.Z. conceived this project. K.D. developed and implemented the FusePert 
+algorithm. K.D. and S.Z. validated the methods and wrote the manuscript. All authors 
+read and approved the final manuscript. 
+ 
+Competing interests 
+The authors declare no competing interests. 
+ 
+ 
+ 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+References 
+1. Dixit, A. et al. Perturb-Seq: dissecting molecular circuits with scalable single-cell 
+RNA profiling of pooled genetic screens. Cell 167, 1853–1866.e17 (2016). 
+2. Adamson, B. et al. A multiplexed single-cell CRISPR screening platform enables 
+systematic dissection of the unfolded protein response. Cell 167, 1867–
+1882.e21 (2016). 
+3. Replogle, J. M. et al. Mapping information-rich genotype-phenotype landscapes 
+with genome-scale Perturb-seq. Cell 185, 2559–2575.e28 (2022). 
+4. Nadig, A. et al. Transcriptome-wide analysis of differential expression in 
+perturbation atlases. Nat. Genet. 57, 1228–1237 (2025). 
+5. Frangieh, C. J. et al. Multimodal pooled Perturb-CITE-seq screens in patient 
+models define mechanisms of cancer immune evasion. Nat. Genet. 53, 332–
+341 (2021). 
+6. Norman, T. M. et al. Exploring genetic interaction manifolds constructed from rich 
+single-cell phenotypes. Science 365, 786–793 (2019). 
+7. Horlbeck, M. A. et al. Mapping the genetic landscape of human cells. 
+Cell 174, 953–967.e22 (2018). 
+8. Lotfollahi, M. et al. Predicting cellular responses to complex perturbations in high-
+throughput screens. Mol. Syst. Biol. 19, e11517 (2023). 
+9. Ahlmann-Eltze, C., Huber, W. & Anders, S. Deep-learning-based gene 
+perturbation effect prediction does not yet outperform simple linear baselines. Nat. 
+Methods 22, 1657–1661 (2025). 
+10. Wenkel, F. et al. TxPert: using multiple knowledge graphs for prediction of 
+transcriptomic perturbation effects. Nat. Biotechnol., doi:10.1038/s41587-026-
+03113-4 (2026). 
+11. Roohani, Y., Huang, K. & Leskovec, J. Predicting transcriptional outcomes of 
+novel multigene perturbations with GEARS. Nat. Biotechnol. 42, 927–935 (2024). 
+12. Zhu, O. & Li, J. Scouter predicts transcriptional responses to genetic perturbations 
+with large language model embeddings. Nat. Comput. Sci. 6, 21–28 (2026). 
+13. Wang, G., Liu, T., Zhao, J., Cheng, Y. & Zhao, H. Modeling and predicting single-
+cell multi-gene perturbation responses with scLAMBDA. Preprint at bioRxiv 
+doi:10.1101/2024.12.04.626878 (2024). 
+14. Adduri, A. K. et al. Predicting cellular responses to perturbation across diverse 
+contexts with State. Cell 189, 5914–5931.e20 (2026). 
+15. Cui, H. et al. scGPT: toward building a foundation model for single-cell multi-
+omics using generative AI. Nat. Methods 21, 1470–1480 (2024). 
+16. Yu, H., Qian, W., Song, Y. & Welch, J. D. PerturbNet predicts single-cell 
+responses to unseen chemical and genetic perturbations. Mol. Syst. 
+Biol. 21, 960–982 (2025). 
+17. Viñas Torné, R. et al. Systema: a framework for evaluating genetic perturbation 
+response prediction beyond systematic variation. Nat. Biotechnol. 44, 1050–
+1059 (2026). 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+18. Wei, Z. et al. Benchmarking algorithms for generalizable single-cell perturbation 
+response prediction. Nat. Methods 23, 451–464 (2026). 
+19. Cao, Z.-J. & Gao, G. Multi-omics single-cell data integration and regulatory 
+inference with graph-linked embedding. Nat. Biotechnol. 40, 1458–1466 (2022). 
+20. Shirzad, H., Velingker, A., Venkatachalam, B., Sutherland, D. J. & Sinop, A. K. 
+Exphormer: sparse transformers for graphs. In Proc. 40th International 
+Conference on Machine Learning Vol. 202, 31613–31632 (PMLR, 2023). 
+21. Hedley, J. G., Torr, P. H. S. & Märtens, K. GenePT revisited: do better text 
+embeddings make better gene embeddings? Preprint at bioRxiv 
+doi:10.64898/2026.04.16.718976 (2026). 
+22. Liberzon, A. et al. The Molecular Signatures Database hallmark gene set 
+collection. Cell Syst. 1, 417–425 (2015). 
+23. Traag, V. A., Waltman, L. & van Eck, N. J. From Louvain to Leiden: guaranteeing 
+well-connected communities. Sci. Rep. 9, 5233 (2019). 
+24. Kawasaki, N., Morimoto, K. & Hayakawa, T. Control of hemoglobin synthesis in 
+erythroid differentiating K562 cells. II. Studies of iron mobilization in erythroid cells 
+by high-performance liquid chromatography-electrochemical detection. J. 
+Chromatogr. B Biomed. Sci. Appl. 705, 193–201 (1998). 
+25. Sobh, A. et al. Genetic screens reveal CCDC115 as a modulator of erythroid iron 
+and heme trafficking. Am. J. Hematol. 95, 1085–1098 (2020). 
+26. Adapa, S. R. et al. Porphyrin overdrive rewires cancer cell metabolism. Life Sci. 
+Alliance 7, e202302547 (2024). 
+27. Kim, Y. W., Kim, S., Kim, C. G. & Kim, A. The distinctive roles of erythroid specific 
+activator GATA-1 and NF-E2 in transcription of the human fetal γ-globin genes. 
+Nucleic Acids Res. 39, 6944–6955 (2011). 
+28. Yun, W. J. et al. The hematopoietic regulator TAL1 is required for chromatin 
+looping between the β-globin LCR and human γ-globin genes to activate 
+transcription. Nucleic Acids Res. 42, 4283–4293 (2014). 
+29. Feng, C. et al. KnockTF 2.0: a comprehensive gene expression profile database 
+with knockdown/knockout of transcription (co-)factors in multiple species. Nucleic 
+Acids Res. 52, D183–D193 (2024). 
+30. Steinkamp, R. et al. CORUM in 2024: protein complexes as drug targets. Nucleic 
+Acids Res. 53, D651–D657 (2025). 
+31. Pratapa, A., Jalihal, A. P., Law, J. N., Bharadwaj, A. & Murali, T. M. Benchmarking 
+algorithms for gene regulatory network inference from single-cell transcriptomic 
+data. Nat. Methods 17, 147–154 (2020). 
+32. Jiang, J. et al. D-SPIN constructs regulatory network models from scRNA-seq that 
+reveal organizing principles of perturbation response. Cell 189, 4159–
+4184.e35 (2026). 
+33. Michaelis, J. B. et al. Protein import motor complex reacts to mitochondrial 
+misfolding by reducing protein import and activating mitophagy. Nat. 
+Commun. 13, 5164 (2022). 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+34. Guo, X. et al. Mitochondrial stress is relayed to the cytosol by an OMA1–DELE1–
+HRI pathway. Nature 579, 427–432 (2020). 
+35. Fessler, E., Krumwiede, L. & Jae, L. T. DELE1 tracks perturbed protein import 
+and processing in human mitochondria. Nat. Commun. 13, 1853 (2022). 
+36. Arc Institute. Virtual Cell Challenge 2025. Arc Virtual Cell Atlas (2025). 
+37. Tian, R. et al. Genome-wide CRISPRi/a screens in human neurons link lysosomal 
+failure to ferroptosis. Nat. Neurosci. 24, 1020–1034 (2021). 
+38. Peidli, S. et al. scPerturb: harmonized single-cell perturbation data. Nat. 
+Methods 21, 531–540 (2024). 
+39. Chen, Y. & Zou, J. Simple and effective embedding model for single-cell biology 
+built from ChatGPT. Nat. Biomed. Eng. 9, 483–493 (2025). 
+40. Szklarczyk, D. et al. The STRING database in 2023: protein–protein association 
+networks and functional enrichment analyses for any sequenced genome of 
+interest. Nucleic Acids Res. 51, D638–D646 (2023). 
+41. The Gene Ontology Consortium. The Gene Ontology knowledgebase in 2023. 
+Genetics 224, iyad031 (2023). 
+42. Dempster, J. M. et al. Chronos: a cell population dynamics model of CRISPR 
+experiments that improves inference of gene fitness effects. Genome 
+Biol. 22, 343 (2021). 
+43. Chandrasekaran, S. N. Phenotypically active ORF and CRISPR consensus 
+profiles. Zenodo doi:10.5281/zenodo.14025602 (2024). 
+44. Kuleshov, M. V. et al. Enrichr: a comprehensive gene set enrichment analysis 
+web server 2016 update. Nucleic Acids Res. 44, W90–W97 (2016). 
+45. Benjamini, Y. & Hochberg, Y. Controlling the false discovery rate: a practical and 
+powerful approach to multiple testing. J. R. Stat. Soc. B 57, 289–300 (1995). 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+Figure legends 
+Fig. 1 | Overview of FusePert. 
+a, The cell encoder estimates the basal cell state (Ucell) from the mean expression of 
+control cells matched by cellular context and batch. 
+b, Prediction of post-perturbation expression. A multilayer perceptron transforms the 
+target vector, or the sum of both target vectors for a gene pair, into a shift that is 
+added to the basal cell state. The decoder predicts each gene’s expression from the 
+inner product of its readout vector and the resulting perturbed state. 
+c, Gene encoding by graph fusion. A multi-graph transformer refines Qwen3-
+Embedding-8B embeddings of NCBI gene descriptions on a union graph that records 
+which sources support each edge. Two projections map the unified representation 
+(Vunified) to a perturbation target vector (Vpert) and an expression readout vector 
+(Vreadout). 
+d, FusePert predicts responses to unseen single-gene perturbations, untested gene 
+pairs and perturbations in held-out cellular contexts. The fitted model also reweights 
+prior connections and supports perturbation-informed gene network inference. 
+ 
+ 
+Fig. 2 | Transcriptional responses to unseen single-gene perturbations. 
+a, Prediction accuracy and perturbation specificity across 12 single-gene perturbation 
+benchmarks. Scores are Pearson Δ, Pearson Δ Top-50 and centroid accuracy (CA), 
+averaged across five fits for models trained with multiple seeds. Dark green marks first 
+place and light green marks second and third place. n denotes the number of distinct 
+target genes in each dataset. 
+b, Per-target Pearson Δ and CA for 97 shared test targets in H1 cells. Each point plots 
+the FusePert score against the TxPert-2G score for one target. 
+c, Per-target Pearson Δ and CA for 272 shared test targets in K562 cells. In b and c, 
+red indicates a higher FusePert score, gray a higher TxPert-2G score and white a tie. 
+d, Retrieval of the correct perturbation in H1 and K562. For each predicted profile, 
+measured profiles are ranked by increasing Euclidean distance. Curves show the 
+percentage of predictions for which the correct perturbation falls within the indicated 
+top fraction. The diagonal denotes random ranking. 
+e, Measured and predicted changes in mean log-normalized expression relative to 
+matched controls after perturbation of CYCS in H1 (top) or RNMT in K562 (bottom). 
+Each panel shows the 15 genes with the largest absolute measured changes, 
+excluding the perturbed gene. Panels b–e show results for seed 2026. 
+ 
+ 
+Fig. 3 | Model ablations in K562 cells. 
+a, Prediction accuracy (Pearson Δ) and perturbation specificity (centroid accuracy, CA) 
+across six methods at training target coverage levels ranging from 5% to 100%. All 
+methods used the same training subsets and the same 272 test targets. The dashed 
+line in each plot marks the perturbed-mean score calculated from the full training set. 
+b, Pearson Δ and CA across model architectures, loss functions and control input 
+strategies. 
+c, Comparison of text embeddings, protein sequence embeddings and fixed random 
+vectors as initial gene features. 
+d, Pearson Δ and CA after shuffling Qwen embeddings among randomly selected 
+genes. 
+e, Comparison of prior graph combinations. We tested subsets of the four default 
+graphs and added either a co-expression graph or a protein sequence similarity graph 
+to the full set. 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+f, Pearson Δ and CA as increasing fractions of edges are rewired within each prior 
+graph. Across panels, model curves and bars show means across five fits; error bars 
+show sample standard deviations and points over bars show individual fits. Dashed 
+lines in b, c and e mark the corresponding scores for the full FusePert model. 
+ 
+ 
+Fig. 4 | Prediction of perturbation responses across cellular contexts. 
+a, Prediction accuracy and perturbation specificity across three held-out melanoma 
+culture conditions and four held-out cell lines. Scores are Pearson Δ, centroid 
+accuracy (CA) and Pearson Δ Top-50, averaged over the targets evaluated for each 
+method in one fit per context (seed 2026). Dark and light green mark the highest and 
+second-highest scores in each column, respectively. 
+b, Direction accuracy for the 50 genes with the largest absolute measured expression 
+changes per perturbation in held-out K562 cells. Bars show the mean percentage of 
+correct signs across 1,057 perturbations shared by all six methods. 
+c, Recovery of responsive genes for the same K562 perturbations, measured by 
+signed F1 and Jaccard scores. A hit requires an absolute change of at least 0.10 log-
+normalized units in both the predicted and measured profiles, with matching signs. 
+d, Pearson correlations with measured K562 responses for model predictions and for 
+direct transfer from another cell line. Gray boxes use the measured response to the 
+same perturbation in Jurkat, HepG2 or RPE1. In c and d, boxes span the interquartile 
+range (IQR), center lines mark medians and whiskers extend to the most extreme 
+values within 1.5 × IQR of the box. Three asterisks indicate Bonferroni-adjusted P < 
+0.001 (two-sided paired Wilcoxon signed-rank tests). 
+e, Measured and predicted Hallmark pathway responses to single-gene perturbations 
+in held-out K562 cells. Heatmaps show the 24 perturbations with the largest mean 
+squared measured responses across pathways and the 18 pathways with the greatest 
+measured variance across perturbations. Color indicates the mean expression change 
+across pathway genes on a common scale.  
+ 
+ 
+Fig. 5 | Transcriptional responses to paired gene perturbations. 
+a, Pearson Δ for the combination and gene holdouts in the Norman K562 CRISPRa 
+screen. The matching additive baseline sums the single-gene responses available 
+during training and substitutes the mean training response for any missing response. 
+b, Pearson’s r for non-additive residuals in the top 25% of pairs by non-additive 
+strength within each Seen group. Seen-0, Seen-1 and Seen-2 indicate how many 
+genes in a pair were perturbed individually during training. The non-additive residual is 
+Δ𝑎,𝑏−Δ𝑎−Δ𝑏. Pairs are ranked by their mean squared measured non-additive 
+residual. Correlations use the 50 genes with the largest absolute measured non-
+additive residuals per pair. 
+c, Non-additive residual correlations for all 69 gene-holdout pairs. Each point 
+represents one pair, averaged across five fits. Filled points mark the pairs selected in 
+b. 
+d, Expression changes relative to control after joint activation of CNN1 and UBASH3A 
+(Seen-0). For the ten genes with the largest absolute measured residuals, black bars 
+show the observed response, hatched bars the additive expectation and colored bars 
+the predictions. In a, b and d, model bars show means across five fits, points show 
+individual fits and error bars show sample standard deviations. 
+e, UMAP of perturbation profiles predicted by FusePert after training on all 236 
+measured conditions. The left panel shows these conditions colored by reference 
+phenotype. The right panel shows all 5,565 predicted profiles, including 5,329 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+unmeasured pairs, on the same map. The dashed outline marks candidate erythroid 
+clusters. C17 is annotated with the high erythroid marker signature previously reported 
+by GEARS.11 
+f, Gene Ontology biological processes enriched among genes predicted to decrease 
+in C6 (top) or increase in C18 (bottom). Bars show the five most enriched terms by 
+−log₁₀ of the Benjamini–Hochberg-adjusted P value. 
+ 
+ 
+Fig. 6 | Attention-based reweighting of prior networks in K562 cells. 
+a, Calculation of the neighborhood relative attention margin (NRAM).  
+b, Layer-wise contributions of the four prior sources and the bias term. Color and 
+values show the mean absolute component margin across non-self edges (seed 2026). 
+c, NRAM percentile ranks for 235,666 non-self edges grouped by prior support. Each 
+violin shows within-fit percentile ranks averaged across five fits. White lines mark 
+medians and dark bars span the interquartile range. Dots identify supporting sources 
+and numbers give edge counts. 
+d, Prior and reweighted connections among genes involved in heme synthesis, iron 
+metabolism and globin production. 
+e, Prior and reweighted connections among erythroid transcriptional regulators. In d 
+and e, colored lines on the left identify the sources supporting each edge. 
+f, Reweighted connections linking NFE2 to seven erythroid regulators and four globin 
+genes. Labels give mean signed NRAM across five fits. In d–f, blue and red edges 
+indicate positive and negative mean margins, respectively, and width indicates 
+magnitude. Solid edges had the same sign in all five fits and dashed edges had mixed 
+signs. 
+g, Expression of NFE2, globin genes and erythroid regulators after NFE2 knockdown 
+in the genome-wide K562 CRISPRi screen. Bars show batch-matched mean 
+expression. Error bars show 95% confidence intervals from paired bootstrap 
+resampling of 108 batches. One and two asterisks denote adjusted P < 0.05 and P < 
+0.01, respectively, and ns denotes adjusted P ≥ 0.05 (two-sided within-batch 
+permutation tests with Benjamini–Hochberg correction). 
+ 
+ 
+Fig. 7 | Perturbation-informed networks of transcriptional responses and 
+functional associations. 
+a, Construction of the directed response network from target-induced shifts and 
+readout vectors (FusePert-resp) and the undirected functional network from centered 
+unified gene vectors (FusePert-func). 
+b, Mean average precision for recovering response genes across 268 held-out K562 
+perturbations and 102 KnockTF transcription factors. Hatching identifies baselines 
+trained with perturbation labels. 
+c, Average precision for CORUM co-complex pairs (pooled) and BEELINE ChIP-seq 
+targets (mean across 158 factors). Asterisks identify CellOracle without motif 
+restriction and Inferelator without a prior edge matrix. 
+d, K562 prediction accuracy and specificity with Jurkat-derived networks added to the 
+four prior graphs. Points show five fits, bars and whiskers show means and sample 
+standard deviations, and dashed lines mark the four-prior model. 
+e, Connections between 43 perturbation groups and 33 functional modules. Edges 
+represent signed response scores centered by group and module. 
+f, Number of targets in each perturbation group, colored by training, validation, test or 
+unassayed status. 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+ 
+g, Network of similarities among the 33 functional modules, annotated by biological 
+program. 
+h, Uncentered group–module score versus mean module expression change. Each 
+point represents one group–module pair for held-out targets (top, 1,155 pairs with 
+measured responses) or unassayed targets (bottom, 1,419 pairs with predicted 
+responses). 
+i, Mean module responses for perturbation groups G9 and G37 by split. 
+j, Module responses for eight individual G9 targets. In i and j, colors show measured 
+changes for assayed targets and predicted changes for unassayed targets. 
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773655
+doi: 
+bioRxiv preprint 
+
+
+GATA1
+GATA2
+TAL1
+LMO2
+LDB1
+CBFA2T3
+RUNX1
+MYB
+KLF1
+NFE2
+ZFPM1
+c
+MYC: This gene is a proto-oncogene and
+encodes a nuclear phosphoprotein that plays a
+role in cell cycle progression, apoptosis and
+cellular transformation. non-AUG (CUG) and a
+downstream AUG start site, resulting in the
+production of two isoforms with distinct N-
+termini.
+EGFR: The protein encoded by this gene is a
+transmembrane glycoprotein that is a member
+of the protein kinase superfamily. cytokine
+storm which contributes to a severe form of
+Coronavirus
+Disease
+2019
+(COVID-19)
+resulting
+from
+infection
+with
+severe
+acute
+respiratory
+syndrome
+coronavirus-2
+(SARS-
+CoV-2).
+TP53: This gene encodes a tumor suppressor
+protein
+containing
+transcriptional
+activation,
+DNA binding, and oligomerization domains. …
+Additional isoforms have also been shown to
+result from the use of alternate translation
+initiation
+codons
+from
+identical
+transcript
+variants (PMIDs: 12032546, 20937277).
+Qwen3
+Gene descriptions from NCBI
+Text embedding  
+LLM
+LLM-derived embedding
+Genes
+Protein association 
+graph (STRING)
+Functional similarity 
+graph (GO)
+Co-dependency graph 
+(DepMap)
+Morphological similarity 
+graph (JUMP)
+Provenance-preserving 
+union graph
+a
+Basal cell state encoder
+STRING
+GO
+DepMap
+JUMP
+1
+1
+0
+0
+1
+1
+1
+1
+0
+0
+1
+0
+Batch-matched 
+control expression
+Ucell
+d
+b
+Unseen single-gene 
+(or paired gene) perturbations
+Cross-context 
+prediction
+Perturbation-informed 
+gene network inference
+Decoder (perturbation response prediction)
+Ucell
+Vpert
+Vreadout
+MLP
+Perturbed gene 
+expression
+Genes
+Train
+Predict
+?
+Biological prior
+reweighting
+?
+Multi-graph transformer layer × 4
+Edge 
+weight
+Q
+K
+V
+Gene encoder via 
+graph fusion network
+Biological prior network
+with LLM embeddings
+Vpert
+Vreadout
+Vunified
+Role-specific gene embeddings
+sij = ∑
+r∈𝒢
+[
+(qi ⊙kj)Te(r)
+ij
+√dh
++ b(r)
+ij ] + sbias
+ij
+𝒢= {STRING, GO, DepMap, JUMP}
+
+
+Adamson
+(n = 89)
+Tian (CRISPRa)
+(n = 100)
+Tian (CRISPRi)
+(n = 184)
+Frangieh (Co-culture)
+(n = 248)
+Frangieh (IFNγ)
+(n = 248)
+Frangieh (Control)
+(n = 248)
+Method
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+FusePert
+0.585
+0.738
+0.707
+0.524
+0.542
+0.700
+0.512
+0.559
+0.815
+0.191
+0.502
+0.356
+0.362
+0.502
+0.645
+0.374
+0.509
+0.726
+FusePert-2G
+0.582
+0.708
+0.701
+0.515
+0.535
+0.698
+0.513
+0.557
+0.813
+0.192
+0.493
+0.353
+0.345
+0.494
+0.616
+0.375
+0.507
+0.724
+TxPert-2G
+0.503
+0.638
+0.606
+0.458
+0.522
+0.651
+0.490
+0.545
+0.774
+0.156
+0.439
+0.293
+0.279
+0.426
+0.490
+0.315
+0.436
+0.633
+scLAMBDA
+0.492
+0.625
+0.598
+0.478
+0.513
+0.630
+0.473
+0.561
+0.674
+0.166
+0.518
+0.245
+0.350
+0.511
+0.547
+0.316
+0.502
+0.586
+GEARS
+0.258
+0.615
+0.383
+0.298
+0.520
+0.515
+0.230
+0.548
+0.456
+0.085
+0.458
+0.195
+0.121
+0.437
+0.255
+0.127
+0.441
+0.359
+Scouter
+0.426
+0.645
+0.546
+0.416
+0.499
+0.561
+0.467
+0.563
+0.767
+0.101
+0.502
+0.186
+0.224
+0.511
+0.448
+0.236
+0.506
+0.580
+scGPT
+0.382
+0.594
+0.603
+0.355
+0.514
+0.533
+0.325
+0.546
+0.635
+0.083
+0.519
+0.280
+0.177
+0.513
+0.485
+0.203
+0.521
+0.638
+Ahlmann-Eltze linear
+0.367
+0.548
+0.536
+0.510
+0.536
+0.672
+0.520
+0.543
+0.783
+0.169
+0.514
+0.329
+0.328
+0.507
+0.572
+0.323
+0.522
+0.655
+Perturbed mean
+0.426
+0.485
+0.568
+0.539
+0.521
+0.702
+0.534
+0.543
+0.795
+0.188
+0.510
+0.318
+0.374
+0.504
+0.589
+0.388
+0.518
+0.703
+Frangieh (Combined)
+(n = 248)
+VCC2025 (H1)
+(n = 300)
+Replogle (K562)
+(n = 1,087)
+Nadig (Jurkat)
+(n = 1,491)
+Replogle  (RPE1)
+(n = 1,543)
+Nadig (HepG2)
+(n = 1,653)
+Method
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+FusePert
+0.303
+0.498
+0.562
+0.339
+0.628
+0.483
+0.605
+0.855
+0.781
+0.495
+0.753
+0.687
+0.650
+0.770
+0.792
+0.434
+0.768
+0.604
+FusePert-2G
+0.306
+0.498
+0.570
+0.334
+0.626
+0.483
+0.597
+0.846
+0.772
+0.486
+0.740
+0.677
+0.640
+0.737
+0.786
+0.426
+0.750
+0.593
+TxPert-2G
+0.253
+0.444
+0.475
+0.208
+0.510
+0.318
+0.569
+0.737
+0.724
+0.482
+0.664
+0.644
+0.639
+0.658
+0.760
+0.442
+0.658
+0.585
+scLAMBDA
+0.090
+0.512
+0.147
+0.183
+0.554
+0.250
+0.527
+0.737
+0.664
+0.450
+0.650
+0.594
+0.636
+0.681
+0.757
+0.404
+0.667
+0.524
+GEARS
+0.105
+0.432
+0.263
+0.074
+0.493
+0.195
+0.295
+0.614
+0.496
+0.257
+0.552
+0.441
+0.496
+0.579
+0.725
+0.282
+0.566
+0.460
+Scouter
+0.099
+0.511
+0.310
+0.130
+0.567
+0.189
+0.401
+0.730
+0.547
+0.359
+0.638
+0.525
+0.522
+0.653
+0.680
+0.335
+0.628
+0.470
+scGPT
+0.140
+0.516
+0.441
+0.163
+0.570
+0.308
+0.372
+0.633
+0.481
+0.322
+0.569
+0.456
+0.562
+0.579
+0.685
+0.344
+0.571
+0.488
+Ahlmann-Eltze linear
+0.281
+0.511
+0.508
+0.160
+0.513
+0.280
+0.424
+0.584
+0.573
+0.408
+0.538
+0.550
+0.615
+0.561
+0.737
+0.395
+0.532
+0.529
+Perturbed mean
+0.316
+0.511
+0.537
+0.181
+0.504
+0.289
+0.391
+0.529
+0.560
+0.396
+0.500
+0.542
+0.611
+0.507
+0.731
+0.384
+0.491
+0.522
+PΔ: Pearson Δ of all genes      CA: Centroid accuracy      PΔ50: Pearson Δ of top-50 genes ranked by absolute observed expression change
+a
+b
+c
+d
+VCC2025 (H1)
+96 test, 300 references
+Correct-match rate (%)
+20
+100
+60
+40
+80
+0
+40
+Top-ranked reference fraction (%)
+Replogle (K562)
+272 test, 1087 references
+Correct-match rate (%)
+0
+20
+100
+60
+40
+80
+0
+20
+60
+80
+100
+SNHG29
+HIST1H1C
+SNHG5
+ZFAS1
+RPL28
+RPS12
+RPL12
+HIST1H2BJ
+GAS5
+RPLP1
+RPS4X
+RPL13A
+SNHG6
+MRPL40
+HIST1H4C
+-0.5
+0.0
+0.5
+1.0
+Change in expression relative to control after RNMT perturbation in Replogle (K562)
+SLC7A11
+-0.2
+STC2
+MT-ND4
+PLAAT3
+PSAT1
+MT-ATP6
+SERPINB9
+PCK2
+TMEM64
+MT-CO2
+SFRP1
+DDIT4
+IFRD1
+HMGCS1
+VIM
+-0.1
+0.0
+0.1
+0.2
+0.3
+Change in expression relative to control after CYCS perturbation in VCC2025 (H1)
+True
+FusePert
+TxPert-2G
+scLAMBDA
+Perturbed mean
+e
+VCC2025 (H1)
+Pearson Δ
+FusePert
+TxPert-2G
+-0.5
+0.0
+0.5
+1.0
+-0.5
+0.0
+1.0
+0.5
+Centroid accuracy
+0.0
+TxPert-2G
+0.0
+0.2
+0.8
+1.0
+0.2
+0.4
+0.8
+0.6
+0.6
+0.4
+1.0
+Replogle (K562)
+Centroid accuracy
+TxPert-2G
+0.0
+0.2
+0.8
+1.0
+0.6
+0.4
+Pearson Δ
+TxPert-2G
+0.0
+0.5
+1.0
+0.0
+1.0
+0.5
+0.0
+0.2
+1.0
+0.4
+0.8
+0.6
+
+
+a
+Training perturbation genes retained
+Pearson Δ
+0.2
+0.6
+0.4
+Training perturbation genes retained
+Centroid accuracy
+FusePert
+TxPert-2G
+scLAMBDA
+Scouter
+scGPT
+GEARS
+b
+c
+e
+d
+f
+Gene embedding source
+0
+0.60
+0.59
+0.61
+0.84
+0.86
+0.85
+Llama
+GenePT
+KaLM
+ProtT5
+ESM-2
+Fixed random
+Protein sequence embeddings
+Pearson Δ
+Centroid accuracy
+0
+0.60
+0.59
+0.61
+0.84
+0.86
+STRING
+STRING
++ GO
+FusePert
+- JUMP
+FusePert
+- DepMap
+FusePert
++ coexpr.
+FusePert
++ ESM-2
+Graph combination
+Graph edge rewiring
+0.60
+0.50
+0.75
+0.80
+0.85
+Module ablation
+Loss ablation
+0
+0.60
+0.55
+0.84
+0.86
+Control input strategy
+Gene embedding permutation
+0
+100  (%)
+80
+60
+40
+20
+10
+0.60
+0.59
+0.61
+0.84
+0.86
+5
+100 (%)
+80
+60
+40
+20
+10
+5
+100 (%)
+80
+60
+40
+20
+10
+0.5
+0.7
+0.8
+0.6
+Random cell 
+from same batch
+Random cell
+No graph
+fusion
+Trainable gene
+embedding
+MLP
+decoder
+No recon.
+loss
+No delta 
+cosine loss
+No top-50
+loss
+No target
+loss
+NB →MSE
+0
+0.60
+0.50
+0.75
+0.80
+0.85
+0
+0.61
+0.60
+0.85
+0.86
+0.87
+0
+100  (%)
+80
+60
+40
+20
+10
+LLM text embeddings
+
+
+Control
+Method
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+PΔ
+CA
+PΔ50
+FusePert
+0.227 0.665 0.602 0.329 0.630 0.590 0.182 0.618 0.376 0.475 0.895 0.718 0.361 0.782 0.613 0.374 0.628 0.569 0.344 0.778 0.585
+TxPert-2G
+0.039 0.446 0.015 0.109 0.431 0.173 0.079 0.447 0.166 0.388 0.705 0.555 0.279 0.605 0.434 0.232 0.540 0.343 0.291 0.582 0.484
+scLAMBDA
+0.035 0.508 0.164 0.032 0.497 0.102 -0.002 0.506 0.044 0.273 0.629 0.405 0.198 0.594 0.319 0.126 0.597 0.217 0.211 0.595 0.360
+GEARS
+0.099 0.448 0.318 0.108 0.427 0.229 0.065 0.424 0.141 0.265 0.552 0.411 0.189 0.521 0.352 0.223 0.505 0.463 0.172 0.512 0.368
+Scouter
+0.008 0.547 0.077 0.027 0.530 0.108 0.008 0.541 0.060 0.229 0.710 0.334 0.149 0.637 0.259 0.123 0.578 0.244 0.071 0.595 0.112
+scGPT
+-0.002 0.527 0.084 0.039 0.517 0.113 -0.009 0.531 0.037 0.212 0.748 0.299 0.135 0.650 0.243 0.170 0.590 0.326 0.124 0.624 0.215
+a
+IFNγ
+Co-culture
+Jurkat
+RPE1
+HepG2
+K562
+Held-out context:
+Frangieh (cross-condition)
+Replogle & Nadig (cross-cell type)
+PΔ: Pearson Δ of all genes     CA: Centroid accuracy     PΔ50: Pearson Δ of top-50 genes ranked by absolute observed expression change
+b
+Response gene recovery
+c
+d
+Direction accuracy of top-response genes
+0
+40%
+20%
+60%
+80%
+100%
+Jaccard index
+0
+0.2
+0.1
+0.3
+0.5
+0.4
+0
+0.2
+0.1
+0.3
+0.6
+0.7
+0.5
+0.4
+F1 score
+FusePert
+TxPert-2G
+scLAMBDA
+GEARS
+Scouter
+scGPT
+Source
+observed
+Pearson correlation with observed K562 response
+Jurkat-shared perturbations
+-0.2
+0.2
+0
+0.4
+0.8
+1.0
+0.6
+n = 661
+HepG2-shared perturbations
+-0.2
+0.2
+0
+0.4
+0.8
+1.0
+0.6
+n = 668
+RPE1-shared perturbations
+-0.2
+0.2
+0
+0.4
+0.8
+1.0
+0.6
+n = 652
+e
+CHMP3
+EIF2S1
+HSPA9
+PHB2
+GATA1
+MED9
+MED30
+MED12
+MED17
+MED7
+MED4
+MED21
+SUPT5H
+SUPT6H
+SRSF3
+SFPQ
+SNRPF
+SNRPD1
+SNRPD3
+SNRPE
+SF3B2
+SNRPA1
+SLU7
+CHMP3
+EIF2S1
+HSPA9
+PHB2
+GATA1
+MED9
+MED30
+MED12
+MED17
+MED7
+MED4
+MED21
+SUPT5H
+SUPT6H
+SRSF3
+SFPQ
+SNRPF
+SNRPD1
+SNRPD3
+SNRPE
+SF3B2
+SNRPA1
+SLU7
+AQR
+MYC targets V1
+MYC targets V2
+E2F targets
+G2M checkpoint
+Oxidative phosphorylation
+mTORC1 signaling
+Unfolded protein response
+Reactive oxygen species
+Fatty acid metabolism
+Glycolysis
+UV response up
+DNA repair
+Adipogenesis
+Cholesterol homeostasis
+Heme metabolism
+Protein secretion
+Interferon alpha response
+TNF-α signaling via NF-κB
+MYC targets V1
+MYC targets V2
+E2F targets
+G2M checkpoint
+Oxidative phosphorylation
+mTORC1 signaling
+Unfolded protein response
+Reactive oxygen species
+Fatty acid metabolism
+Glycolysis
+UV response up
+DNA repair
+Adipogenesis
+Cholesterol homeostasis
+Heme metabolism
+Protein secretion
+Interferon alpha response
+TNF-α signaling via NF-κB
+0.08
+0.04
+0
+-0.04
+-0.08
+Mean
+gene delta
+(log1p)
+AQR
+True
+FusePert
+TxPert-2G
+scLAMBDA
+
+
+MAP2K3
+MAP2K6
+KLF1
+HOXA13
+HOXC13
+FOXA3
+CEBPA
+CEBPE
+SPI1
+ETS2
+MAPK1
+CDKN1A
+CDKN1C
+PTPN1
+IRF1
+SET
+CKS1B
+IKZF3
+PRDM1
+S1PR2
+TMSB4X
+TBX3
+(MAP2K3, MAP2K6)
+(KLF1, MAP2K6)
+(CEBPA, CEBPE)
+(ETS2, MAPK1)
+(CDKN1A, CDKN1B)
+(FOXA1, FOXA3)
+(FOXA3, HOXB9)
+(PTPN12, UBASH3B)
+(CBL, PTPN12)
+(IRF1, SET)
+(IKZF3, MAPK1)
+(S1PR2, SGK1)
+(CBARP, TGFBR2)
+IER5L
+BPGM
+CLDN6
+(FOSB, OSR2)
+(DUSP9, IGDCC3)
+(FEV, ISL2)
+LHX1
+LYL1
+NIT1
+PTPN13
+RHOXF2
+TBX2
+TP73
+(BPGM, ZBTB1)
+(SNAI1, ZBTB10)
+a
+FusePert
+TxPert-2G
+scLAMBDA
+GEARS
+Scouter
+scGPT
+Matching 
+additive
+b
+0.6
+0.8
+1.0
+Combination holdout
+(n = 31 pairs)
+Gene holdout
+(n = 69 pairs)
+Pearson Δ
+0
+0.2
+0.4
+Prediction performance by holdout strategy
+Seen-0
+(3 of 10 pairs)
+Seen-1
+(11 of 43 pairs)
+Seen-2
+(4 of 16 pairs)
+Top 25% of pairs by non-additive strength
+Pearson’s r for
+non-additive residuals
+0
+0.2
+0.4
+0.6
+0.8
+1.0
+-0.2
+c
+Pearson’s r for non-additive residuals 
+(all 69 test pairs)
+FusePert
+TxPert-2G
+scLAMBDA
+GEARS
+Scouter
+scGPT
+0
+0.25 0.50 0.75 1.00
+-0.25
+-0.50
+-0.75
+Top 25% by non-additive strength
+Other pairs
+d
+Observed, additive and predicted responses to CNN1 + UBASH3A (Seen-0)
+Expression change
+vs. control
+0
+2
+1
+ALAS2
+HBG2
+SLC25A37
+HBG1
+GYPB
+BLVRB
+GYPA
+SRM
+HBZ
+ERVH-3
+True
+Additive (CNN1 + UBASH3A)
+e
+GO enrichment of C6 downregulated genes
+f
+Candidate 
+erythroid
+High erythroid 
+marker expression 
+(reported by GEARS)
+Energy 
+Metabolism-low 
+signature
+Interferon
+-response 
+signature
+Measured perturbations
+(236 conditions)
+Predicted perturbation landscape
+(5,565 total; 5,329 unmeasured combinations)
+Pro-growth
+G1 cell cycle
+Pioneer factors
+Erythroid
+Granulocyte apoptosis
+Megakaryocyte
+Unassigned
+Representative conditions in C6:
+SET; MAP3K21 + SET; CKS1B + KIF2C
+Proton-driven ATP synthesis
+Cellular respiration
+ADP catabolism
+Glycolysis
+Pyridine nucleotide catabolism
+0
+1
+2
+3
+4
+GO enrichment of C18 upregulated genes
+Representative conditions in C18:
+IRF1; IRF1 + PLK4; IRF1 + MAP4K5
+Cellular cytokine response
+Cytokine response
+Promotion of cytokine production
+IFN-β response
+Type II IFN response
+0
+1
+2
+3
+4
+-log10(BH-adjusted P-value)
+
+
+a
+b
+c
+Replogle (K562) (seed2026)
+Transformer layer
+0
+1
+Mean
+|NRAM|
+d
+Subnetwork of heme, iron and globin-associated genes
+STRING
+GO
+DepMap
+JUMP
+Same sign 
+across all 
+5 seeds
+Mixed signs 
+across 
+seeds
+Mean
+signed
+NRAM
+FusePert-reweighted network
+HBA1
+HBG1
+HBG2
+ALAS1
+ALAS2
+HMBS
+UROS
+UROD
+PPOX
+FECH
+ABCB10
+SLC25A37
+TFRC
+FTL
+FTH1
+HBA1
+HBG1
+HBG2
+ALAS1
+ALAS2
+HMBS
+UROS
+UROD
+PPOX
+FECH
+ABCB10
+SLC25A37
+TFRC
+FTL
+FTH1
+Biological prior
+e
+GATA1
+GATA2
+TAL1
+LMO2
+LDB1
+CBFA2T3
+RUNX1
+MYB
+KLF1
+NFE2
+ZFPM1
+GATA1
+GATA2
+TAL1
+LMO2
+LDB1
+CBFA2T3
+RUNX1
+MYB
+KLF1
+NFE2
+ZFPM1
+Subnetwork of erythroid transcriptional regulators
+FusePert-reweighted network
+Biological prior
+f
+g
+Mean expression
+0
+Other globin
+Erythroid regulators
+Target
+γ-globin 
+ns
+ns
+ns
+ns
+ns
+ns
+ns
+**
+**
+*
+1.5
+1.0
+0.5
+Control
+NFE2 KD
+NFE2 HBG1 HBG2 HBA1 HBD
+HBZ GATA1 MYB LMO2 KLF1
+LMO2
++0.41
+KLF1
++0.19
+RUNX1
++0.15
+GATA2
++0.13
+TAL1
+-0.09
+HBG1
++0.72
+GATA1
++0.33
+ZFPM1
+-0.21
+HBG2
++0.75
+HBD
++0.29
+HBQ1
++0.16
+Globin family
+Erythroid regulators
+STRING
+GO
+DepMap
+JUMP
+0
+100
+75
+50
+25
+Mean NRAM percentile
+#Edges
+66,902
+44,737
+79,383
+28,252
+8,748
+2,861
+887
+519
+227
+393
+2,163
+276
+97
+13
+208
+Provenance-preserving 
+union graph
+j
+i
+k
+m
+STRING
+GO
+DepMap
+JUMP
+1
+1
+0
+0
+1
+1
+1
+1
+1
+0
+0
+1
+Multi-Graph
+Transformer
+STRING GO DepMap JUMP
+Bias
+1.2
+0.6
+0
+0
+0.3
+0.6
+0.8
+0.2
+0.3
+0.2
+0.8
+0
+0
+0.1
+0.2
+j
+i
+k
+m
+Softmax
+Attention weights
+Neighborhood Relative Attention Margin 
+(NRAM)
+0.5
+0.2
+-0.1
+-0.2
+0.1
+Mean
+0.7
+0.4
+0.1
+0.2
+0.2
+STRING
+GO
+DepMap
+JUMP
+Bias
+L1
+L2
+L3
+L4
+0.294 0.949 0.230 0.218
+0.099 0.614 0.675 0.856
+0.216 0.478 0.203 0.927
+0.087 0.238 0.138 0.254
+0.279 0.414 0.372 0.606
+-1.1
+1.1
+0
+NFE2
+attij
+attik
+attim
+pij
+pik pim
+NRAMij
+
+
+G3
+G4
+G5
+G6
+G7
+G8
+G9
+G10
+G11
+G13
+G14
+G15
+G17
+G19
+G20
+G22
+G23
+G29
+G31
+G32
+G35
+G41
+G42
+G1
+G16
+G25
+G18
+G21
+G24
+G27
+G28
+G30
+G33
+G34
+G36
+G37
+G38
+G43
+G2
+G12
+G26
+G40
+G39
+Vreadout
+Vpert
+Functional association network
+(FusePert-func)
+Perturbation-response network
+(FusePert-resp)
+a
+b
+c
+CORUM co-complex pairs
+0.05
+0
+0.15
+0.10
+FusePert-func
+Pearson
+DCD-FG
+PSGRN
+CS-CORE
+SparseRC
+SDCD
+FusePert-resp
+PACER
+GPO-VAE
+Global AP
+BEELINE ChIP-seq (n = 158)
+0.02
+0
+0.06
+0.04
+FusePert-func
+Pearson
+CS-CORE
+CellOracle*
+GRNBoost2
+FusePert-resp
+SparseRC
+PSGRN
+DCD-FG
+Inferelator*
+Macro-AP
+GPO-VAE
+PACER
+SDCD
+d
+e
+Perturbation Groups 
+(G1-G43):
+Leiden clustering from Vpert
+Including unassayed 
+perturbations? 
+- D-SPIN
+- FusePert
+Gene Modules (M1-M33):
+Leiden clustering from FusePert-func
+Linkages between 
+Groups and Modules:
+Normalized from FusePert-resp
+Activation
+Repression
+0
+Perturbation genes
+100
+G1
+G5
+G10
+G15
+G20
+G25
+G30
+G35
+G40
+300
+200
+Train
+Val
+Test
+Unassayed
+f
+g
+i
+Train (n = 54)
+Val (n = 6)
+Test (n = 15)
+Unassayed (n = 131)
+Train (n = 22)
+Val (n = 4)
+Test (n = 8)
+Unassayed (n = 16)
+G9
+G37
+TIMM44
+HSPA9
+PAM16
+GRPEL1
+TIMM17A
+TOMM7
+CHCHD3
+SLC25A4
+Train
+(Observed)
+Test
+(Observed)
+Unassayed
+(Predicted)
+M1
+M2
+M3
+M4
+M5
+M6
+M7
+M8
+M9
+M10
+M11
+M12
+M13
+M14
+M15
+M16
+M17
+M18
+M19
+M20
+M21
+M22
+M23
+M24
+M25
+M26
+M27
+M28
+M29
+M30
+M31
+M32
+M33
++0.3
+0
+-0.3
+Mean expression difference
+j
+h
+Mean difference
+Mean difference
+Test genes (observed) 
+Unassayed genes (predicted)
+FusePert-resp score
+𝜌= 0.958
+n = 1,419 pairs
+𝜌= 0.788
+n = 1,155 pairs
+-0.2
+-0.08 -0.04
+0
+0.04
+0.08
+-0.1
+0.1
+0
+0.1
+0
+-0.1
+-0.2
+-0.08 -0.04
+0
+0.04
+0.08
+Prior graph transfer (Jurkat → K562)
++ FusePert-resp
++ FusePert-func
+Both
+0
+0.60
+0.61
+0.62
+0.85
+0.86
+0.87
+Pearson Δ
+Centroid accuracy
+Metabolism &
+Translation 
+(M1-M6)
+RNA & ribosomes
+(M9-M16)
+Mixed
+(M17-M19)
+Organelles & trafficking
+(M20-M26)
+Replication & 
+cell cycle
+(M7, M8) 
+Chromatin & transcription
+(M27-M33)
+KnockTF 2.0 (K562) (n = 102)
+0.01
+0
+0.03
+0.02
+FusePert-resp
+GPO-VAE
+PSGRN
+FusePert-func
+PACER
+Pearson
+SDCD
+DCD-FG
+SparseRC
+CS-CORE
+Unseen perturbations (n = 268)
+0.05
+0
+0.20
+0.10
+0.15
+FusePert-resp
+PSGRN
+DCD-FG
+Pearson
+FusePert-func
+SparseRC
+CS-CORE
+PACER
+SDCD
+GPO-VAE
+Macro-AP
+Use perturbation labels
+No perturbation labels
+Vunified
+Signed 
+cosine similarity
+Pairwise cosine similarity

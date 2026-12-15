@@ -1,0 +1,1325 @@
+ 
+ 
+1 
+EPPT: Combining foundation models with database knowledge 
+to predict the cellular effect of chemical perturbations 
+ 
+Rufus H. Daw1,2 and Magnus Rattray1,2,3# 
+ 
+1Division of Informatics, Imaging and Data Sciences, The University of Manchester, 
+Manchester, M13 9PL, United Kingdom 
+2Medical Research Council Centre of Research Excellence in Exposome Immunology, The 
+University of Manchester, Manchester, M13 9PL, United Kingdom 
+3CRUK Manchester Institute, The University of Manchester, Wilmslow Road, Manchester 
+M20 4BX, United Kingdom 
+ 
+Keywords: single-cell, foundation model, perturbation, exposome 
+ 
+#To whom correspondence should be addressed: 
+Email: magnus.rattray@manchester.ac.uk
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+2 
+Abstract 
+Accurate prediction of the cellular response to chemical perturbation is an open problem. Methods, 
+ranging from task-specific methods to fine-tuned single cell foundation models (FMs), have seen 
+increasing success but continue to inaccurately infer gene expression following perturbation. Biological 
+priors can improve perturbation response prediction, yet their integration with single cell FMs remains 
+underexplored. The Exposome, the sum of environmental exposures an individual experiences over 
+their life-course, poses a complex prediction challenge as it encapsulates multifactorial, dose varying, 
+and temporarily sensitive chemical perturbations. Despite this, cellular chemical exposure lends itself 
+towards perturbation modelling techniques. Here we introduce Exposome Perturbation Post-Trainer 
+(EPPT), a cell type and perturbation-aware model-fusion trainable framework designed to predict gene 
+expression level changes in single cells. Our results show that EPPT delivers state-of-the-art unseen-
+drug perturbation prediction across distinct cellular contexts, surpassing machine learning baselines as 
+well as established and current state-of-the-art chemical perturbation prediction methods. EPPT’s 
+attribution analysis provides a proof of concept for examining how grouped perturbation information 
+contributes to predicted gene expression responses. Together, EPPT provides a computational 
+foundation for future single cell studies of the chemical exposome, with the potential to identify 
+exposure-associated genes and cellular responses for experimental investigation. 
+1. Introduction 
+ 
+ 
+ 
+Recent advancements in perturbation technologies, such as genetic knockout or small molecule 
+exposure, offer targeted methods of generating gene level representations of cellular perturbations [1-
+4]. Datasets generated via these methods, often at the transcriptomic level [5], have accelerated the 
+development of computational models that capture combined representations of perturbation effect, 
+the cellular state, and their relationship at bulk [6], and single cell resolutions [7]. Accurately capturing 
+the mechanisms by which perturbations imprint upon gene functions and regulatory networks 
+provides mechanistic insight into general cellular function, in addition to the cell’s perturbation 
+response [5]. Such information is particularly useful in the context of drug discovery, where prediction 
+of off-target effects and cellular toxicity can streamline therapeutic development [8, 9].  
+Cellular perturbation modelling also offers a promising approach to studying the Exposome [10]. The 
+Exposome is defined as the sum of environmental exposures an individual experiences over their life-
+course [11, 12], and is comprised of various factors, including those that are physical, biological, and 
+chemical [13]. We see cellular perturbation modelling as a useful approach to understanding the effects 
+that chemical exposures can have on gene expression, gene regulatory networks, and generalised 
+biological and/or inflammatory responses within human cells and tissues [14-17]. However, the 
+characterisation of chemical exposure perturbation poses a particularly complex problem. Within the 
+exposome, contextual factors and potential confounders complicate the interpretation of individual 
+perturbation effects. Specifically, most real-life exposures occur concurrently, with differential temporal 
+ordering, at varying doses [11]. Additionally, the constituent parts of even well-known exposures 
+(wood smoke, phthalates, volatile organic compounds) are not yet fully characterised [18]. Despite this, 
+better understanding of the mechanisms by which chemical exposures drive cell toxicity, inflammation, 
+and pathology is needed, arguably addressable via perturbation modelling. 
+Deep learning methods for perturbation prediction have taken on multiple technical forms over time. 
+Assuming an ‘encode’ – perturbation shift – ‘decode’ paradigm, initial task specific models applied 
+latent representations of a given perturbation to control cell embeddings, be it the learned difference in 
+embeddings between treatment and control groups [19], or the application of jointly learned 
+perturbation embeddings to control embeddings [7]. Later methods, such as GEARS, incorporated 
+knowledge graphs to inform gene level perturbation embeddings and predict transcriptome-wide 
+expression changes [20], whilst methods such as chemCPA sought to predict cell level gene expression 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+3 
+responses by integrating drug molecular structure [21]. More recently, task specific models have 
+improved by moving toward distributional generative approaches [22, 23]. For example, scBalFlow 
+uses conditional flow matching to predict cellular chemical perturbation effects [24]. By decoupling 
+response strength estimation from the flow matching process, scBalFlow prevents weak or null signals 
+in perturbation screens from obscuring strong transcriptional shifts, resulting in improved prediction 
+performance. 
+With the advent of transformer architectures [25], and sufficient single cell sequencing data to supply 
+them [26], foundation models (FMs) such as scGPT, Geneformer and scFoundation demonstrated 
+promise in perturbation prediction [27-29]. Notably, these models were not built to exclusively perform 
+perturbation prediction but could be adapted when paired with task specific fine-tuning and/or 
+prediction components. Despite these developments many existing FMs and task-specific models fail 
+to outperform simple linear models [30]. Although this may be partly attributed to the type of metric 
+used to calculate model efficacy, rather than all recent models being poor predictors [31], the 
+performance of current models still leaves much scope for improvement. Amelioration of poor FM 
+performance and advancement in perturbation prediction cannot simply be achieved through adding 
+more data, since transformer-based single cell FMs, unlike their language and vision model 
+counterparts [32], do not consistently improve with scale [26].  
+Prediction accuracy can be improved via the inclusion of biological (particularly interactome-
+associated) priors, FM fine-tuning, and/or model fusion. Models such as GenBio’s STRING GNN – kNN 
+pipeline and GEARS establish the value that biologically motivated priors can bring [20, 33].  Moreover, 
+GenBio’s ‘Full Fusion’ model further demonstrates that combining heterogeneous pretrained FM 
+representations across modalities can improve prediction over unimodal representations. Recent work 
+by Bai et al., (2026) shows that frozen FM embeddings accompanied by attention restricting biological 
+priors (Gene-Ontology, GNN-embedded perturbation conditions) exceed both linear model baselines 
+and GEARS-based methods at predicting gene level perturbations. Indeed, PertAdapt and GenBio’s 
+work suggest that the creation of frameworks that provide contextual biological priors to pre-existing 
+FMs is a viable mechanism to improve cellular perturbation prediction [33, 34]. 
+The integration of multiple FM representations with biological priors remains underexplored in 
+chemical perturbation response prediction. We hypothesise that combining these sources of 
+information can improve prediction by providing richer biological context. To test this hypothesis, we 
+have developed Exposome Perturbation Post-Trainer (EPPT), a trainable, cell type- and perturbation-
+aware model-fusion framework that predicts gene expression level changes for individual cells.  
+2. Results 
+2.1 EPPT framework architecture 
+EPPT integrates frozen FM embeddings to provide single cell queries and contextual gene 
+representations (Figure 1A). Because the fusion architecture operates on precomputed embeddings, 
+this allows for alternative FMs to be used. Here we use scGPT to generate cell level embeddings from 
+single cell RNA sequencing data, while BulkFormer provides contextual gene level embeddings from 
+bulk RNA sequencing data [27, 35]. Interactome priors are incorporated through frozen gene 
+embeddings generated by GNNs trained on protein association networks from STRING DB, and 
+transcription factor-gene relationships from TRRUST v2, using a pipeline adapted from GenBio’s 
+STRING GNN codebase [33, 36, 37]. Each gene embedding in the union of GNN gene sets is 
+concatenated with its corresponding BulkFormer embedding. These concatenated embeddings are then 
+projected to generate attention keys and values (see Methods). Batched single cell embeddings supply 
+the query, where a user-specified metadata label associates each cell with its matching interactome/bulk 
+RNA sequencing context. In EPPT’s current configuration this label is the cell type or cell line. Coarser 
+cell type labels can also be used, provided that corresponding contextual embeddings are supplied. 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+4 
+ 
+A known challenge in perturbation-response prediction is accounting for the imbalance between 
+perturbation sensitive and insensitive genes [34]. To incorporate prior knowledge of perturbation–gene 
+associations, EPPT uses chemical specific gene lists derived from literature curated interactions in the 
+Comparative Toxicogenomics Database (CTD). Gene list membership determines the additive bias 
+applied to each gene’s attention logit prior to softmax. The biases account for gene list size and include 
+a shared learnable parameter (learned 𝛼) that adjusts the relative attention to listed and unlisted genes. 
+Together, this provides a soft perturbation prior over attention weights for the concatenated biological 
+embeddings, while still allowing genes outside of the CTD lists to contribute to model prediction.  
+The attention output generated is a cell- and perturbation-conditioned context vector, combining gene 
+representations according to the cell query and the perturbation’s CTD bias. A residual representation 
+formed from the summation of attention output and the original encoded single cell query is passed 
+through a fusion multi-layer perceptron (MLP) and output head to generate a log2 fold change (LFC) 
+prediction per gene (See Methods). Together, EPPT provides a post-training framework that 
+incorporates perturbation-relevant biological priors to contextualise foundation model embedding 
+information, with the intent to accurately predict gene expression changes at the single cell level.  
+2.2 Evaluating EPPT performance 
+To evaluate EPPT’s perturbation prediction competency on unseen drug perturbations, we iteratively 
+held out drugs from the Sci-Plex-3 training dataset, and assessed EPPT’s Huber loss performance versus 
+simple, machine learning (ML), and foundation model baselines. EPPT significantly outperformed all 
+comparators, across all leave-one-drug-out (LODO) folds (Figure 2A). When evaluated across all 33 
+folds, k nearest neighbour (kNN) baselines performed similarly regardless of embedding source. PCA 
+and scGPT embedding kNN baselines were not significantly different from the context mean or random 
+embedding negative controls. Notably, the GenBio STRING-GNN embedding kNN baseline 
+outperformed all methods bar EPPT. Averaging each method’s Huber loss performance over the full 33 
+folds found that EPPT had the best performance (Rank 1.0, e.g. lowest Huber loss) amongst all 
+comparators (Figure 2B).  
+EPPT’s multi-headed cross-attention is an integral mechanism of the framework, as it supplies 
+contextual biological information to the single cell FM generated cell embeddings. To understand the 
+influence EPPT’s attention mechanism had on prediction accuracy, we ablated the cross-attention 
+embedding output across all Sci-Plex-3 folds (Figure 2C). Averaged across all 33 iterations, EPPT with 
+Figure 1. The EPPT framework. (A) Simplified sequence diagram of the EPPT framework architecture. A series of biological 
+priors in the form of frozen GNN embeddings derived from the STRING and TRRUST v2 databases are concatenated with 
+bulk RNA sequencing foundation model embeddings. Concatenated embeddings are soft masked by Comparative 
+Toxicogenomic Database gene lists specific to a particular perturbation. Cell type label aware batched single cells (in this 
+example A549 cells) are then passed as queries, and the biological priors as keys and values, to a multi-headed cross-
+attention module. Control and original cell embedding aware per cell x gene log2 fold change predictions are then generated 
+for the specific perturbation to be predicted.  
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+5 
+the attention mechanism ablated was markedly worse at perturbation prediction (measured through 
+Huber loss), compared to EPPT with the attention mechanism.   
+The EPPT framework was built with the intention of developing a method of chemical exposure 
+perturbation prediction that could account for the individual chemical constituents of an environmental 
+exposure (here referred to as composite sub-exposures). As part of EPPT we have developed an 
+explainability approach that, through the calculation of Integrated Gradients (IG), allows the user to 
+correlate sub-exposures to specific gene LFCs [30]. At the time of writing, comprehensive single cell 
+RNA sequencing exposure datasets have not been developed, so to exemplify this feature we manually 
+grouped Sci-Plex-3 drugs by their method of action. In exposure dataset scenarios we would 
+recommend grouping by CTD chemical ancestor, or splitting specific exposures into sub-exposure 
+groupings. Stratified by cell type, EPPT calculates the top-n global (Figure 2D), or per drug 
+(Supplementary Figure 2) informative genes ranked by average IG within each cell type x perturbation 
+grouping. Our intention here is to enable the identification of genes of interest for downstream 
+investigation, and to attribute aspects of a cell’s perturbation response to certain sub-exposures. 
+To better understand EPPT’s predictive performance on perturbation responsive genes, we calculated 
+a suite of metrics to assess EPPT’s performance in terms of effect-size prediction error, differentially 
+expressed gene (DEG) identification, and response concordance. Previously it has been shown that gene 
+perturbation model precision-based rankings are sensitive to DEG significance estimates [31]. Because 
+of this, we opted for a simple bidirectional |LFC| > 1 threshold to define DEGs (see Methods). EPPT 
+achieved the lowest pooled and negative-tail Huber loss among all evaluated methods (Table 1), 
+consistent with its whole-transcriptome performance (Figure 2A). However, all predictive methods, 
+including EPPT, had higher positive-tail Huber loss than the No Change baseline. Across the 33 Sci-
+Plex-3 folds, EPPT achieved significantly higher mean AUPRC than all comparators in both pooled and 
+directional evaluations, indicating better DEG identification. EPPT also achieved the highest mean 
+Spearman’s rho in pooled and directional evaluations, although ultimately its positive-tail rank 
+concordance was weak (Table 2). EPPT’s mean pooled and positive-tail Pearson r values were slightly 
+below those of STRING GNN – kNN, but higher than the remaining baselines.  
+It should be noted that positive-tail effect-size prediction and response concordance was limited across 
+all methods assessed on the Sci-Plex-3 dataset. All baseline methods were more prone to misclassifying 
+positive tail DEGS as negative (LFC < -1), whilst EPPT was more prone to misclassifying positive tail 
+DEGs as ‘none’ (|LFC| < 1) (Table 2, Supplementary Figure 1A). Across all folds in the Sci-Plex-3 and 
+D-SPIN training datasets, downregulated DEGs were more numerous on average than upregulated 
+DEGs (Sci-Plex-3 dataset mean downregulated DEGs: 6642 ± 543, mean upregulated DEGs: 1883 ± 241. 
+D-SPIN dataset mean downregulated DEGs: 6787 ± 769, mean upregulated DEGs: 1587 ± 375). Although 
+untested, this directional imbalance could potentially have contributed to the observed differences in 
+predictive performance. Together, these results indicate that EPPT has improved DEG identification 
+and improved pooled and negative-tail effect-size prediction relative to the evaluated simple, ML, and 
+FM baselines. While positive-tail concordance remained weak across all methods, EPPT outperformed 
+every comparator in rank concordance and negative-tail linear concordance, and matched the strongest 
+baseline (STRING GNN – kNN) in pooled linear concordance. 
+To further assess EPPT’s predictive performance we evaluated it on D-SPIN, a human peripheral blood 
+mononuclear cell (PBMC) drug perturbation dataset [38]. Using the D-SPIN training dataset, we again 
+employed a LODO train/validation/test approach. Over all 33 investigated perturbations (across 4 cell 
+type labels, see Methods) EPPT had significantly lower mean Huber loss, exhibited better DEG 
+identification against comparison methods, and had more accurate DEG ranking (Figure 3A, 
+Supplementary Table 1, Supplementary Table 2). Ranking Huber loss metrics across all methods, we 
+once again found EPPT to place highest across all 33 LODO folds tested on the D-SPIN dataset 
+(Supplementary Figure 3A). 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+6 
+ 
+Figure 2. EPPT outperforms baseline methods across Sci-Plex-3 LODO folds.  (A) Mean ± standard deviation Huber 
+loss across test-sequestered cells, over 33 randomly selected independent leave-one-drug-out folds. Huber  = 1. *** denotes 
+Holm adjusted p <0.001. (B) Mean Huber-loss rank across 33 LODO folds. 1 = best possible rank, 7 = lowest possible rank. 
+(C) Mean Huber loss in EPPT with its attention mechanism present versus EPPT with the attention mechanism ablated. 
+ refers to the difference in mean Huber loss between EPPT (normal) and EPPT (ablated). (D) A heatmap describing the 
+mean Integrated Gradients (IG) values for the global top-20 genes per cell type label in the Sci-Plex-3 training dataset. Drugs 
+are grouped by mechanism of action, or target.  
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+7 
+ Figure 3. EPPT outperforms state-of-the-art perturbation models and foundation models across independent 
+datasets. (A) Mean ± standard deviation Huber loss across test-sequestered cells, over 33 randomly selected independent 
+leave-one-drug-out (LODO) folds. Huber  = 1. (B) Suite 1: Huber loss, Spearman’s rho, Pearson r calculated on 2,000 
+dataset specific highly variable genes, averaged across 33 LODO folds (per dataset). Here EPPT is compared to baseline, 
+an established single-cell drug perturbation prediction method (chemCPA), a SOTA task method (scBalFlow) and SOTA FM 
+(CellGemma). CellGemma’s stage 2 ExpressionDecoder was fit on either D-SPIN or Tahoe datasets. (C) Suite 2: |LFC| >1 
+derived DEG pooled Huber loss, Spearman’s rho, Pearson r metrics for the D-SPIN dataset comparing EPPT, CellGemma 
+and control baselines (Mean Shift, Context Mean). (D) Suite 3: Arc Institute cell-eval metrics on the D-SPIN dataset 
+comparing EPPT, CellGemma, and control baselines. EPPT incurs an inverse-transformation penalty as its LFC predictions 
+are exponentially inverted into log1p expression space. IQR: interquartile range (25th-75th percentile). * denotes Holm-
+adjusted significance between EPPT and that comparator (* p < 0.05, ** p < 0.01, *** p < 0.001).  
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+8 
+Previously it has been suggested that model metrics can be inflated through the sharing of control 
+estimates across model training/prediction and evaluation [39]. Although control cells were partitioned 
+across train, validation and test sets during training, the original Sci-Plex-3 LODO evaluation calculated 
+held-out LFC targets using the training control references. Specifically, limited plate-level replication 
+in Sci-Plex-3 meant that the train/validation/test split could not provide sample-matched evaluation 
+controls for every held-out drug and cell line. LODO evaluation therefore shared a control reference 
+with model training. Our primary goal in applying EPPT to the D-SPIN dataset was to illustrate 
+performance consistency across datasets and for this reason we opted to perform LODO comparisons 
+on shared control references akin to our Sci-Plex-3 analysis. However, the D-SPIN training dataset 
+contained enough control samples to reliably sequester unique controls for the LODO evaluation. To 
+account for the arguments made by Nicol et al., (2026), we re-analysed the D-SPIN dataset folds with 
+controls separated from the training controls at the sample batch level. Mean Huber loss across all genes 
+worsened for every method bar the No Change baseline. Although worse than the unadjusted D-SPIN 
+results, EPPT achieved the lowest Huber loss in 23/33 folds and retained the best mean rank across all 
+methods (Supplementary Figure 3B). EPPT’s lower performance here was unsurprising, given that it 
+uses control cell representations as a baseline comparator against query cells as part of the model’s 
+method of perturbation prediction. 
+We evaluated EPPT’s chemical perturbation prediction capabilities against established (chemCPA) and 
+state-of-the-art (SOTA) (scBalFlow) task specific models. Across both Sci-Plex-3 and D-SPIN datasets, 
+EPPT outperformed chemCPA and scBalFlow at prediction accuracy (Huber loss), rank order response 
+concordance (Spearman’s rho), and linear response concordance (Pearson r) (Figure 3B). EPPT was the 
+only predictive model to consistently surpass the context mean baseline. Together, these results 
+demonstrate that EPPT achieves superior unseen-drug generalisation relative to current chemical 
+perturbation prediction task methods.  
+Finally, we compared EPPT’s chemical perturbation prediction capabilities against Google DeepMind’s 
+CellGemma, a finetune of their Gemma 4 E4B LLM, which combines SMILES chemical, STRING DB 
+interactome and single cell representations to predict gene expression following chemical, genetic, and 
+immunological perturbation [40]. We evaluated EPPT and CellGemma against the D-SPIN dataset 
+(which was absent from CellGemma’s fine-tuning corpus) via three suites of metrics, across all 33 
+LODO folds. Following CellGemma’s official protocol, its ExpressionDecoder was retrained on each 
+fold’s D-SPIN train split prior to evaluation, and tested alongside a zero-shot baseline using their 
+pretrained Tahoe ExpressionDecoder (see Methods). 
+Across 33 LODO folds, EPPT significantly outperformed both CellGemma variants at single cell 
+chemical perturbation prediction. In suite 1 (chemCPA and scBalFlow 2,000 HVGs training objective. 
+Figure 3B), EPPT surpassed CellGemma in Huber loss, Pearson r, and Spearman’s rho. In suite 2 
+(EPPT’s full transcriptome and protein coding pooled |LFC| > 1 DEG objectives. Figure 3C): EPPT 
+outperformed CellGemma and all control baselines in Huber loss, Pearson r, and Spearman’s rho. In 
+suite 3 (Arc Institute cell-eval metrics [41], evaluated in CellGemma’s native log1p expression-shift 
+space. Figure 3D), EPPT significantly outperformed the D-SPIN and Tahoe calibrated CellGemma 
+ExpressionDecoders on Pearson Δ, DEG100 Pearson Δ, Spearman DE (LFC), DEG100 expression 𝑅2, 
+and DE PR-AUC, and was statistically indistinguishable on the remaining metrics. CellGemma failed 
+to significantly outperform EPPT on any suite 3 metric.  
+Whilst CellGemma significantly underperformed its own Mean Shift prior on nearly every metric 
+across all three suites, EPPT decisively beat Mean Shift in suites 1, 2, and matched it on 6/9 suite 3 
+metrics. Because EPPT predicts log2 fold changes, while cell-eval operates in log1p expression-shift 
+space, evaluating EPPT in suite 3 required exponentially inverting its predictions to log1p expression. 
+This meant EPPT incurred an inverse-transformation penalty (see Methods). Training a dedicated 
+log1p readout head would likely eliminate this penalty, though this was outside the scope of our study. 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+9 
+Taken together, even when evaluated outside its native prediction space, EPPT outperforms a current 
+state-of-the-art FM on unseen chemical perturbations. 
+3. Discussion  
+Here we introduce EPPT, a trainable cell type perturbation-aware model-fusion framework designed 
+to predict gene expression fold change for individual cells in response to chemical perturbations, 
+guided by biological priors. Together, our results show that EPPT delivers state-of-the-art unseen-drug 
+perturbation prediction across distinct cellular contexts. EPPT outperforms machine learning and 
+foundation model baselines as well as established, state-of-the-art chemical, and state-of-the-art 
+foundation model perturbation prediction methods.  
+EPPT shows that the integration of pretrained cell representations and complementary curated 
+biological knowledge is an effective technique in chemical perturbation response modelling.  EPPT is 
+not the first method to collate FM representations with biological or chemical priors, but its ability to 
+outperform SOTA task and FM methods shows improved performance over previous approaches [33, 
+34, 41]. As the field begins to understand and overcome the scaling problem in biological FM 
+generation, future research and development of unimodal FMs may see improvements in cellular 
+perturbation prediction [6, 42]. However, as observed in EPPT and as reported in CellGemma, 
+perturbation prediction clearly depends not only on the depth of pretraining, but how pretrained 
+representations are conditioned on, and incorporate, task-relevant biological information [40]. 
+Despite EPPT’s overall success, it does have limitations. For example, across both datasets DEG 
+response concordance was unsatisfactory: with it either statistically indistinguishable, or worse than, 
+GenBio’s STRING GNN – kNN [33]. Moreover, upregulated DEG prediction was poor amongst all 
+methods. In both the D-SPIN and Sci-Plex-3 datasets we observed that the per-perturbation negative 
+DEG signature was around 3-fold greater than the positive DEG signature. The prior literature suggests 
+that small molecule perturbations are largely downregulatory, particularly in the case of genes 
+associated with cell-cycle and proliferation pathways [6, 42]. This creates a problem for trained 
+perturbation prediction models: if the strongest signature is one of gene downregulation, learned 
+representations may tend towards a general downregulatory signal as part of loss minimisation. It is 
+unclear whether perturbation prediction methods should synthetically balance positive and negative 
+DEG signatures within perturbation datasets, or if datasets designed for perturbation model training 
+need better representations of perturbations that generate upregulated DEGs.  
+To better understand the chemical Exposome, perturbation response prediction models should have 
+functionality to assess concurrent exposure influence on gene expression. This is particularly important 
+if perturbation modelling is to be used to direct wet-lab experimentation into exposure perturbation. In 
+the case of the Exposome, such insight would help disentangle multi-factorial exposure impacts on 
+gene expression, cellular perturbation, and downstream drivers of disease. Whilst EPPT features an 
+explainability module, we have only been able to show it as a proof of concept. Future work in 
+generating an exposure specific chemical perturbation dataset would help cement both our 
+explainability module and enable better in silico representation of cellular responses to chemical 
+exposures. 
+4. Methods 
+4.1 Datasets, preprocessing, and experimental partitions 
+The Sci-Plex-3 and D-SPIN PBMC datasets were used for EPPT training and method comparison [1, 
+38]. Here, the Sci-Plex-3 training dataset was limited to 10 µM dose perturbations and their DMSO 
+controls, equating to 52 sample plates across the A549, K562, MCF7 cell lines. The D-SPIN training 
+dataset excluded time course, CD3 and combinatorial perturbations. Both dataset’s drug corpuses were 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+10
+filtered down to those that had exact (or synonymous) labels matching chemicals within the 
+Comparative Toxicogenomics Database (CTD) [43]. Originally, we tested a bi-phasic training scheme 
+on the Sci-Plex-3 dataset, whereby phase 1 labels were restricted to CTD-matched perturbations labels 
+above the 75th percentile of per perturbation cell counts across the 130 unique labels. Phase 2 was 
+comprised of the lower-coverage remainder. Pre-flight testing of the Sci-Plex-3 dataset found that phase 
+2 training meaningfully pulled the model towards the mean and degraded the phase 1 high-data class. 
+Because of this, we restricted Sci-Plex-3 training, and subsequent unseen-drug LODO testing, to the 33 
+phase 1 informative drugs. Training and unseen-drug LODO testing on the D-SPIN dataset was done 
+as a single phase, incorporating all 180 CTD-matched perturbation labels. 
+4.2 GNN generation 
+Gene level biological priors were encoded as pretrained graph neural network (GNN) embeddings over 
+two human gene-relationship graphs. Both GNNs were built using GenBio’s STRING GNN codebase 
+[33].  
+A protein–protein interaction graph was constructed from STRING v12.0 [36], filtered at a combined 
+confidence threshold of 300 (out of 1000) with adaptive rescue of edges required to preserve minimum 
+node connectivity (20), retaining 3.38M edges (24.7%). Similarly, a transcription-factor–gene graph was 
+taken from TRRUST as raw unweighted edges.  
+Each graph was embedded with a 3-layer GCN (512 hidden dimensions) trained with a link-prediction 
+objective (STRING weighted by combined score, dropout 0.1, 120 epochs. TRRUST unweighted, 
+dropout 0.3, 500 epochs. Batch size 4096. Adam optimiser, learning rate 1e-3, early stopping), after 
+which node embeddings were frozen. Within EPPT, final node embeddings from both graphs were 
+concatenated over the union of their gene sets, and zero-padded where a graph lacked a node. 
+4.3 Model parameters 
+4.3.1 scGPT 
+Cell states were embedded with scGPT using the scgpt_human checkpoint (accessed via the 
+Therapeutics Data Commons model server) as a frozen encoder [27]. Processed cells derived from either 
+the Sci-Plex-3 or D-SPIN dataset were tokenised against the scGPT gene vocabulary (zero-expression 
+genes stripped per cell, batched with padding, 64 cells per batch) and embedded into a 512 dimensional 
+cell-state vector. No fine-tuning was performed. Embeddings were computed once per dataset and 
+cached. 
+4.3.2 BulkFormer 
+Gene-context embeddings were extracted from bulk RNA sequencing Transcripts Per Kilobase Millions 
+(TPMs) via BulkFormer (Sci-Plex-3: E-GEOD-26284, E-MTAB-4101, E-MTAB-4729). D-SPIN: Database 
+of Immune Cell Expression (DICE, accession: phs001703.v1.p1)) [35, 44]. DICE bulk RNA sequencing 
+embeddings were limited to the D-SPIN 'cell_type_coarse' labels ‘CD8T’, ‘CD4T’, ‘Myeloid’, and 
+‘B_cell’. D-SPIN ‘NK’ and ‘Other’ labels (and their corresponding cells) were dropped from training as 
+‘Other’ is a designated artifact label, and ‘NK’ cell per-perturbation coverage was insufficient for 
+reliable lineage-stratified targets. For each dataset, bulk RNA sequencing TPM profiles were aligned 
+and embedded once. Prior to training, matched cell type embeddings were averaged to capture cell 
+type sentiment. At EPPT training, averaged embeddings were concatenated with the GNN node 
+features according to the cell type label. 
+4.3.3 EPPT 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+11
+EPPT comprises a cross-attention hub and an MLP decoder with dataset specific output heads (~3.49M 
+parameter backbone, plus output and gating heads). The attention hub performs 8-head cross-attention 
+(model dimension matches single cell FM embedding dimension, in this case 512, and a head dimension 
+of 64) of a single cell query token over the gene context nodes (1,667-dimensional STRING GNN, 
+TRRUST GNN, and BulkFormer embeddings aligned to the STRING–TRRUST node union of 𝐿𝑘 = 
+19,317 genes), tuned by the soft logit bias described below. Queries (𝑞) and keys (𝑘) are computed from 
+the single cell FM cell embedding (forming a single query token per cell) and projected gene nodes via 
+LayerNorm–Linear–Dropout blocks. Values (𝑣) are computed from the projected GNN gene nodes via 
+a LayerNorm–SwiGLU–Dropout block. 
+Perturbation priors are inserted via an additive, size-normalised soft logit bias 𝐛∈ℝ𝐿𝑘 broadcast to 
+attention heads prior to softmax. For a given perturbation and its gene list let ℳ⊂{1, … , 𝐿𝑘} denote the 
+𝑁list nodes present within the gene list, and 𝑁non-list = 𝐿𝑘−𝑁list  the background nodes. Logit biases were 
+assigned via the following: 
+𝑏𝑖= {
+0,
+𝑖∈ℳ,
+log ( 𝑁list + 𝜀
+𝑁non-list + 𝜀) −𝛼,
+𝑖∉ℳ, 
+𝜀= 10−6 acts as a stabilisation constant to stop division by zero errors, 𝛼 is a global learnable scalar 
+parameter initialised at zero. The log ratio term normalises for CTD gene list size variation across 
+compounds. At initialisation (𝛼= 0) attention is equal between foreground and background genes 
+irrespective of 𝑁𝑙𝑖𝑠𝑡 size. During training, 𝛼 learns the global foreground-background attention bias. For 
+unperturbed control cells (where their perturbation vector is assigned 0), the attention output is 
+additionally zeroed prior to the residual connection (ℎ= 𝑞+ Attn(𝑞, 𝑘, 𝑣;  𝑏)) to ensure that 
+unperturbed cells only project cell derived query embeddings without perturbation priors. 
+The decoder trunk is a 512→512→512 MLP (GELU, dropout 0.1, LayerNorm), followed by a per dataset 
+linear output head (512→𝑛𝑔𝑒𝑛𝑒𝑠) producing the base LFC prediction. An additive gated control prior 
+then corrects this prediction. Specifically, a single shared MLP (1→512→1) maps each gene's log-
+transformed train-only control expression to a scalar correction, while a per-gene sigmoid gate over the 
+fused representation controls how much of that correction is applied. The correction MLP's final layer 
+is zero-initialised and the gate bias starts at −2.0, so the pathway is inert at initialisation and learns only 
+where control information helps. 
+EPPT was trained with Huber loss ( = 1) using AdamW (learning rate: 1e-4, logit bias parameter 𝛼: 1e-
+2, weight decay: 1e-2), a 2,000-step linear warmup followed by cosine decay, gradient-norm clipping at 
+5.0, and batch size 64. 
+4.4 Pseudobulk LFC calculation 
+For each gene 𝑔, we calculated the LFC, ℓ𝑔, from the perturbed and control pseudobulk mean 
+expression values within each cell type, denoted by 𝑥̅𝑔
+pert and 𝑥̅𝑔
+ctrl, respectively. We added a stabilising 
+constant (𝜀= 10−6) to both expression values before calculating their ratio.  
+To mitigate 𝜀 induced LFC noise, we applied an expression dependent soft compression rule to obtain 
+ℓ̃𝑔. Compression was applied when a given gene's mean pseudobulk control or perturbed expression 
+was below the expression floor 𝑓, and the absolute LFC exceeded the threshold 𝐾. For genes meeting 
+both conditions, we replaced the LFC magnitude with 𝐾+ ln(1 + |ℓ𝑔| −𝐾), preserving its direction 
+using the sign function, sgn(ℓ𝑔). All remaining LFCs were unchanged. The parameters 𝑓 and 𝐾 were 
+calibrated using Erhard LFC posterior estimates and their 95% empirical Bayes credible intervals [45].
+ 
+ 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+12
+ℓ𝑔= log2 (
+𝑥̅𝑔
+pert + 𝜀
+𝑥̅𝑔ctrl + 𝜀) ,
+ℓ̃𝑔= {sgn(ℓ𝑔) [𝐾+ ln (1 + |ℓ𝑔| −𝐾)],
+min (𝑥̅𝑔
+ctrl, 𝑥̅𝑔
+pert) < 𝑓,
+|ℓ𝑔| > 𝐾,
+ℓ𝑔,
+otherwise.
+ 
+𝑓 and 𝐾 were calculated prior to training, with a minimum 𝐾=2. Sci-Plex-3 (𝑓=0.03, 𝐾=2.59), D-SPIN 
+(𝑓=0.03, 𝐾=2.00). 
+4.5 Comparison Baseline, Machine Learning, and Foundation Models 
+EPPT was compared against six baselines: No Change, Context Mean, scGPT – kNN, PCA – kNN, 
+Random – kNN and STRING GNN – kNN. Baseline regressors were fit against a run’s EPPT training 
+split and evaluated against the same test partition as EPPT. In LODO testing, the held-out drug was 
+excluded from baseline fitting. The No Change baseline predicted zero LFC for every gene. The Context 
+Mean baseline predicted each gene’s mean LFC across training cells and applied it on a per-cell basis 
+to the test partition. The scGPT – kNN baseline used the same scGPT cell embeddings supplied to EPPT. 
+PCA – kNN used the first 100 principal components of the processed expression matrix. PCA was fit 
+on the training partition only. Random – kNN used cell embeddings sampled independently from a 
+standard normal distribution as a negative control. The STRING GNN–kNN baseline used the STRING 
+GNN embeddings described above. As per Cole et al., (2026), all kNN baselines used a common 
+prediction pipeline comprising feature standardisation, PCA with 100 components and kNN regression 
+with Euclidean distance. Each predicted LFC profile was the unweighted mean of the target profiles 
+associated with the nearest training cells. The number of neighbours was selected from 𝑘∈
+{20, 40, 60, 80, 100} using shuffled fivefold cross validation within the training partition, maximising 
+mean validation 𝑅2. The selected pipeline was then refitted using the complete training partition before 
+test prediction. 
+EPPT was compared to two current chemical perturbation prediction task methods: chemCPA and 
+scBalFlow [21, 24]. Both chemCPA and scBalFlow were trained from scratch per LODO fold using 
+EPPT’s train/validation/test pipeline against 2,000 highly variable genes (HVGs). The HVG set was 
+filtered to only include genes above the dataset specific LFC compression floor, in all cell types, on 
+training split cells, and then calculated via scanpy’s sc.pp.highly_variable_genes. Canonical RDKit 
+SMILES were curated for all active compounds, with chemical feature filtering and scaling fit strictly 
+on training split drugs. Both models used their published default architectures, chemical featurisation 
+and optimisation hyperparameters, with validation early stopping (scBalFlow Stage 1/2: max 120/40 
+epochs, patience 10/5; chemCPA: max 80 epochs, patience 8) and zero-dose masking on chemCPA’s 
+amortised doser for control cells. To ensure a fair comparison, predicted single cell perturbation 
+expression profiles were clipped at zero and converted to tail compressed pseudobulk LFC, using the 
+identical train control reference and compression parameters as per EPPT.  
+EPPT was also benchmarked against Google DeepMind’s CellGemma (google/cellgemma-e4b) across 
+33 D-SPIN LODO folds (14,501 of 21,145 genes matched to CellGemma’s protein coding vocabulary) 
+[40]. Sci-Plex-3 was excluded because it was part of CellGemma’s fine-tuning corpus. All CellGemma 
+baselines, HVG selections, and calibrated decoders were restricted to EPPT’s train/validation/test 
+partitions. Stage 1 residual DEG lists were generated with the frozen cellgemma-e4b model using the 
+official prompt template, Gemma 4 turn format, and sampling parameters supplying each drug label, 
+RDKit-canonicalised SMILES, and D-SPIN’s maximum screening concentration (10 M). Continuous 
+log1p(CP10K) expression profiles were reconstructed from the cached Stage 1 token sequences using 
+both the official zero-shot small-molecule Tahoe decoder (CellGemma (Tahoe)), and a D-SPIN 
+calibrated decoder (CellGemma (D-SPIN fit)) following CellGemma’s ‘new assay guidance’ [40]. 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+13
+4.6 Evaluation Suites, Space Conversion, and Statistical Testing 
+EPPT, CellGemma, Mean Shift (per cell type-fold-train perturbed mean with zero LLM residual), 
+Context Mean (fold-train global mean compressed LFC), and No Change were evaluated across three 
+suites: 
+Suite 1 (2,000 non-floor HVGs): identical fold-train HVG panel and compressed LFC metrics (Huber 
+loss, Pearson r, Spearman’s rho) used for chemCPA and scBalFlow.  
+Suite 2 (EPPT |LFC| > 1): Huber loss, Pearson r, and Spearman’s rho in EPPT’s native tail-compressed 
+LFC space over strongly perturbed genes (|LFC| > 1). Compared over the full transcriptome (21,145 
+genes), or protein coding genes only (14,501 genes). 
+Suite 3 (Arc Institute cell-eval [41]): evaluated across all 14,501 protein coding genes in CellGemma’s 
+native log1p(CP10K) expression-shift space. Correlation metrics for No Change were treated as 
+undefined. 
+For suite 1 and 2, CellGemma and Mean Shift log1p predictions were converted into EPPT’s tail-
+compressed LFC space using the same pseudobulk and tail-compression transform used to compute 
+EPPT’s LFC targets. For suite 3, EPPT’s per cell type mean LFC predictions LFĈ𝑐 were exponentially 
+inverted into log1p(CP10K) expression via 𝑦̂𝑐= max (0, (𝑥̅ctrl,𝑐+ 𝜀) ⋅2LFĈ𝑐−𝜀) (𝜀= 10−6). Because 
+𝜕𝑦̂𝑐/𝜕LFĈ𝑐≈0.693𝑦𝑐, uniform LFC errors were amplified proportionally to baseline abundance (and 
+asymmetrically via convexity of 2LFĈ), disproportionately penalising EPPT on highly expressed genes 
+enriched among top Wilcoxon DEGs.  
+Per dataset, all methods were compared across the same 33 held-out drugs. Paired fold differences were 
+assessed for normality via Shapiro-Wilk test. Statistical significance was calculated via either two-sided 
+paired Student’s t-tests (when Shapiro-Wilk p ≥ 0.05) or two-sided Wilcoxon signed-rank tests (when 
+Shapiro-Wilk p < 0.05), with Holm–Bonferroni correction within each metric family ( = 0.05).  
+Data Availability 
+All data and model checkpoints used to generate this manuscript can be accessed via Zenodo (DOI: 
+10.5281/zenodo.24528756). 
+Code Availability 
+EPPT and data generating scripts are hosted in the GitHub repository: https://github.com/moxie-mrc-
+core-exposome/eppt 
+Author contributions 
+Rufus H. Daw (Conceptualisation, Data curation, Investigation, Methodology, Software, Visualisation, 
+Writing—original 
+draft, 
+Writing—review & editing). 
+Magnus Rattray 
+(Conceptualisation, 
+Methodology, Funding acquisition, Supervision, Writing—review & editing). 
+Funding 
+This work was funded by the Medical Research Council (MRC) Centre of Research Excellence in 
+Exposome Immunology [UKRI/MR/B000935/1]. R.H.D. is a Senior Biomedical Data Scientist at the MRC 
+Centre of Research Excellence in Exposome Immunology. M.R. is supported by a Wellcome Trust award 
+(227415/Z/23/Z) and acknowledges support from UKRI-EPSRC (EP/Y028805/1). 
+Competing interests 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+14
+None declared. 
+Artificial Intelligence (AI) declaration 
+Microsoft Copilot was used to improve manuscript grammar and phrasing. Microsoft Visual Studio 
+Code Copilot chat was used for coding assistance. 
+References 
+1. 
+Srivatsan, S.R., et al., Massively 
+multiplex 
+chemical 
+transcriptomics at single-cell 
+resolution. 
+Science, 
+2020. 
+367(6473): p. 45-51. 
+2. 
+Dixit, A., et al., Perturb-Seq: 
+Dissecting Molecular Circuits 
+with Scalable Single-Cell RNA 
+Profiling of Pooled Genetic 
+Screens. Cell, 2016. 167(7): p. 
+1853-1866.e17. 
+3. 
+Datlinger, P., et al., Pooled 
+CRISPR screening with single-
+cell 
+transcriptome 
+readout. 
+Nature Methods, 2017. 14(3): p. 
+297-301. 
+4. 
+McFarland, 
+J.M., 
+et 
+al., 
+Multiplexed 
+single-cell 
+transcriptional 
+response 
+profiling 
+to 
+define 
+cancer 
+vulnerabilities and therapeutic 
+mechanism of action. Nature 
+Communications, 2020. 11(1): p. 
+4296. 
+5. 
+Dimitrov, 
+D., 
+et 
+al., 
+Interpretation, extrapolation and 
+perturbation of single cells. 
+Nature Reviews Genetics, 2026. 
+27(5): p. 349-370. 
+6. 
+Subramanian, A., et al., A Next 
+Generation Connectivity Map: 
+L1000 Platform and the First 
+1,000,000 Profiles. Cell, 2017. 
+171(6): p. 1437-1452.e17. 
+7. 
+Lotfollahi, M., et al., Predicting 
+cellular responses to complex 
+perturbations in high‐throughput 
+screens. 
+Molecular 
+Systems 
+Biology, 
+2023. 
+19(6): 
+p. 
+MSB202211517. 
+8. 
+Menden, M.P., et al., Machine 
+Learning Prediction of Cancer 
+Cell Sensitivity to Drugs Based 
+on 
+Genomic 
+and 
+Chemical 
+Properties. PLOS ONE, 2013. 
+8(4): p. e61318. 
+9. 
+Zhang, X., et al., Drug target 
+prediction 
+from 
+perturbation 
+transcriptomics via a biological 
+function-guided 
+hypergraph 
+siamese 
+network. 
+Bioinformatics, 2026. 42(8): p. 
+btag475. 
+10. 
+Conci, R., et al., Single-cell 
+perturbation 
+prediction 
+near 
+experimental 
+reproducibility 
+with GENESIS. bioRxiv, 2026: p. 
+2026.10.30.763081. 
+11. 
+Wild, C.P., The exposome: from 
+concept to utility. International 
+Journal of Epidemiology, 2012. 
+41(1): p. 24-32. 
+12. 
+Miller, G.W. and D.P. Jones, The 
+Nature of Nurture: Refining the 
+Definition of the Exposome. 
+Toxicological Sciences, 2014. 
+137(1): p. 1-2. 
+13. 
+Wan, M., et al., Exposomics: a 
+review 
+of 
+methodologies, 
+applications, 
+and 
+future 
+directions 
+in 
+molecular 
+medicine. 
+EMBO 
+Molecular 
+Medicine, 2025. 17(4): p. 599-
+608. 
+14. 
+Khan, M.F. and H. Wang, 
+Environmental Exposures and 
+Autoimmune 
+Diseases: 
+Contribution of Gut Microbiome. 
+Frontiers in Immunology, 2020. 
+Volume 10 - 2019. 
+15. 
+Veldhoen, M., et al., The aryl 
+hydrocarbon 
+receptor 
+links 
+TH17-cell-mediated 
+autoimmunity to environmental 
+toxins. Nature, 2008. 453(7191): 
+p. 106-109. 
+16. 
+Marfella, R., et al., Microplastics 
+and nanoplastics in atheromas 
+and cardiovascular events. New 
+England Journal of Medicine, 
+2024. 390(10): p. 900-910. 
+17. 
+Hill, 
+W., 
+et 
+al., 
+Lung 
+adenocarcinoma promotion by 
+air pollutants. Nature, 2023. 
+616(7955): p. 159-167. 
+18. 
+Carlin, D.J. and C.V. Rider, 
+Combined 
+exposures 
+and 
+mixtures research: an enduring 
+NIEHS priority. Environmental 
+Health 
+Perspectives, 
+2024. 
+132(7): p. 075001. 
+19. 
+Lotfollahi, M., F.A. Wolf, and 
+F.J. Theis, scGen predicts single-
+cell 
+perturbation 
+responses. 
+Nature Methods, 2019. 16(8): p. 
+715-721. 
+20. 
+Roohani, Y., K. Huang, and J. 
+Leskovec, 
+Predicting 
+transcriptional 
+outcomes 
+of 
+novel multigene perturbations 
+with 
+GEARS. 
+Nature 
+Biotechnology, 2024. 42(6): p. 
+927-935. 
+21. 
+Hetzel, L., et al., Predicting 
+cellular responses to novel drug 
+perturbations at a single-cell 
+resolution. Advances in Neural 
+Information Processing Systems, 
+2022. 35: p. 26711-26722. 
+22. 
+Yu, H., et al., Perturbnet predicts 
+single-cell responses to unseen 
+chemical 
+and 
+genetic 
+perturbations. 
+Molecular 
+systems biology, 2025. 21(8): p. 
+960-982. 
+23. 
+Yu, 
+C., 
+et 
+al., 
+scdfm: 
+Distributional flow matching 
+model for robust single-cell 
+perturbation prediction. arXiv 
+preprint 
+arXiv:2602.07103, 
+2026. 
+24. 
+Lyu, H. and J. Luo, scBalFlow: a 
+staged flow matching framework 
+for imbalanced single-cell drug 
+perturbation 
+prediction. 
+Bioinformatics, 2026. 42(9): p. 
+btag682. 
+25. 
+Vaswani, A., et al., Attention is 
+all you need. Advances in neural 
+information processing systems, 
+2017. 30. 
+26. 
+DenAdel, A., et al., Evaluating 
+the role of pretraining dataset 
+size and diversity on single-cell 
+foundation model performance. 
+Nature Methods, 2026. 23(7): p. 
+1447-1457. 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+15
+27. 
+Cui, H., et al., scGPT: toward 
+building a foundation model for 
+single-cell multi-omics using 
+generative AI. Nature Methods, 
+2024. 21(8): p. 1470-1480. 
+28. 
+Theodoris, C.V., et al., Transfer 
+learning enables predictions in 
+network biology. Nature, 2023. 
+618(7965): p. 616-624. 
+29. 
+Hao, M., et al., Large-scale 
+foundation model on single-cell 
+transcriptomics. 
+Nature 
+Methods, 2024. 21(8): p. 1481-
+1491. 
+30. 
+Ahlmann-Eltze, C., W. Huber, 
+and S. Anders, Deep-learning-
+based gene perturbation effect 
+prediction 
+does 
+not 
+yet 
+outperform 
+simple 
+linear 
+baselines. 
+Nature 
+Methods, 
+2025. 22(8): p. 1657-1661. 
+31. 
+Miller, 
+H.E., 
+et 
+al., 
+Deep 
+learning perturbation models 
+can outperform baselines on 
+calibrated 
+metrics. 
+Nature 
+Biotechnology, 2026. 
+32. 
+Kaplan, J., et al., Scaling laws for 
+neural language models. arXiv 
+preprint 
+arXiv:2001.08361, 
+2020. 
+33. 
+Cole, E., et al., Foundation 
+Models Improve Perturbation 
+Response Prediction. bioRxiv, 
+2026: p. 2026.02.18.706454. 
+34. 
+Bai, D., L. Song, and E.P. Xing, 
+PertAdapt: unlocking single-cell 
+foundation models for genetic 
+perturbation 
+prediction 
+via 
+condition-sensitive adaptation. 
+Bioinformatics, 
+2026. 
+42(Supplement_1): p. btag307. 
+35. 
+Kang, B., et al., BulkFormer: A 
+large-scale foundation model for 
+bulk 
+transcriptomes. 
+Cell 
+Systems, 2026. 17(7). 
+36. 
+Szklarczyk, D., et al., The 
+STRING database in 2025: 
+protein 
+networks 
+with 
+directionality 
+of 
+regulation. 
+Nucleic Acids Research, 2025. 
+53(D1): p. D730-D737. 
+37. 
+Han, H., et al., TRRUST v2: an 
+expanded reference database of 
+human 
+and 
+mouse 
+transcriptional 
+regulatory 
+interactions. 
+Nucleic 
+Acids 
+Research, 2018. 46(D1): p. 
+D380-D386. 
+38. 
+Jiang, 
+J., 
+et 
+al., 
+D-SPIN 
+constructs regulatory network 
+models from scRNA-seq that 
+reveal organizing principles of 
+perturbation 
+response. 
+Cell, 
+2026. 
+189(13): 
+p. 
+4159-
+4184.e35. 
+39. 
+Nicol, P.B., S. Shivakumar, and 
+R.A. 
+Irizarry, 
+Spurious 
+correlation inflates performance 
+in 
+single-cell 
+perturbation 
+prediction. bioRxiv, 2026: p. 
+2026.05.07.723486. 
+40. 
+Wang, E., et al., Predicting 
+Transcriptional Responses to 
+Diverse 
+Perturbations 
+with 
+CellGemma. 
+2026, 
+Google 
+DeepMind. 
+41. 
+Adduri, A.K., et al., Predicting 
+cellular 
+responses 
+to 
+perturbation 
+across 
+diverse 
+contexts with State. Cell, 2026. 
+189(19): p. 5914-5931.e20. 
+42. 
+Szalai, B., et al., Signatures of 
+cell death and proliferation in 
+perturbation 
+transcriptomics 
+data—from confounding factor 
+to effective prediction. Nucleic 
+Acids Research, 2019. 47(19): p. 
+10010-10026. 
+43. 
+Davis, A.P., et al., Comparative 
+Toxicogenomics Database: a 
+knowledgebase and discovery 
+tool for chemical–gene–disease 
+networks. 
+Nucleic 
+acids 
+research, 2009. 37(suppl_1): p. 
+D786-D792. 
+44. 
+Ha, B., et al., Database of 
+Immune 
+Cell 
+EQTLs, 
+Expression, Epigenomics. The 
+Journal of Immunology, 2019. 
+202(1_Supplement): p. 131.18-
+131.18. 
+45. 
+Erhard, 
+F., 
+Estimating 
+pseudocounts and fold changes 
+for 
+digital 
+expression 
+measurements. Bioinformatics, 
+2018. 34(23): p. 4054-4063. 
+ 
+ 
+ 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 
+
+
+ 
+ 
+16
+  
+ 
+ 
+ 
+Table 1. Mean ± std pooled and sign-stratified model LFC predictive performance in differentially expressed genes 
+(|LFC| >1) across all 33 folds of the Sci-Plex-3 training dataset. N = 33. Underlined values indicate the best method result 
+in class, * indicates value significance versus all other baselines (Holm corrected, p<0.001). -ve denotes negative, +ve denotes 
+positive. 
+Method 
+Huber 
+(pooled) 
+Huber 
+(+ve tail) 
+Huber 
+(-ve tail) 
+AUPRC 
+(pooled) 
+ 
+AUPRC (+ve 
+tail) 
+ 
+AUPRC 
+(-ve tail) 
+ 
+EPPT 
+1.37 ± 0.05* 
+4.05 ± 0.17 
+0.61 ± 
+0.09* 
+0.87 ± 0.02* 
+0.51 ± 0.03* 
+0.88 ± 0.02* 
+No Change 
+3.34 ± 0.08 
+1.83 ± 0.05 
+3.76 ± 0.08 
+0.23 ± 0.01 
+0.06 ± 0.01 
+0.19 ± 0.01 
+Context Mean 
+2.28 ± 0.03 
+3.24 ± 0.10 
+2.02 ± 0.05 
+0.73 ± 0.01 
+0.32 ± 0.01 
+0.71 ± 0.01 
+scGPT → 
+kNN 
+2.26 ± 0.03 
+3.25 ± 0.10 
+1.98 ± 0.05 
+0.73 ± 0.01 
+0.33 ± 0.01 
+0.72 ± 0.02 
+PCA → kNN 
+2.00 ± 0.03 
+3.21 ± 0.10 
+1.66 ± 0.07 
+0.79 ± 0.02 
+0.41 ± 0.02 
+0.79 ± 0.02 
+STRING GNN 
+→ kNN 
+2.29 ± 0.03 
+3.23 ± 0.10 
+2.03 ± 0.05 
+0.82 ± 0.02 
+0.46 ± 0.02 
+0.83 ± 0.02 
+Random → 
+kNN 
+1.91 ± 0.03 
+3.27 ± 0.11 
+1.53 ± 0.07 
+0.72 ± 0.01 
+0.31 ± 0.01 
+0.70 ± 0.01 
+ 
+ 
+ 
+ 
+Prev: 0.23 ± 
+0.01 
+Prev: 0.06 ± 
+0.01 
+Prev: 0.19 ± 
+0.01 
+Table 2. Mean ± std pooled directional correlation-based model predictive performance in differentially expressed genes 
+(|LFC| >1) across all 33 folds of the Sci-Plex-3 training dataset. N = 33. Underlined values indicate the best method result in 
+class, * indicates value significance versus all other baselines (Holm corrected, p<0.001). -ve denotes negative, +ve denotes 
+positive. 
+Method 
+Spearman 
+rho (pooled) 
+Spearman 
+rho (+ve tail) 
+Spearman 
+rho (-ve tail) 
+Pearson 
+r (pooled) 
+Pearson r 
+(+ve tail) 
+Pearson 
+(-ve tail) 
+EPPT 
+0.30 ± 0.05* 
+−0.06 ± 0.06* 
+0.18 ± 0.07* 
+0.42 ± 0.03 
+0.07 ± 0.07 
+0.59 ± 0.04* 
+No Change 
+— 
+— 
+— 
+— 
+— 
+— 
+Context 
+Mean 
+0.20 ± 0.04 
+−0.14 ± 0.06 
+0.14 ± 0.06 
+0.29 ± 0.02 
+0.01 ± 0.06 
+0.43 ± 0.03 
+scGPT → 
+kNN 
+0.19 ± 0.04 
+−0.13 ± 0.06 
+0.13 ± 0.06 
+0.29 ± 0.02 
+0.02 ± 0.06 
+0.42 ± 0.03 
+PCA → kNN 
+0.19 ± 0.05 
+−0.12 ± 0.06 
+0.02 ± 0.07 
+0.39 ± 0.02 
+0.04 ± 0.07 
+0.49 ± 0.02 
+STRING 
+GNN → kNN 
+0.20 ± 0.05 
+−0.10 ± 0.07 
+0.00 ± 0.07 
+0.42 ± 0.02 
+0.08 ± 0.08* 
+0.52 ± 0.03 
+Random → 
+kNN 
+0.19 ± 0.04 
+−0.14 ± 0.06 
+0.14 ± 0.06 
+0.28 ± 0.02 
+0.01 ± 0.06 
+0.41 ± 0.03 
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 14, 2026. 
+; 
+https://doi.org/10.64898/2026.12.11.773245
+doi: 
+bioRxiv preprint 

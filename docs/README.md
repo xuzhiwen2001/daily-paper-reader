@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-05 ~ 2026-12-14</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-06 ~ 2026-12-15</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 9 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 7 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
-    <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>2 次</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>5</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>4</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>2</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-14 18:44:03 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-15 18:42:51 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,9 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>本期共梳理9篇单细胞与扰动预测论文（精读5篇、速读4篇），聚焦CAR-T疗效预测与实验混杂校正。最值得关注的是《CAR-CellGemma》以单细胞扰动预测CAR-T治疗结局（10.0/10），以及用因果校正处理板效应、提升药物响应预测可审计性（9.0/10）。普通读者可优先从这两篇切入，并留意速读中阿尔茨海默病药物重定位与CRISPR筛选基因优先级的两条线索。</p>
+<p>本期汇总 7 篇论文（精读 5 篇、速读 2 篇），聚焦单细胞扰动预测与免疫衰老研究。</p>
+<p>最值得看的是两项满分工作：Macro 虚拟细胞模型可跨细胞环境预测扰动响应，FusePert 通过整合基因描述、先验知识图谱与表达谱来预测转录响应；速读论文则提醒，单细胞扰动筛选中的孔板设计会与供体差异、模型评估相互混淆。</p>
+<p>普通读者可先读这两篇满分论文了解虚拟细胞预测的思路，做实验设计时别忘了核对孔板布局是否引入混杂。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -81,9 +83,9 @@
     <strong class="dpr-home-dashboard-count">5 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Single-cell perturbation and outcome prediction in CAR-T therapy with CAR-CellGemma">Single-cell perturbation and outcome prediction in CAR-T therapy with CAR-CellGemma</span></li><li><span class="dpr-home-dashboard-paper-title" title="From Confounded Screens to Cell Dynamics: Causal Correction for Plate Effects Assisted Auditable Evaluation of Stochastic Drug-Response Predictors">From Confounded Screens to Cell Dynamics: Causal Correction for Plate Effects Assisted Auditable Evaluation of Stochastic Drug-Response Predictors</span></li><li><span class="dpr-home-dashboard-paper-title" title="LeukoFlux: Zero-Shot Perturbation Modeling for Drug Sensitivity and CAR-T Priming in AML">LeukoFlux: Zero-Shot Perturbation Modeling for Drug Sensitivity and CAR-T Priming in AML</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Macro, a virtual cell model for predicting perturbation responses across cellular contexts">Macro, a virtual cell model for predicting perturbation responses across cellular contexts</span></li><li><span class="dpr-home-dashboard-paper-title" title="FusePert predicts transcriptional responses by integrating gene descriptions, prior knowledge graphs and expression profiles">FusePert predicts transcriptional responses by integrating gene descriptions, prior knowledge graphs and expression profiles</span></li><li><span class="dpr-home-dashboard-paper-title" title="Cellular programmes sense their own loss across perturbation atlases">Cellular programmes sense their own loss across perturbation atlases</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>5</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>4</strong></span><span class="dpr-home-dashboard-tag">spatial-gene <strong>1</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +93,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">4 篇</strong>
+    <strong class="dpr-home-dashboard-count">2 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="RescueNet: A Forward-Consistent Single-Cell Framework for Alzheimers Disease Drug Repurposing">RescueNet: A Forward-Consistent Single-Cell Framework for Alzheimers Disease Drug Repurposing</span></li><li><span class="dpr-home-dashboard-paper-title" title="Perturbation-specific gene prioritization improves effect detection and representation learning for heterogeneous CRISPR screens">Perturbation-specific gene prioritization improves effect detection and representation learning for heterogeneous CRISPR screens</span></li><li><span class="dpr-home-dashboard-paper-title" title="RescueNet: A Forward-Consistent Single-Cell Framework for Alzheimers Disease Drug Repurposing">RescueNet: A Forward-Consistent Single-Cell Framework for Alzheimers Disease Drug Repurposing</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Plate design confounds donor variation and model evaluation in single-cell perturbation screens">Plate design confounds donor variation and model evaluation in single-cell perturbation screens</span></li><li><span class="dpr-home-dashboard-paper-title" title="Dissecting cellular remodeling and molecular responses in human immune aging with PRIMORA">Dissecting cellular remodeling and molecular responses in human immune aging with PRIMORA</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>4</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>2</strong></span></div>
 </section>
 </div>
 
