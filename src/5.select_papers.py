@@ -105,7 +105,7 @@ def parse_date_str(date_str: str) -> date:
 
 
 def canonical_paper_id(value: Any) -> str:
-    """把 arXiv 不同版本号统一成同一个论文身份，用于跨天去重。"""
+    """把 arXiv / bioRxiv / medRxiv 不同版本号统一成同一个论文身份，用于跨天去重。"""
     raw = str(value or "").strip()
     if not raw:
         return ""
@@ -123,6 +123,12 @@ def canonical_paper_id(value: Any) -> str:
     base = version_match.group(1) if version_match else s
     if ARXIV_NEW_ID_RE.match(base) or ARXIV_OLD_ID_RE.match(base):
         return base
+    # bioRxiv/medRxiv 维护层 ID 形如 "biorxiv-10-64898-2026-12-09-772087-v1"：
+    # 版本号同样只是同一篇论文的不同版本。不归一的话，v1/v2 会在同一天重复
+    # 入选，v2 发布后还会绕过 seen_ids 造成跨天重复推荐。
+    preprint_match = re.match(r"^((?:biorxiv|medrxiv)-.+?)[-_]v(\d+)$", s, flags=re.IGNORECASE)
+    if preprint_match:
+        return preprint_match.group(1).rstrip("-_")
     return raw
 
 
@@ -145,6 +151,9 @@ def arxiv_version_number(value: Any) -> int:
     base = match.group(1)
     if ARXIV_NEW_ID_RE.match(base) or ARXIV_OLD_ID_RE.match(base):
         return int(match.group(2))
+    preprint_match = re.match(r"^((?:biorxiv|medrxiv)-.+?)[-_]v(\d+)$", raw, flags=re.IGNORECASE)
+    if preprint_match:
+        return int(preprint_match.group(2))
     return 0
 
 
