@@ -1,0 +1,2077 @@
+ScaleST: Predicting Spatial Gene Expression at and Beyond Spot
+Resolution from Histology
+Xudong He1,2,†, Shumin Li1,2,†,∗, Yushan Qiu1,2, and Zexuan Zhu1,2,∗
+1School of Artificial Intelligence, Shenzhen University, Shenzhen, China
+2Intelligent Computing Center, Shenzhen University, Shenzhen, China
+†These authors contributed equally to this work.
+∗Corresponding authors: Shumin Li (lishumin@szu.edu.cn); Zexuan Zhu (zhuzx@szu.edu.cn).
+Abstract
+Spatial transcriptomics offers a molecular view of tissue heterogeneity, but its cost and spatial sampling constrain widespread use. Predicting gene
+expression directly from routine histology offers a promising alternative, yet producing accurate spot-level estimates and finer-resolution maps
+remains challenging when only spot-level measurements are available for training. Here, we present ScaleST, a unified framework for spot-level
+and super-resolution spatial gene expression prediction from hematoxylin and eosin (H&E) images. ScaleST integrates fine-grained morphology
+with surrounding tissue architecture through attention over an expanded neighborhood, producing contextualized representations that are decoded
+into gene expression maps on an 8 𝜇m grid. The model learns these maps under spot-level supervision by matching predictions averaged within
+each measured spot to observed expression. Task-specific postprocessing then promotes spatial consistency in spot predictions and suppresses
+background expression in super-resolution maps. For spot-level prediction, ScaleST improved mean Pearson correlation coefficients (PCCs)
+by 14.4–16.2% relative to the strongest baseline in each cohort, across three breast cancer and cutaneous squamous cell carcinoma cohorts
+comprising 35 patients and 116 tissue sections. For super-resolution prediction, ScaleST recovered fine-resolution expression patterns in both
+in-sample reconstruction and out-of-sample prediction, achieving a mean PCC of 0.375 and structural similarity index (SSIM) of 0.496 in the
+latter setting, compared with 0.351 and 0.226 for iStar, respectively. Predicted expression maps further supported spatial-domain identification,
+cell-type composition inference and cell-type annotation, achieving 60.7% cell type annotation agreement compared with 47.3% for iStar in the
+in-sample setting. Together, these results highlight ScaleST as a framework for spatial gene expression prediction and fine-resolution molecular
+characterization of tissue architecture from routine histology.
+Introduction
+Spatial transcriptomics (ST) links gene expression measure-
+ments to their locations within tissues, providing a critical
+molecular lens on the tumor microenvironment and tissue
+heterogeneity [1–3]. However, high experimental costs and
+persistent trade-offs between spatial resolution and gene cover-
+age continue to restrict the widespread use of ST across large
+cohorts. In contrast, routine hematoxylin and eosin (H&E)
+histology images are widely available and preserve both cel-
+lular morphology and broader tissue architecture. Supported
+by growing paired ST–histology resources [4] and pathology
+foundation models [5, 6], predicting spatial gene expression
+directly from routine histology has emerged as a promising
+computational route to extending molecular tissue profiling.
+Early approaches, such as ST-Net [7] process individual spot
+patches independently, ignoring spatial relationships across the
+tissue. Subsequent methods have incorporated spatial context
+through graph networks and multi-view fusion [8–11], cross-
+modal alignment [12, 13], generative modeling [14, 15], or
+pathology foundation models [16]. Despite these advances, two
+challenges remain in capturing the spatial organization of histo-
+logical images. First, effectively modeling spatial relationships
+among neighboring tissue regions is important for incorporating
+broader tissue context into local expression predictions. For
+example, HisToGene [17] employs a vision transformer with
+absolute positional embeddings to model spatial dependencies
+among spots, but does not explicitly encode their pairwise rela-
+tive spatial relationships. Second, many methods summarize an
+image patch into a single vector, without explicitly preserving
+the spatial arrangement of fine-grained morphological features
+within the patch. While such representations are suitable for
+predicting a single expression profile per spot, they provide a less
+direct basis for recovering spatial variation in gene expression
+at finer resolutions.
+To overcome these limitations, we present ScaleST, a uni-
+fied framework for spatial gene expression prediction at both
+spot and super-resolution levels from H&E images. ScaleST
+reformulates histology-based spatial gene expression prediction
+from single-vector spot regression to spatially resolved dense
+expression decoding. Rather than representing each histological
+patch solely by a pooled feature vector, ScaleST preserves intra-
+patch two-dimensional spatial features extracted by a pathology
+foundation model on a unified physical grid, naturally maintain-
+ing both fine-grained local morphological arrangements and
+relative spatial adjacency across patches. Meanwhile, a Halo
+Transformer models relative spatial relationships among neigh-
+boring patches over an expanded tissue region, integrating local
+morphological details with broader microenvironmental context.
+These complementary representations are fused and decoded
+into dense gene expression maps at 8 𝜇m resolution. During
+training, predictions within each spot’s physical footprint are
+averaged and matched to measured expression, enabling fine-
+resolution expression learning using only spot-level supervision.
+At inference, ScaleST predicts expression directly from H&E
+images through two task-specific modes but based on the shared
+representation: ScaleST-Spot generates spatially smoothed spot-
+level expression predictions, whereas ScaleST-SR produces
+8 𝜇m background-suppressed super-resolution gene expression
+maps.
+We evaluated ScaleST for spot-level prediction using patient-
+held-out splits across 116 tissue sections from 35 patients
+in HER2ST, STNet, and cutaneous squamous cell carcinoma
+(cSCC) cohorts, using cohort-specific panels of 1,000 highly
+variable genes. Compared against 12 related methods, ScaleST
+1
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773541
+doi: 
+bioRxiv preprint 
+
+
+improved the mean Pearson correlation coefficient (PCC) by
+14.4–16.2% relative to the strongest baseline in each cohort.
+We further evaluated super-resolution prediction using the hu-
+man breast cancer (HBC) dataset with Xenium-derived high-
+resolution expression maps as references. ScaleST demonstrated
+improved spatial structural agreement in both in-sample recon-
+struction and cross-section prediction between adjacent sections
+from the same patient, achieving a cross-section mean PCC of
+0.375 and structural similarity index (SSIM) of 0.496, com-
+pared with 0.351 and 0.226 for iStar [18]. Beyond expression
+prediction, ScaleST-derived expression maps supported spatial-
+domain identification, cell-type composition deconvolution, and
+cell-type annotation. In the in-sample setting, cell-type annota-
+tion reached 60.7% agreement versus 47.3% for iStar. Together,
+these findings highlight the potential of ScaleST for spatial gene
+expression prediction and downstream molecular characteriza-
+tion of tissue architecture at and beyond spot resolution from
+routine histology.
+Methods
+Overview of ScaleST
+We developed ScaleST, a unified framework for predicting
+spatial gene expression from H&E images at both spot and super-
+resolution levels using spot-level supervision (Fig. 1). ScaleST
+incorporates three main methodological components: (i) a
+morphology–context representation that integrates fine-grained
+features from a pretrained pathology foundation model [5, 6]
+with broader tissue context modeled by a Halo Transformer;
+(ii) a spot-supervised spatial learning strategy that generates
+dense 8 𝜇m expression maps by matching spatially aggregated
+predictions to measured spot expression; and (iii) resolution-
+specific inference and postprocessing strategies, combining
+spatial smoothing for spot-level prediction with gene-specific
+background suppression calibrated from out-of-fold predictions
+for super-resolution mapping.
+Once trained, ScaleST predicts expression from histology
+without requiring measured spatial transcriptomics data at infer-
+ence. The shared framework supports conventional spot-level
+expression prediction (ScaleST-Spot) and fine-resolution spa-
+tial expression mapping (ScaleST-SR). Its predicted expression
+maps can further support downstream analyses, including spatial-
+domain identification, spot-level cell-type deconvolution, and
+fine-resolution cell-type annotation (Fig. 1D).
+Physical scale alignment and multiscale histological repre-
+sentations
+To eliminate physical resolution differences across sections and
+sequencing platforms, we map each histology image together
+with spot centers and radii onto a standardized physical coordi-
+nate system based on its native pixel size, such that each spatial
+token of the frozen UNI2-h encoder [5, 6] corresponds to an
+8 × 8 𝜇m grid cell (Fig. 1A). At this unified scale, each section
+is partitioned with 50% overlap into central tiles composed of
+6 × 6 patches (corresponding to an 𝐻× 𝑊= 96 × 96 output
+grid), and expanded outward by two patch layers on each side
+to form a 10 × 10-patch Halo context window.
+The frozen UNI2-h encoder simultaneously extracts 16 × 16
+spatial tokens and one CLS token (each of dimension 1,536) for
+every patch in the window: the spatial tokens capture cell-level
+local morphology within each patch, whereas the CLS tokens
+summarize broader tissue semantics across patches.
+Integration of local morphology and tissue context
+In the local branch, spatial tokens from the central tile are
+arranged according to their spatial layout into a feature map
+aligned with the 𝐻× 𝑊output grid and concatenated channel-
+wise with per-cell mean RGB values normalized to [0, 1],
+yielding a local representation H𝐿that preserves intra-patch
+morphological variation.
+In the Halo context branch, the CLS tokens of all patches in the
+window are linearly projected to a lower dimension, combined
+with two-dimensional relative-position embeddings, and passed
+through a single-layer multi-head self-attention Transformer
+to model inter-patch spatial relationships while excluding out-
+of-bounds patches via an attention mask (Fig. 1A). Only the
+context tokens corresponding to the central tile are retained and
+upsampled according to patch spatial coverage to align with
+the 𝐻× 𝑊grid, yielding the surrounding-microenvironment
+representation H𝐶.
+Finally, the two branch feature maps are concatenated along
+the channel dimension and compressed by a 1 × 1 convolution
+into a unified morphology–context representation (𝐶= 512):
+F = Conv1×1
+ [H𝐿; H𝐶] ∈R𝐶×𝐻×𝑊.
+(1)
+Spatial expression decoding
+ScaleST employs a modified U-Net [19] as the spatial decoder
+D to decode the fused features F into spatial gene expression
+maps (Fig. 1B). Its five-level encoder extracts multiscale fea-
+tures via convolutions and max-pooling; the bottleneck stacks
+multiple ConvMixer blocks (residual depthwise and pointwise
+convolutions) to integrate spatial and channel information; and
+the four-stage decoder incorporates multi-scale attention gates
+(MSAGs) in skip connections, combining parallel pointwise,
+standard and dilated convolutions to modulate shallow features
+through residual gating.
+The decoder outputs a high-resolution latent representation
+D(F) aligned with the target grid, which is mapped by a gene-
+regression head consisting of a 1 × 1 convolution and a Softplus
+activation into nonnegative expression maps for 𝐺target genes:
+Z = Softplus Wout ∗D(F) + bout
+,
+(2)
+where Z ∈R𝐺×𝐻×𝑊
+≥0
+, ∗denotes 1 × 1 two-dimensional convo-
+lution, Wout and bout are the regression-head parameters, and
+each output channel corresponds to a target gene in the dataset’s
+gene panel.
+Spot-supervised learning of fine-resolution expression maps
+ScaleST predicts gene expression on an 8 𝜇m grid, whereas
+the training data provide expression measurements only at spot
+resolution. To bridge this resolution difference, we apply spot-
+level mean aggregation, averaging the predicted expression
+values within each measured spot and comparing them with the
+corresponding spot-level measurements (Fig. 1C). Let Ω𝑖= {𝑢:
+∥x𝑢−s𝑖∥2 ≤𝑟𝑖} denote the set of grid cells within the assigned
+tile covered by spot 𝑖with center s𝑖and radius 𝑟𝑖(where x𝑢is
+the center of grid cell 𝑢). The predicted expression of gene 𝑔at
+spot 𝑖is
+ˆ𝑦𝑖𝑔=
+1
+|Ω𝑖|
+∑︁
+𝑢∈Ω𝑖
+𝑍𝑔(𝑢),
+(3)
+where 𝑍𝑔(𝑢) denotes the predicted value of gene 𝑔at grid cell
+𝑢in Z.
+2
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773541
+doi: 
+bioRxiv preprint 
+
+
+During training, all spots across the tiles in a mini-batch (𝐵
+spots in total) are pooled to jointly optimize mean squared error
+(MSE) and a batch-level per-gene Pearson correlation loss:
+L =
+1
+𝐵𝐺
+𝐵
+∑︁
+𝑖=1
+𝐺
+∑︁
+𝑔=1
+  ˆ𝑦𝑖𝑔−𝑦𝑖𝑔
+2
++ 𝜆
+
+1 −1
+𝐺
+𝐺
+∑︁
+𝑔=1
+PCC ˆy(𝑔), y(𝑔)
+,
+(4)
+where 𝑦𝑖𝑔is the measured expression, ˆy(𝑔), y(𝑔) ∈R𝐵are the
+predicted and measured vectors of gene 𝑔across the 𝐵pooled
+spots in the batch, and 𝜆= 0.5 balances the two terms.
+Resolution-specific inference and postprocessing
+ScaleST employs two resolution-specific inference strategies
+(Fig. 1B).
+For spot-level prediction, ScaleST-Spot uses the same spot-
+level mean aggregation in Eq. (3) to obtain spot expression
+vectors ˆy𝑖∈R𝐺, followed by spatial Gaussian KNN smooth-
+ing independently within each section to suppress spot-level
+prediction noise:
+˜y𝑖=
+∑︁
+𝑗∈N𝐾(𝑖)
+𝑤𝑖𝑗ˆy𝑗,
+𝑤𝑖𝑗=
+exp −∥s𝑖−s 𝑗∥2
+2/2𝜎2
+Í
+𝑙∈N𝐾(𝑖) exp −∥s𝑖−s𝑙∥2
+2/2𝜎2 ,
+(5)
+where N𝐾(𝑖) is the set of 𝐾= 8 nearest neighbors within the
+section (including spot 𝑖itself), and the Gaussian bandwidth
+𝜎is set to 𝛼= 1.5 times the median nearest-neighbor distance
+within that section (Supplementary Table 7).
+For super-resolution prediction, ScaleST-SR runs inference
+across all tissue-covering tiles, crops valid output regions at
+midpoints between overlapping tiles, and stitches them into a
+whole-section 8 𝜇m expression map. To suppress diffuse back-
+ground noise, training-domain spots are randomly partitioned
+into five folds; each fold is excluded from supervision in turn to
+generate out-of-fold (OOF) predictions ˆ𝑦OOF
+𝑖𝑔. For each gene 𝑔,
+the 𝑞-th quantile (𝑞= 0.98) of OOF predictions at zero-valued
+labels defines the gene-specific threshold 𝜏𝑔for hard-threshold
+truncation:
+𝜏𝑔= 𝑄𝑞
+ { ˆ𝑦OOF
+𝑖𝑔| 𝑦𝑖𝑔= 0},
+˜𝑍𝑔(𝑢) = 𝑍𝑔(𝑢) · I 𝑍𝑔(𝑢) > 𝜏𝑔
+,
+(6)
+where I(·) is the indicator function (Supplementary Table 7).
+Datasets, training settings and evaluation protocols
+Spot-level benchmarks comprised three independent cohorts:
+HER2ST (8 patients, 36 sections), STNet (23 patients, 68
+sections) and cSCC (4 patients, 12 sections) [1, 2, 7] (Supple-
+mentary Table 1). An HVG1000 gene panel was constructed
+independently for each cohort after shared-gene intersection,
+nonzero-expression filtering, total-count normalization and log-
+transformation, with sections treated as batches. Following
+ST-Net [7], training labels were restricted to the cohort panel
+and subjected to total-count normalization, log-transformation
+and neighborhood mean smoothing to mitigate experimental
+noise. The super-resolution benchmark used the human breast
+cancer (HBC) dataset (sections S1R1 and S1R2, 313 genes [3]),
+where Xenium molecule counts were aggregated into pseudo-
+Visium spots (55 𝜇m diameter, 100 𝜇m center spacing) for
+supervision, scaled following EGN [20], and evaluated against
+Xenium-derived 8 𝜇m expression maps.
+Excluding the frozen UNI2-h encoder, all trainable modules
+were jointly optimized with AdamW (learning rate and weight
+decay of 10−4, batch size of 2 tiles, random seed fixed at 42).
+HER2ST and cSCC used eight-fold and four-fold leave-one-
+patient-out cross-validation, respectively, and STNet used eight-
+fold patient-grouped cross-validation; all spot-level models were
+trained for 50 epochs. HBC was evaluated under both in-section
+reconstruction (trained and evaluated on S1R2 at epoch 50)
+and cross-section prediction (trained on S1R1 and evaluated on
+S1R2 at epoch 20).
+For spot-level prediction, we reported PCC, Spearman cor-
+relation, MAE, MSE and RMSE on each cohort’s HVG1000
+panel, and further examined correlation on two biologically
+focused subsets: the top 100 spatially variable genes ranked by
+median Moran’s I across sections within each cohort (SVG100),
+and the intersections of each cohort panel with published breast
+cancer and cSCC signature gene sets [21, 22].
+For HBC
+super-resolution prediction, each method was compared against
+Xenium-derived 8 𝜇m reference maps over the tissue region:
+both predicted and reference maps underwent per-gene spatial
+min–max normalization before computing mean PCC, Spear-
+man correlation, SSIM (over the tissue region with background
+set to zero), MAE, MSE and RMSE across all 313 genes.
+Implementation details of related methods
+We reproduced 12 baseline methods for spot-level gene expres-
+sion prediction in HER2ST, cSCC and STNet using publicly
+available implementations. Within each cohort, all methods
+used the same HVG1000 gene panel, expression label prepro-
+cessing and patient-level outer training and test splits. We
+retained each method’s training objective and main inference
+procedure, adapting the output dimensions and data interfaces
+to the gene panel and input data as needed. We evaluated each
+method on the spots for which it produced valid predictions.
+ST-Net [7] used an ImageNet-pretrained DenseNet-121 to pre-
+dict spot expression by regression. We trained the model using
+SGD with a learning rate of 10−6, momentum of 0.9 and a batch
+size of 32. Within each outer training set, we used four-fold
+cross-validation across patients for HER2ST and STNet and
+three-fold cross-validation for cSCC. During validation, we
+averaged the predictions from eight rotations and reflections of
+each spot image patch. We selected the epoch from 1 to 50 that
+minimized the total squared error across inner validation folds,
+then refit the model on the full outer training set for the selected
+number of epochs.
+EGN [20] used morphologically similar reference spots to
+predict expression at each target spot. We used AdamW with a
+learning rate of 5 × 10−4 and a batch size of 32. We updated
+the learning rate after each batch using a cosine restart schedule
+with warmup and evaluated the model at epoch 50.
+BLEEP [12] learned a shared embedding for images and ex-
+pression profiles through contrastive learning. We split the
+spots in each outer training set into training and validation sets
+in an 80:20 ratio. We trained the model for four epochs using
+AdamW with a learning rate of 10−3 and a batch size of 256,
+selecting the model with the lowest validation contrastive loss.
+At inference, we retrieved the 50 reference spots with the highest
+cosine similarity from the outer training set and averaged their
+3
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773541
+doi: 
+bioRxiv preprint 
+
+
+expression profiles.
+iStar [18] used a frozen HIPT encoder to extract features from
+spot image patches and a feedforward network to regress spot
+expression directly in the spot-level comparison. We trained the
+model for 400 epochs using Adam with a learning rate of 10−4
+and used one prespecified model per outer fold.
+IGI-DL [23] jointly modeled graphs of cell nuclei and histology
+images. We used Adam with a learning rate of 2 × 10−4 and
+a batch size of 512. Both training and validation graphs came
+from the outer training set. We trained for up to 300 epochs,
+stopping after 30 consecutive epochs without improvement in
+validation loss and retaining the model with the lowest validation
+loss.
+TRIPLEX [9] combined image features from the target spot,
+its neighborhood and the whole slide. We trained the model in
+mixed precision using AdamW with a learning rate of 10−4 and
+a batch size of 128. We evaluated the model at epoch 50 using
+an inference batch size of 1.
+mclSTExp [24] aligned image features with expression rep-
+resentations that incorporated spatial coordinates. We used
+Adam with a learning rate of 10−4 and a batch size of 128 and
+evaluated the model at epoch 90. At inference, we retrieved
+reference spots from the outer training set by cosine similarity
+in the embedding space, using 600 spots for cSCC and 200 each
+for HER2ST and STNet. We averaged their expression profiles
+with weights inversely proportional to the squared embedding
+distances.
+MERGE [10] trained a convolutional encoder and a multilevel
+graph network in two stages. Both stages used Adam, with
+learning rates of 5 × 10−5 and 10−3, respectively. We trained
+the convolutional encoder for 15 epochs and the graph network
+for 401 epochs following the schedule in the original implemen-
+tation. We used one training run with a fixed random seed per
+outer fold.
+STFlow [15] extracted image features with UNI v1 and predicted
+expression by flow matching with a spatial Transformer. We
+used Adam with a learning rate of 5 × 10−4 and a batch size
+of 2 and evaluated the model at epoch 50. We generated one
+prediction per test section using the five sampling time points
+from the original implementation.
+HiST [25] arranged features from a frozen CTransPath encoder
+into a two-dimensional feature map according to spot coor-
+dinates. We used Adam with a batch size of 1 and reduced
+the learning rate from 10−3 to 10−5 by cosine annealing. We
+evaluated the model at epoch 50.
+HiFusion [11] combined multiscale morphological features
+within each spot with information from the surrounding tissue.
+We used Adam with a batch size of 32 and evaluated the model
+at epoch 50. The initial learning rate was 10−3 for HER2ST and
+cSCC and 3 × 10−4 for STNet.
+Path2Space [16] trained a multilayer perceptron on features
+from a frozen CTransPath encoder. We used Adam with a
+learning rate of 10−4 and a batch size of 32. We performed
+cross-validation across patients within each outer training set,
+using the mean per-gene PCC on the validation set for early
+stopping.
+We trained each inner-fold model for up to 100
+epochs and stopped training after 10 consecutive epochs without
+improvement. We retained each model’s parameters at the end
+of training and averaged the models’ predictions on the outer
+test set.
+In the HBC super-resolution experiments, iStar [18] used
+hierarchical HIPT features and a feedforward network to predict
+expression on a fine grid. We trained the model for 400 epochs.
+Pixel2Gene [26] combined HIPT features extracted at multiple
+scales and spatial offsets with RGB information to reconstruct
+fine-grid expression. We trained each fold’s model for 600
+epochs. Both methods used Adam with a learning rate of 10−4
+and minimized the mean squared error between the average
+fine-grid prediction within each spot and the corresponding
+simulated Visium spot expression. XFuse [27] modeled raw
+spot counts under a negative-binomial likelihood using a deep
+convolutional fusion network at an image scale factor of 0.15,
+trained for 20,000 epochs with Adam at a learning rate of
+3 × 10−4.
+Downstream spatial analyses
+Spot-level cell-type composition in cSCC was inferred using
+STRIDE [28] and the accompanying single-cell reference [2].
+Measured and predicted expression underwent the same pro-
+cessing and were used to infer weights for five cell types with a
+reference constructed from training donors in each patient-held-
+out fold. Using weights inferred from measured expression as
+the reference, we calculated PCC for each cell type across spots.
+Section-level PCCs were averaged equally within each patient
+and then equally across patients.
+For spatial-domain analysis, predicted expression in each
+HER2ST section was clustered using K-means, with the number
+of clusters set to the number of classes among valid expert
+annotations; the resulting domains were compared with these
+annotations. In cSCC, spatial domains were constructed sepa-
+rately from cell-type composition with neighborhood features
+and from multigene expression. Cluster centers, together with
+standardization and PCA for the expression branch, were fitted
+on training sections. Measured and predicted expression from
+test sections were processed through the same pipeline to assign
+domain labels, with measured-expression domains serving as
+the reference. For HBC, predicted expression was generated
+using a model trained on S1R1, spatially smoothed and jointly
+clustered across both sections. These domains were compared
+with those inferred from measured Xenium expression. Domain
+agreement was evaluated using the adjusted Rand index (ARI)
+and normalized mutual information (NMI).
+HBC cell-type annotation used cell locations defined by
+registered Xenium cell segmentation. Images were resampled
+with grid shifts aligned to registered Xenium cell centroids, and
+local and Halo features were re-extracted for inference using
+the corresponding in-section or cross-section model and OOF
+thresholds. Cell-centered predicted expression and measured
+cellular expression were restricted to 307 common genes and
+processed by total-count normalization and log1p transformation.
+Using paired Flex single-cell data as the reference, the same
+scClassify model [29] assigned cell-type labels to both inputs.
+Predicted annotations were evaluated against labels derived from
+measured expression. We reported label agreement, macro-F1
+averaged equally over eight cell types, and coverage defined as
+the proportion assigned a specific cell type.
+Results
+ScaleST improves spot-level gene expression prediction
+across breast cancer cohorts
+To evaluate the ability of ScaleST to predict spatial gene expres-
+sion in unseen patients, we benchmarked its performance on
+two independent breast cancer cohorts, HER2ST and STNet,
+4
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773541
+doi: 
+bioRxiv preprint 
+
+
+A Multiscale histology feature extraction
+WSI Region
+Local Tile (6 × 6)
+Halo Window (10 × 10)
+UNI2-h
+Frozen
+RGB
+Halo Transformer
+Norm
+Multi-Head Attn
+Norm
+MLP
+Concat
+1 × 1 Conv
+Fused Feature Map
+Upsample
+B Spatial decoding and dual-scale gene expression prediction
+ConvMixer ×7
+MSAG
+MSAG
+MSAG
+MSAG
+(3×3 Conv + BN + ReLU) ×2
+MaxPool 2×2
+Upsample ×2 + 3×3 Conv + BN + ReLU
+MSAG
+Multi-Scale Attention Gate
+Skip concat (Cₖ+Cₖ)
+Spot-Supervised Gene Head
+ScaleST-Spot
+Spot PostProcessing
+ScaleST-SR
+SR PostProcessing
+C Spot-level weak supervision
+Decoded Tile
+Valid spots (
+)
+Latent
+Representation
+1 × 1 Conv
+8 µm Grid-Level
+Gene Expression
+Spot-Level
+Gene Expression
+Observed Spot
+Gene Expression
+Softplus
+D Downstream spatial analyses
+Spatial gene expression
+Epithelial
+75.5%
+Fibroblast
+8.2%
+Endothelial
+6.9%
+Immune
+5.4%
+Other
+4.0%
+Spot cell-type composition
+Spatial domain identification
+768 µm
+128 µm
+Malignant
+Stromal
+Myoepithelial
+T cell
+Macrophage
+Plasma
+Unassigned
+Cell-type annotation
+Trained via weak supervision (C)
+Figure 1. Overview of the ScaleST framework. A, Frozen UNI2-h and Halo Transformer modules extract and fuse local morphology and
+surrounding tissue context. B, A modified U-Net [19] decodes fused features into 8 𝜇m expression maps, followed by resolution-specific
+postprocessing for spot-level (ScaleST-Spot) and super-resolution (ScaleST-SR) prediction. C, During training, predictions averaged within
+each measured spot are supervised against observed expression using a joint MSE and PCC loss. D, Downstream spatial analyses supported by
+ScaleST predictions and learned representations.
+5
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773541
+doi: 
+bioRxiv preprint 
+
+
+Table 1. Spatial gene expression prediction. A, Spot prediction on cSCC, HER2ST and STNet. B, HBC super-resolution. In A, PCCALL,
+MAE and MSE are evaluated on the full HVG1000 panel. PCCSVG is evaluated on a cohort-defined subset of 100 genes ranked by median
+Moran’s I across sections within that panel. Complete results are reported in Supplementary Tables 2–5.
+A
+Spot prediction
+cSCC
+HER2ST
+STNet
+Method
+PCCALL↑PCCSVG↑MAE↓MSE↓PCCALL↑PCCSVG↑MAE↓MSE↓PCCALL↑PCCSVG↑MAE↓MSE↓
+ST-Net
+0.1396
+0.1687
+0.5233 0.4935
+0.1468
+0.1646
+0.5239 0.5290
+0.1095
+0.1186
+0.4853 0.4460
+EGN
+0.1789
+0.2146
+0.4935 0.5364
+0.1652
+0.1989
+0.5910 0.7409
+0.1183
+0.1622
+0.5519 0.5665
+BLEEP
+0.1015
+0.1363
+0.5240 0.5795
+0.1029
+0.1129
+0.5287 0.6063
+0.0700
+0.0898
+0.5238 0.5639
+iStar
+0.1241
+0.1663
+0.5498 0.6018
+0.0918
+0.1176
+0.5201 0.5702
+0.0657
+0.0916
+0.5168 0.5413
+IGI-DL
+0.1280
+0.1466
+0.5448 0.5583
+0.1215
+0.1252
+0.5136 0.5346
+0.0810
+0.0915
+0.5027 0.5007
+TRIPLEX
+0.2082
+0.2897
+0.5507 0.5958
+0.1936
+0.2438
+0.4865 0.4983
+0.1181
+0.1909
+0.4986 0.4919
+mclSTExp
+0.1529
+0.1917
+0.5185 0.4932
+0.1227
+0.1463
+0.5031 0.5148
+0.0894
+0.1195
+0.4931 0.4773
+MERGE
+0.1798
+0.2676
+0.5254 0.5396
+0.1403
+0.1885
+0.4930 0.5060
+0.1007
+0.1418
+0.5023 0.4912
+STFlow
+0.2199
+0.3086
+0.5523 0.5795
+0.1716
+0.1993
+0.4922 0.4974
+0.0901
+0.1169
+0.5143 0.5250
+HiST
+0.1759
+0.1774
+0.5263 0.5062
+0.1952
+0.1991
+0.5266 0.5294
+0.1402
+0.1496
+0.4743 0.4385
+HiFusion
+0.1832
+0.2275
+0.4873 0.4702
+0.1678
+0.1510
+0.5487 0.6216
+0.1226
+0.1691
+0.4880 0.4518
+Path2Space
+0.1871
+0.2291
+0.5368 0.5137
+0.0929
+0.1414
+0.5064 0.5015
+0.0791
+0.1210
+0.4850 0.4531
+ScaleST
+0.2527
+0.3342
+0.4923 0.4858
+0.2267
+0.2942
+0.4649 0.4468
+0.1604
+0.2338
+0.4789 0.4580
+B
+HBC super-resolution
+In-sample
+Out-of-sample
+Method
+PCC↑
+SSIM↑
+PCC↑
+SSIM↑
+ScaleST
+0.3978
+0.5364
+0.3750
+0.4963
+iStar
+0.4015
+0.2774
+0.3506
+0.2258
+Pixel2Gene
+0.3662
+0.2679
+0.3098
+0.2011
+XFuse
+0.2060
+0.2280
+0.2273
+0.1372
+Bold: best; underlined: second best.
+comprising 36 and 68 tissue sections from 8 and 23 patients, re-
+spectively. Under patient-held-out evaluation, ScaleST achieved
+mean PCCs of 0.2267 and 0.1604 across 1,000 highly variable
+genes, outperforming the strongest baseline, HiST, with 0.1952
+and 0.1402, respectively (Table 1; Fig. 2A,B; Supplementary
+Fig. 1). ScaleST also achieved the highest PCC on SVG100 in
+HER2ST and STNet (0.2942 and 0.2338, respectively; Table 1).
+To examine whether these improvements translated into bi-
+ologically relevant spatial patterns, we examined the breast
+cancer signature gene collection compiled by Huang et al. [21].
+Of these, 166 and 126 genes overlapped with the HER2ST
+and STNet panels, respectively. ScaleST achieved mean PCCs
+of 0.2339 and 0.1823 on these subsets, exceeding 0.1946 for
+TRIPLEX in HER2ST and 0.1438 for HiST in STNet, the
+strongest baselines for the respective comparisons (Fig. 2A,B).
+To further investigate whether ScaleST captured the spatial
+heterogeneity of breast cancer-associated gene expression,we
+compared predicted and measured expression maps for rep-
+resentative genes (Fig. 2C,D). ERBB2, which encodes the
+HER2 receptor [30], showed regional expression differences
+in HER2ST section SPA140 and STNet section SPA67 from
+patient BC23508. ScaleST preserved the main high-expression
+regions and their contrast with surrounding lower-expression
+regions, with PCCs of 0.694 and 0.738, respectively. Spatial
+correspondence was also observed for FN1, which encodes
+the extracellular matrix protein fibronectin [31], and for SCD
+and FASN, which participate in fatty acid desaturation and
+synthesis, respectively [32, 33]. In SPA67, higher ERBB2 and
+FASN expression was concentrated mainly in the lower part of
+the section, whereas FN1 was enriched mainly in the middle
+and upper regions. These distinct distributions were retained
+in the predictions, indicating that ScaleST recovered regional
+expression patterns of genes with different biological functions.
+We next investigated whether ScaleST-derived expression
+could preserve spatial tissue organization beyond individual gene
+patterns. To this end, we compared expression-derived spatial
+partitions with expert histological annotations [1] in HER2ST
+sections H1, C1 and E1 (Fig. 2E). In H1, the predicted partitions
+largely preserved the spatial separation of adipose tissue on the
+right, breast glands and connective tissue in the upper region,
+and tumor-associated regions in the lower left. However, regions
+annotated as carcinoma in situ and invasive cancer remained
+partly mixed in the predicted partitions. ScaleST achieved
+adjusted Rand indices (ARIs) of 0.4439, 0.3769 and 0.2791
+in H1, C1 and E1, respectively, the highest among the five
+prediction methods displayed for each section. These findings
+suggest that ScaleST-predicted expression can help identify
+spatial tissue domains that correspond to histological features.
+Discrimination among some finer pathological compartments
+nevertheless remained limited.
+ScaleST captures tumor-associated expression and spatial
+organization in cSCC
+To further evaluate ScaleST in a distinct cancer setting, we
+assessed its spot-level prediction performance in cSCC using
+patient-held-out evaluations. ScaleST achieved the highest mean
+PCC for overall HVG1000 expression prediction in this setting,
+reaching 0.2527 compared with 0.2199 for STFlow and 0.2082
+for TRIPLEX (Table 1; Fig. 3A). On SVG100, ScaleST likewise
+achieved the highest PCC (0.3342; Table 1). For the 86 genes
+overlapping a published tumor-upregulated gene collection [22]
+6
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773541
+doi: 
+bioRxiv preprint 
+
+
+ScaleST
+HiST
+TRIPLEX
+STFlow
+HiFusion
+EGN
+ST-Net
+MERGE
+mclSTExp
+IGI-DL
+BLEEP
+Path2Space
+iStar
+0.0
+0.2
+0.4
+0.6
+PCC
+HER2ST
+ScaleST
+HiST
+HiFusion
+EGN
+TRIPLEX
+ST-Net
+MERGE
+STFlow
+mclSTExp
+IGI-DL
+Path2Space
+BLEEP
+iStar
+0.0
+0.2
+0.4
+0.6
+PCC
+STNet
+A
+B
+All genes
+Breast cancer markers
+E
+Ground Truth
+ScaleST
+iStar
+HiFusion
+HiST
+TRIPLEX
+ERBB2
+500 µm
+(0.694)
+(0.260)
+(0.181)
+(-0.025)
+(0.610)
+FN1
+(0.690)
+(0.403)
+(0.460)
+(0.632)
+(0.593)
+SCD
+(0.781)
+(0.420)
+(0.371)
+(0.473)
+(0.649)
+1.0
+0.5
+0.0
+Relative expression
+F
+Ground Truth
+ScaleST
+iStar
+HiFusion
+HiST
+TRIPLEX
+ERBB2
+500 µm
+(0.738)
+(0.378)
+(0.651)
+(0.483)
+(0.599)
+FN1
+(0.788)
+(0.255)
+(0.463)
+(0.536)
+(0.737)
+FASN
+(0.865)
+(0.470)
+(0.752)
+(0.576)
+(0.790)
+1.0
+0.5
+0.0
+Relative expression
+G
+Histology
+Measured
+ScaleST
+iStar
+HiFusion
+HiST
+TRIPLEX
+H1 | SPA121
+ARI = 0.556
+ARI = 0.444
+ARI = 0.250
+ARI = 0.270
+ARI = 0.225
+ARI = 0.313
+C1 | SPA142
+ARI = 0.228
+ARI = 0.377
+ARI = 0.077
+ARI = 0.033
+ARI = 0.364
+ARI = 0.260
+E1 | SPA130
+ARI = 0.014
+ARI = 0.279
+ARI = 0.092
+ARI = -0.034
+ARI = 0.192
+ARI = 0.271
+C
+D
+E
+Figure 2. Spatial expression prediction in breast-cancer cohorts. A,B, Per-gene PCC distributions in HER2ST (A) and STNet (B) across
+HVG1000 (solid, left) and breast cancer signature subsets (hatched, right; 𝑛= 166 and 𝑛= 126), ordered by descending mean PCC on all genes.
+Boxes show median and interquartile range (whiskers, 1.5× IQR). C,D, Measured and predicted expression of representative genes in HER2ST
+SPA140 (C) and STNet BC23508/SPA67 (D), with per-gene PCCs shown below (scale bars, 500 𝜇m). E, Spatial domains compared against
+expert histology annotations in HER2ST H1, C1 and E1; bold denotes the highest ARI among prediction methods.
+7
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773541
+doi: 
+bioRxiv preprint 
+
+
+(Fig. 3A), ScaleST reached a mean PCC of 0.2708, exceeding
+0.2542 for STFlow, the best-performing baseline.
+We then examined whether ScaleST could recover the spatial
+distributions of functionally relevant genes in cSCC (Fig. 3B).
+In section NCBI770, DSC2, involved in epithelial cell–cell
+adhesion [34], and KRT6A, associated with wound repair [35],
+showed higher expression in the upper tissue region, a pattern
+largely reproduced by ScaleST. Similarly, ScaleST captured
+the localized enrichment of DEFB103A, which encodes the
+antimicrobial peptide human 𝛽-defensin 3 [36]. PCCs for DSC2
+and DEFB103A reached 0.668 and 0.598, respectively. These
+examples support the recovery of spatial expression patterns for
+genes associated with epithelial adhesion, repair and defense.
+To evaluate the utility of predicted expression for spot-level
+cell-type deconvolution, we applied STRIDE [28], separately
+to predicted and measured expression and compared the in-
+ferred cell-type proportions across 8,265 common spots. Us-
+ing measured-expression-derived estimates as the reference,
+ScaleST achieved patient-macro PCCs of 0.5543 for epithelial
+cells and 0.5077 for fibroblasts, outperforming the compared
+methods (Fig. 3C). These results suggest that ScaleST-predicted
+expression retains information useful for downstream spot-level
+cell-type deconvolution.
+We further assessed the utility of predicted expression for
+spatial domain identification by comparing domains inferred
+through expression-based clustering in cSCC section NCBI763.
+ScaleST reproduced several major contiguous regions observed
+in the measured-expression reference, although some local
+boundaries differed. Quantitatively, ScaleST achieved an ARI
+of 0.4028, exceeding 0.2268 for TRIPLEX and other compared
+methods (Fig. 3D). A complementary analysis of spatial do-
+mains derived from STRIDE-inferred cell-type composition
+also showed higher agreement for ScaleST than for the com-
+pared methods (Supplementary Fig. 3). This result suggests
+that ScaleST captures regional expression differences relevant
+to identifying spatially distinct tissue domains.
+Super-resolution reconstruction and downstream spatial
+analyses in HBC
+We next investigated whether ScaleST could recover fine-
+resolution spatial gene expression patterns from histology using
+only spot-level supervision. To this end, we used the HBC
+dataset [3], comprising sections S1R1 and S1R2 profiled by Xe-
+nium for 313 genes. Xenium molecule counts were aggregated
+into simulated spots for training, and Xenium-derived 8 𝜇m ex-
+pression maps served as evaluation references. We considered
+two settings: in-sample reconstruction to recover fine-resolution
+expression within the training section, and out-of-sample pre-
+diction to evaluate expression prediction in a different section
+using only its histology image.
+In the in-sample reconstruction setting, ScaleST achieved a
+mean PCC of 0.3978, comparable to iStar’s 0.4015 (higher than
+0.3662 for Pixel2Gene and 0.2060 for XFuse), while achieving
+a substantially higher structural similarity index (SSIM) of
+0.5364, compared with 0.2774 for iStar, 0.2679 for Pixel2Gene
+and 0.2280 for XFuse (Fig. 4A; Table 1). For out-of-sample
+prediction, models were trained on S1R1 and evaluated on
+S1R2. ScaleST achieved the highest PCC and SSIM among
+the four compared methods, at 0.3750 and 0.4963, respectively,
+exceeding iStar (0.3506 and 0.2258), Pixel2Gene (0.3098 and
+0.2011) and XFuse (0.2273 and 0.1372; Fig. 4B; Table 1). These
+results highlight ScaleST’s ability to recover fine-resolution
+spatial expression patterns under both settings, with particularly
+pronounced improvements in spatial structural similarity.
+We further examined the predicted spatial distributions of
+representative genes, associated with epithelial cell identity
+and adhesion, including KRT14, CEACAM6, TACSTD2 and
+CDH1 [37–40]. ScaleST recovered localized ring-shaped re-
+gions of KRT14 enrichment and captured regional expression
+patterns of the other genes. Compared with iStar and Pixel2Gene,
+ScaleST produced more spatially confined expression patterns
+with substantially reduced diffuse background signals, particu-
+larly in regions with low reference expression. Although some
+predicted high-expression regions were more extensive than
+those in the reference, the overall spatial distributions were
+better preserved. Postprocessing comparisons (Table 2B; Sup-
+plementary Table 7) also showed that background suppression
+increased SSIM while slightly reducing PCC, indicating that
+spatial structural agreement and expression correlation provide
+different evaluation perspectives.
+Beyond gene expression reconstruction, we investigated
+whether ScaleST’s predicted expression could support spatial-
+domain identification. By clustering predicted expression and
+comparing the resulting domains with Xenium expression-
+derived partitions, ScaleST achieved adjusted Rand indices
+(ARIs) of 0.4014 and 0.4035 in S1R1 and S1R2, respectively,
+compared with 0.3309 and 0.3064 for iStar, 0.2794 and 0.2675
+for Pixel2Gene, and 0.2280 and 0.2640 for XFuse (Fig. 4D).
+Normalized mutual information was also higher in both sec-
+tions (Supplementary Table 6A). These results indicate that
+ScaleST-predicted expression contains information useful for
+distinguishing tissue regions.
+We next evaluated the utility of super-resolution expression
+predictions for cell-type annotation. Using the same pretrained
+scClassify model [29], we annotated cells based on predicted
+and measured expression, with measured-expression-derived
+annotations serving as the reference. Among 77,971 common
+evaluation cells in S1R2 under the in-sample setting, ScaleST
+achieved 60.68% agreement, compared with 47.27% for iStar,
+44.99% for Pixel2Gene and 25.04% for XFuse (Fig. 4E). ScaleST
+also achieved a higher macro-F1 score (0.3997 versus 0.3467
+for the strongest baseline) and assigned cell types to 76.65%
+of cells, compared with 45.63–65.61% for the other methods.
+The cell-type composition analysis further showed that ScaleST
+closely reproduced the proportion of malignant cells inferred
+from measured expression (32.9% versus 33.3%), whereas iStar
+and Pixel2Gene underestimated this population (18.8–26.4%)
+and XFuse left 54.4% of cells unassigned (Fig. 4E). However,
+discrepancies remained for other cell types, indicating that the
+overall cellular composition was not fully recovered for all
+methods. Additionally, ScaleST maintained the highest annota-
+tion agreement under out-of-sample prediction (Supplementary
+Fig. 2; Supplementary Table 6B).
+To examine the spatial distribution of these annotations, we
+compared cell-type maps for the full section (Fig. 4F). ScaleST
+broadly reproduced the distributions of major cell populations,
+including malignant and stromal cells. A closer examination of
+representative tissue regions showed that ScaleST preserved the
+ring-shaped organization of myoepithelial cells and the spatial
+distribution of malignant cells, although some cells remained
+unassigned. These observations complement the quantitative
+improvements in annotation agreement and coverage (Fig. 4E),
+highlighting the potential of ScaleST-derived expression for
+fine-resolution tissue characterization.
+8
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773541
+doi: 
+bioRxiv preprint 
+
+
+ScaleST
+STFlow
+TRIPLEX
+Path2Space
+HiFusion
+MERGE
+EGN
+HiST
+mclSTExp
+ST-Net
+IGI-DL
+iStar
+BLEEP
+−0.2
+0.0
+0.2
+0.4
+0.6
+PCC
+cSCC
+A
+All genes
+cSCC markers
+500 µm
+0.0
+0.5
+1.0
+Relative expression
+B
+Ground Truth
+ScaleST
+iStar
+HiFusion
+HiST
+TRIPLEX
+DSC2
+(0.668)
+(0.309)
+(0.464)
+(0.291)
+(0.523)
+DEFB103A
+(0.598)
+(0.217)
+(0.451)
+(0.133)
+(0.369)
+KRT6A
+(0.432)
+(0.087)
+(0.007)
+(-0.125)
+(0.258)
+ScaleST
+iStar
+HiFusion
+HiST
+TRIPLEX
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+PCC
+Cell-type deconvolution
+0.5543
+0.5077
+0.2290
+0.1914
+0.2915
+0.3058
+0.2095
+0.2101
+0.3951
+0.3348
+C
+Epithelial PCC
+Fibroblast PCC
+Individual patients (n = 4)
+D
+Histology
+Measured
+Reference
+ScaleST
+ARI = 0.403
+iStar
+ARI = 0.005
+HiFusion
+ARI = 0.210
+HiST
+ARI = 0.023
+TRIPLEX
+ARI = 0.227
+Figure 3. cSCC expression prediction and spatial characterization. A, Gene-wise PCC distributions in cSCC across 1,000 highly variable
+genes (solid, left) and their 86-gene intersection with the Bailey et al. tumor-upregulated collection (cSCC markers; hatched, right) across four
+held-out patients. Methods are ordered by descending mean PCC on all genes. Box and whisker definitions follow Fig. 2. B, Measured and
+predicted expression of DSC2, DEFB103A and KRT6A in NCBI770. C, STRIDE-inferred epithelial (solid) and fibroblast (hatched) proportion
+PCCs across 8,265 common spots (bars: four-patient macro means; open circles: individual held-out patients, 𝑛= 4). D, Expression-derived
+spatial domains in NCBI763 (981 common spots). Cluster colors are matched to the measured-expression reference for visualization only; bold
+indicates the highest ARI.
+9
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773541
+doi: 
+bioRxiv preprint 
+
+
+ScaleST
+iStar
+Pixel2Gene
+XFuse
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Score
+ScaleST
+iStar
+Pixel2Gene
+XFuse
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Score
+A
+In-Sample Performance
+B
+Out-of-Sample Performance
+PCC
+SSIM
+C
+Representative Gene Expression
+KRT14
+H&E
+Ground
+Truth
+ScaleST
+In-Sample
+ScaleST
+Out-of-Sample
+iStar
+In-Sample
+iStar
+Out-of-Sample
+Pixel2Gene
+In-Sample
+Pixel2Gene
+Out-of-Sample
+CEACAM6
+TACSTD2
+CDH1
+Low
+High
+Normalized gene expression
+Section 1 (training)
+500 µm
+H&E
+500 µm
+Xenium
+500 µm
+ARI 0.4014   NMI 0.5301
+ScaleST
+500 µm
+ARI 0.3309   NMI 0.4505
+iStar
+500 µm
+ARI 0.2794   NMI 0.4457
+Pixel2Gene
+500 µm
+ARI 0.2280   NMI 0.3332
+XFuse
+Section 2 (testing)
+500 µm
+500 µm
+500 µm
+ARI 0.4035   NMI 0.5170
+500 µm
+ARI 0.3064   NMI 0.4159
+500 µm
+ARI 0.2675   NMI 0.4132
+500 µm
+ARI 0.2640   NMI 0.3679
+D
+Spatial Domain Segmentation
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+Unmeasured
+Accuracy
+Macro-F1
+Coverage
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Score
+0.607
+0.400
+0.767
+0.473
+0.325
+0.656
+0.450
+0.347
+0.633
+0.250
+0.101
+0.456
+ScaleST
+iStar
+Pixel2Gene
+XFuse
+0%
+20%
+40%
+60%
+80%
+100%
+GT
+ScaleST
+iStar
+Pixel2Gene
+XFuse
+33.3%
+25.2%
+32.9%
+24.3%
+23.3%
+26.4%
+19.5%
+34.4%
+18.8%
+19.0%
+36.7%
+34.5%
+54.4%
+E
+Cell-type Annotation Performance
+Cell-type Composition
+Cell-type colors match Panel F
+0
+1
+2
+3
+4
+5
+6
+X (mm)
+0
+1
+2
+3
+4
+Whole covered region
+Y (mm)
+GT
+1.8
+2.0
+2.2
+2.4
+X (mm)
+1.2
+1.3
+1.4
+1.5
+1.6
+1.7
+1.8
+1.9
+Fixed local window
+Y (mm)
+0
+1
+2
+3
+4
+5
+6
+X (mm)
+0
+1
+2
+3
+4
+ScaleST
+1.8
+2.0
+2.2
+2.4
+X (mm)
+1.2
+1.3
+1.4
+1.5
+1.6
+1.7
+1.8
+1.9
+0
+1
+2
+3
+4
+5
+6
+X (mm)
+0
+1
+2
+3
+4
+iStar
+1.8
+2.0
+2.2
+2.4
+X (mm)
+1.2
+1.3
+1.4
+1.5
+1.6
+1.7
+1.8
+1.9
+0
+1
+2
+3
+4
+5
+6
+X (mm)
+0
+1
+2
+3
+4
+Pixel2Gene
+1.8
+2.0
+2.2
+2.4
+X (mm)
+1.2
+1.3
+1.4
+1.5
+1.6
+1.7
+1.8
+1.9
+0
+1
+2
+3
+4
+5
+6
+X (mm)
+0
+1
+2
+3
+4
+XFuse
+1.8
+2.0
+2.2
+2.4
+X (mm)
+1.2
+1.3
+1.4
+1.5
+1.6
+1.7
+1.8
+1.9
+F
+Cell-type Annotation Maps
+Malignant
+Stromal
+T
+Macrophage
+Myoepi
+Plasma
+B
+DC_Mast
+unassigned
+Figure 4. Super-resolution expression and downstream spatial analyses in HBC. A,B, Per-gene PCC (solid) and SSIM (hatched) across four
+methods for S1R2 in-sample (A) and S1R1-to-S1R2 out-of-sample (B) prediction on HBC313; box definitions follow Fig. 2. C, Representative
+8 𝜇m expression maps for ScaleST, iStar, Pixel2Gene and the Xenium reference. D, Model-derived spatial domains compared with Xenium
+expression partitions in S1R1 and S1R2 (scale bars, 500 𝜇m). E, S1R2 in-sample cell-type annotation metrics (left) and cell-type composition
+(right; colors as in F) across 𝑛= 77,971 common cells. F, Full-section S1R2 cell-type maps and 768 × 768 𝜇m zoomed views.
+10
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773541
+doi: 
+bioRxiv preprint 
+
+
+Ablation analysis of ScaleST design choices
+To clarify how individual architectural choices contribute to
+ScaleST before any postprocessing, we evaluated ablated models
+on raw spot-level predictions in the cSCC cohort (Table 2A).
+Removing the local branch (UNI2-h spatial tokens together with
+per-cell RGB values) and removing the Halo context branch
+revealed a clear division of labor. Excluding the local branch
+primarily increased regression error while leaving spatially
+variable gene correlation nearly unchanged, whereas removing
+Halo context produced the sharpest decline in PCCSVG across all
+variants, falling from 0.3207 to 0.2760. Thus, local features an-
+chor expression amplitude within each spot, whereas inter-patch
+context governs broader spatial expression variation. Remov-
+ing explicit RGB values alone caused a consistent yet milder
+decline across metrics, indicating that direct color cues play a
+secondary role complementary to frozen foundation features. In
+contrast, replacing Softplus with an unconstrained linear output
+degraded both correlation and error substantially and introduced
+6.65% negative predictions, demonstrating that a nonnegative
+output domain prevents unphysical negative overshoot in sparse,
+low-expression regions.
+Ablating the joint training objective further highlighted the
+complementary roles of magnitude and correlation supervision
+(Table 2A). Training with MSE alone (w/o PCC loss) led to the
+lowest PCCALL among all variants, dropping to 0.2241 while
+also increasing prediction error, consistent with regression
+losses favoring smooth mean estimates over cross-spot spatial
+contrast. Conversely, optimizing only the correlation term (w/o
+MSE loss) preserved most of the spatial ranking but suffered
+severe amplitude drift because Pearson correlation is invariant
+to affine rescaling, inflating MAE to 0.5987 and more than
+doubling MSE to 1.2686. Combining both terms therefore
+anchors absolute expression scale while preserving gene-wise
+spatial correlation.
+We next examined how resolution-specific postprocessing op-
+erates across spot-level and super-resolution inference (Table 2B;
+Supplementary Table 7). Across all three spot-level cohorts,
+Gaussian KNN smoothing yielded modest, consistent gains in
+correlation and error, confirming that spot-level accuracy is
+governed primarily by the raw disk-aggregated predictions rather
+than neighborhood smoothing. By contrast, dense 8 𝜇m expres-
+sion maps lack spot-level spatial averaging and retain diffuse
+low-level background signals across unexpressed tissue areas
+(Fig. 4C). In HBC out-of-sample prediction, applying training-
+domain OOF Q98 background suppression more than tripled
+SSIM from 0.1473 to 0.4963 and cut MAE nearly in half, while
+incurring only a slight decrease in PCC from 0.3926 to 0.3750,
+with the same pattern observed under in-sample reconstruction.
+Together, these ablations separate the complementary contri-
+butions of morphology–context representations, nonnegative
+decoding, joint supervision and task-matched inference.
+Discussion
+In this study, we developed ScaleST as a unified framework for
+predicting spatial gene expression from histology at both spot
+and finer resolutions. Unlike conventional spot-wise prediction
+approaches, ScaleST learns dense spatial expression maps by
+integrating fine-grained morphological features with broader
+tissue context, while using only spot-level measurements for su-
+pervision. This design enables both conventional spot-level pre-
+diction and super-resolution mapping within a shared framework.
+Importantly, ScaleST further incorporates resolution-specific
+postprocessing strategies to address the distinct challenges of
+these tasks. Spatial smoothing promotes consistency among
+neighboring spot predictions, whereas gene-specific background
+suppression, calibrated through out-of-fold predictions, reduces
+spurious expression signals in fine-resolution maps. Ablation
+analyses further confirmed the complementary contributions of
+local morphology, Halo context, nonnegative output constraints,
+joint MSE and PCC supervision, and both resolution-specific
+postprocessing steps.
+By combining context-aware spatial
+representations, spot-level supervision and tailored inference
+strategies, ScaleST provides a practical approach to spatial gene
+expression prediction from routine histology.
+Beyond prediction accuracy, ScaleST offers opportunities
+to characterize tissue heterogeneity through histology-derived
+molecular profiles. The recovery of tumor-associated expression
+patterns and the ability to support spatial-domain identifica-
+tion, spot-level cell-type deconvolution and fine-resolution cell-
+type annotation illustrate the potential of predicted expression
+for downstream biological analyses. Such capabilities could
+complement experimental spatial transcriptomics by extending
+molecular characterization to tissue sections without measured
+gene expression data.
+A promising direction is to extend ScaleST from indepen-
+dently trained cohort-specific models to joint training across
+diverse tissue types, patients and spatial transcriptomics plat-
+forms. Learning shared morphology–expression relationships
+across datasets, together with broader gene coverage and fur-
+ther validation on independent high-resolution datasets, could
+improve model transferability and expand the utility of histology-
+based spatial molecular profiling.
+Data availability
+We obtained the histology images and spatial gene expression
+data for HER2ST, STNet and cSCC from HEST-1k [4]. Access
+to the HEST-1k files requires a Hugging Face account and
+acceptance of the repository terms. The original HER2ST data
+and histopathology annotations are available from Zenodo [1].
+The STNet data are available from Mendeley Data, version 5 [7].
+The cSCC spatial transcriptomics data and single-cell RNA-
+sequencing reference are available from the Gene Expression
+Omnibus (GEO) under accessions GSE144239 and GSE144236,
+respectively [2].
+For HBC [3], the Xenium measurements and corresponding
+H&E images for sections S1R1 and S1R2 are available under
+GEO accessions GSM7780153 and GSM7780154, respectively.
+The matched Flex single-cell reference is available under ac-
+cession GSM7782698. We derived the pseudo-Visium spot
+counts used for training and the 8 𝜇m expression grids used for
+evaluation from the Xenium measurements.
+Code availability
+ScaleST was implemented in Python. Its source code is pub-
+licly available on GitHub at https://github.com/LikeAPhoenix/
+ScaleST-paper.
+Acknowledgements
+This work was supported by the Intelligent Computing Center
+of Shenzhen University.
+11
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773541
+doi: 
+bioRxiv preprint 
+
+
+Table 2. Ablation study of ScaleST design choices and resolution-specific postprocessing. A, Model component and training-objective ablation
+on raw spot predictions in cSCC HVG1000. B, Postprocessing ablation for spot-level Gaussian KNN smoothing in cSCC and super-resolution OOF
+Q98 background suppression in HBC out-of-sample prediction. Complete postprocessing results across all cohorts are reported in Supplementary
+Table 7.
+A
+Model component and objective ablation (cSCC HVG1000, Raw)
+Variant
+PCCALL↑
+PCCSVG↑
+MAE↓
+MSE↓
+Full (Raw)
+0.2462
+0.3207
+0.4925
+0.4933
+w/o Local
+0.2436
+0.3196
+0.5060
+0.5227
+w/o RGB
+0.2405
+0.3170
+0.5089
+0.5119
+w/o Halo
+0.2389
+0.2760
+0.5088
+0.5202
+w/o Softplus
+0.2289
+0.3046
+0.5125
+0.5288
+w/o PCC loss
+0.2241
+0.3077
+0.5142
+0.5209
+w/o MSE loss
+0.2417
+0.3115
+0.5987
+1.2686
+B
+Resolution-specific postprocessing ablation
+Task / Dataset
+Variant
+PCCALL↑
+PCCSVG↑
+MAE↓
+MSE↓
+SSIM↑
+Spot (cSCC)
+Raw
+0.2462
+0.3207
+0.4925
+0.4933
+—
+Spot (cSCC)
++ Gaussian KNN
+0.2527
+0.3342
+0.4923
+0.4858
+—
+SR (HBC, Out-of-sample)
+Raw
+0.3926
+—
+0.1547
+0.0409
+0.1473
+SR (HBC, Out-of-sample)
++ OOF Q98
+0.3750
+—
+0.0785
+0.0286
+0.4963
+In A, bold denotes best and underlined denotes second best; in B, bold denotes the better value within each task.
+Author contributions
+Z.Z. and S.L. conceived the study. X.H. and S.L. designed
+the methodology. X.H. implemented ScaleST and performed
+all benchmarking experiments and downstream analyses under
+the supervision of S.L. and Z.Z. X.H. and S.L. drafted the
+manuscript. Y.Q. provided input on the analyses and, together
+with Z.Z., reviewed and revised the manuscript. All authors
+read and approved the final manuscript.
+Competing interests
+The authors declare no competing interests.
+References
+[1] Alma Andersson, Ludvig Larsson, Linnea Stenbeck,
+et al.
+Spatial deconvolution of HER2-positive breast
+cancer delineates tumor-associated cell type interac-
+tions.
+Nature Communications, 12:6012, 2021.
+doi:
+10.1038/s41467-021-26271-2.
+[2] Andrew L. Ji, Adam J. Rubin, Kim Thrane, et al. Mul-
+timodal analysis of composition and spatial architecture
+in human squamous cell carcinoma. Cell, 182(2):497–
+514.e22, 2020. doi: 10.1016/j.cell.2020.05.039.
+[3] Amanda Janesick, Robert Shelansky, Andrew D. Gottscho,
+et al. High resolution mapping of the tumor microenvi-
+ronment using integrated single-cell, spatial and in situ
+analysis. Nature Communications, 14:8353, 2023. doi:
+10.1038/s41467-023-43458-x.
+[4] Guillaume Jaume, Paul Doucet, Andrew H. Song, Ming Y.
+Lu, Cristina Almagro-Pérez, Sophia J. Wagner, Anurag J.
+Vaidya, Richard J. Chen, Drew F. K. Williamson,
+Ahrong Kim, and Faisal Mahmood.
+HEST-1k:
+A
+dataset for spatial transcriptomics and histology im-
+age analysis.
+In Advances in Neural Information
+Processing Systems, volume 37, pages 53798–53833,
+2024.
+doi:
+10.52202/079017-1704.
+URL https:
+//proceedings.neurips.cc/paper_files/paper/2024/hash/
+60a899cc31f763be0bde781a75e04458-Abstract-Datasets_
+and_Benchmarks_Track.html.
+[5] Richard J. Chen, Tong Ding, Ming Y. Lu, Drew F. K.
+Williamson, et al. Towards a general-purpose foundation
+model for computational pathology. Nature Medicine, 30
+(3):850–862, 2024. doi: 10.1038/s41591-024-02857-3.
+[6] Mahmood Lab. UNI2-h: Model card. https://huggingface.
+co/MahmoodLab/UNI2-h. Accessed 26 October 2026.
+[7] Bryan He, Ludvig Bergenstråhle, Linnea Stenbeck,
+et al. Integrating spatial gene expression and breast tu-
+mour morphology via deep learning. Nature Biomed-
+ical Engineering, 4(8):827–834, 2020. doi: 10.1038/
+s41551-020-0578-x.
+[8] Yuansong Zeng, Zhuoyi Wei, Weĳiang Yu, Rui Yin,
+Yuchen Yuan, Bingling Li, Zhonghui Tang, Yutong Lu,
+and Yuedong Yang. Spatial transcriptomics prediction
+from histology jointly through Transformer and graph neu-
+ral networks. Briefings in Bioinformatics, 23(5):bbac297,
+2022. doi: 10.1093/bib/bbac297.
+[9] Youngmin Chung, Ji Hun Ha, Kyeong Chan Im, and
+Joo Sang Lee. Accurate spatial gene expression prediction
+by integrating multi-resolution features. In Proceedings
+of the IEEE/CVF Conference on Computer Vision and
+Pattern Recognition, pages 11591–11600, 2024. URL
+https://arxiv.org/abs/2403.07592.
+[10] Aniruddha Ganguly, Debolina Chatterjee, Wentao Huang,
+Jie Zhang, Alisa Yurovsky, Travis Steele Johnson, and
+Chao Chen. MERGE: Multi-faceted hierarchical graph-
+based GNN for gene expression prediction from whole
+slide histopathology images.
+In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 2025. URL https://arxiv.org/abs/2412.02601.
+12
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773541
+doi: 
+bioRxiv preprint 
+
+
+[11] Ziqiao Weng, Yaoyu Fang, Jiahe Qian, Xinkun Wang, Lee
+A. D. Cooper, Weidong Cai, and Bo Zhou. HiFusion: Hi-
+erarchical intra-spot alignment and regional context fusion
+for spatial gene expression prediction from histopathol-
+ogy. In Proceedings of the AAAI Conference on Artificial
+Intelligence, 2026. URL https://arxiv.org/abs/2511.12969.
+[12] Ronald Xie, Kuan Pang, Sai W. Chung, Catia T.
+Perciani,
+Sonya A. MacParland,
+Bo Wang,
+and
+Gary D. Bader.
+Spatially resolved gene expression
+prediction from H&E histology images via bi-modal
+contrastive learning.
+In Advances in Neural In-
+formation Processing Systems, 2023.
+URL https:
+//proceedings.neurips.cc/paper_files/paper/2023/hash/
+df656d6ed77b565e8dcdfbf568aead0a-Abstract-Conference.
+html.
+[13] Weiqing Chen, Pengzhi Zhang, Tu N Tran, Yiwei Xiao,
+Shengyu Li, Vrutant V. Shah, Hao Cheng, Kristopher W.
+Brannan, Keith Youker, Li Lai, Longhou Fang, Yu Yang,
+Nhat-Tu Le, Jun-ichi Abe, Shu-Hsia Chen, Qin Ma, Ken
+Chen, Qianqian Song, John P. Cooke, and Guangyu Wang.
+A visual–omics foundation model to bridge histopathology
+with spatial transcriptomics. Nature Methods, 22(7):1568–
+1582, 2025. doi: 10.1038/s41592-025-02707-1.
+[14] Sichen Zhu, Yuchen Zhu, Molei Tao, and Peng Qiu. Diffu-
+sion generative modeling for spatially resolved gene expres-
+sion inference from histology images. In The Thirteenth In-
+ternational Conference on Learning Representations, 2025.
+URL https://openreview.net/forum?id=FtjLUHyZAO.
+[15] Tinglin Huang, Tianyu Liu, Mehrtash Babadi, Wengong
+Jin, and Zhitao Ying. Scalable generation of spatial tran-
+scriptomics from histology images via whole-slide flow
+matching. In Proceedings of the 42nd International Confer-
+ence on Machine Learning, volume 267 of Proceedings of
+Machine Learning Research, pages 25550–25565. PMLR,
+2025. URL https://proceedings.mlr.press/v267/huang25t.
+html.
+[16] Eldad D. Shulman, Emma M. Campagnolo, Roshan Lodha,
+et al. AI-predicted spatial transcriptomics unlocks breast
+cancer biomarkers from pathology. Cell, 189, 2026. doi:
+10.1016/j.cell.2026.04.023.
+[17] Minxing Pang, Kenong Su, and Mingyao Li.
+Lever-
+aging information in spatial transcriptomics to predict
+super-resolution gene expression from histology images in
+tumors. bioRxiv, 2021. doi: 10.1101/2021.11.28.470212.
+[18] Daiwei Zhang, Amelia Schroeder, Hanying Yan, et al. Infer-
+ring super-resolution tissue architecture by integrating spa-
+tial transcriptomics with histology. Nature Biotechnology,
+42:1372–1377, 2024. doi: 10.1038/s41587-023-02019-9.
+[19] Fenghe Tang, Lingtao Wang, Chunping Ning, Min Xian,
+and Jianrui Ding. CMU-Net: A strong ConvMixer-based
+medical ultrasound image segmentation network.
+In
+2023 IEEE 20th International Symposium on Biomed-
+ical Imaging (ISBI), pages 1–5. IEEE, 2023.
+doi:
+10.1109/ISBI53787.2023.10230609.
+[20] Yan Yang, Md. Zakir Hossain, Eric A. Stone, and Shafin
+Rahman. Exemplar guided deep neural network for spatial
+transcriptomics analysis of gene expression prediction.
+In Proceedings of the IEEE/CVF Winter Conference on
+Applications of Computer Vision, pages 5028–5037, 2023.
+doi: 10.1109/WACV56688.2023.00501.
+[21] Shujun Huang, Leigh Murphy, and Wayne Xu. Genes and
+functions from breast cancer signatures. BMC Cancer, 18:
+473, 2018. doi: 10.1186/s12885-018-4388-4.
+[22] Peter Bailey, Rachel A. Ridgway, Patrizia Cammareri,
+et al.
+Driver gene combinations dictate cutaneous
+squamous cell carcinoma disease continuum progres-
+sion.
+Nature Communications, 14:5211, 2023.
+doi:
+10.1038/s41467-023-40822-9.
+[23] Ruitian Gao, Xin Yuan, Yanran Ma, et al. Harnessing
+TME depicted by histological images to improve cancer
+prognosis through a deep learning system. Cell Reports
+Medicine, 5:101536, 2024. doi: 10.1016/j.xcrm.2024.
+101536.
+[24] Wenwen Min, Zhiceng Shi, Jun Zhang, Jun Wan, and
+Changmiao Wang. Multimodal contrastive learning for
+spatial gene expression prediction using histology images.
+Briefings in Bioinformatics, 25(6):bbae551, 2024. doi:
+10.1093/bib/bbae551.
+[25] Wei Li, Dong Zhang, Eryu Peng, Shĳun Shen, Hamid
+Alinejad-Rokny, Yao Liu, Junke Zheng, Cizhong Jiang,
+and Youqiong Ye. HiST: Histological images reconstruct
+tumor spatial transcriptomics via multiscale fusion deep
+learning. Advanced Science, 13:e14351, 2026. doi: 10.
+1002/advs.202514351.
+[26] Sicong Yao, Amelia Schroeder, Shunzhou Jiang, Soyoung
+Im, Jeong Hwan Park, Bernhard Dumoulin, Tae Hyun
+Hwang, Katalin Susztak, and Mingyao Li. Pixel2Gene
+enables histology-guided reconstruction and prediction of
+spatial gene expression. bioRxiv, 2026. doi: 10.64898/
+2026.02.21.707168.
+[27] Ludvig Bergenstråhle, Bryan He, Joseph Bergenstråhle,
+et al. Super-resolved spatial transcriptomics by deep data
+fusion. Nature Biotechnology, 40(4):476–479, 2022. doi:
+10.1038/s41587-021-01075-3.
+[28] Dongqing Sun, Zhaoyang Liu, Taiwen Li, Qiu Wu, and
+Chenfei Wang. STRIDE: accurately decomposing and
+integrating spatial transcriptomics using single-cell RNA
+sequencing. Nucleic Acids Research, 50(7):e42, 2022. doi:
+10.1093/nar/gkac150.
+[29] Yingxin Lin, Yue Cao, Hani Jieun Kim, Agus Salim,
+Terence P. Speed, David M. Lin, Pengyi Yang, and Jean
+Yee Hwa Yang. scClassify: sample size estimation and
+multiscale classification of cells using single and multiple
+reference. Molecular Systems Biology, 16(6):e9389, 2020.
+doi: 10.15252/msb.20199389.
+[30] Hyun-Soo Cho, Karen Mason, Kasra X. Ramyar, et al.
+Structure of the extracellular region of HER2 alone and
+in complex with the Herceptin Fab. Nature, 421(6924):
+756–760, 2003. doi: 10.1038/nature01392.
+13
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773541
+doi: 
+bioRxiv preprint 
+
+
+[31] Karin Wang, Fei Wu, Bo Ri Seo, et al. Breast cancer
+cells alter the dynamics of stromal fibronectin-collagen
+interactions. Matrix Biology, 60–61:86–95, 2017. doi:
+10.1016/j.matbio.2016.08.001.
+[32] Barrie Peck, Zachary T. Schug, Qifeng Zhang, et al.
+Inhibition of fatty acid desaturation is detrimental to
+cancer cell survival in metabolically compromised en-
+vironments.
+Cancer & Metabolism, 4:6, 2016.
+doi:
+10.1186/s40170-016-0146-8.
+[33] F. P. Kuhajda, K. Jenner, F. D. Wood, et al. Fatty acid
+synthesis: a potential selective target for antineoplastic
+therapy. Proceedings of the National Academy of Sciences
+of the United States of America, 91(14):6379–6383, 1994.
+doi: 10.1073/pnas.91.14.6379.
+[34] Svitlana Kurinna, Matthias Schäfer, Paola Ostano, et al. A
+novel Nrf2-miR-29-desmocollin-2 axis regulates desmo-
+some function in keratinocytes. Nature Communications,
+5:5099, 2014. doi: 10.1038/ncomms6099.
+[35] Benjamin A. Nanes, Kushal Bhatt, Evgenia Azarova, Divya
+Rajendran, Sabahat Munawar, Tadamoto Isogai, Kevin M.
+Dean, and Gaudenz Danuser. Shifts in keratin isoform
+expression activate motility signals during wound healing.
+Developmental Cell, 59(20):2759–2771.e11, 2024. doi:
+10.1016/j.devcel.2024.06.011.
+[36] Andreas Bayer, Justus Lammel, Mersedeh Tohidnezhad,
+et al. The antimicrobial peptide human beta-defensin-3
+is induced by platelet-released growth factors in primary
+keratinocytes. Mediators of Inflammation, 2017:6157491,
+2017. doi: 10.1155/2017/6157491.
+[37] Brĳesh Kumar, Mayuri Prasad, Poornima Bhat-Nakshatri,
+et al. Normal breast-derived epithelial cells with luminal
+and intrinsic subtype-enriched gene expression document
+inter-individual differences in their differentiation cascade.
+Cancer Research, 78(17):5107–5123, 2018. doi: 10.1158/
+0008-5472.CAN-18-0509.
+[38] National Center for Biotechnology Information. CEA-
+CAM6 CEA cell adhesion molecule 6 [Homo sapiens (hu-
+man)]. https://www.ncbi.nlm.nih.gov/gene/4680. NCBI
+Gene, Gene ID: 4680. Accessed 11 November 2026.
+[39] National Center for Biotechnology Information. TACSTD2
+tumor associated calcium signal transducer 2 [Homo sapi-
+ens (human)]. https://www.ncbi.nlm.nih.gov/gene/4070.
+NCBI Gene, Gene ID: 4070. Accessed 11 November 2026.
+[40] National Center for Biotechnology Information. CDH1
+cadherin 1 [Homo sapiens (human)]. https://www.ncbi.
+nlm.nih.gov/gene/999. NCBI Gene, Gene ID: 999. Ac-
+cessed 11 November 2026.
+14
+.
+CC-BY-NC-ND 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773541
+doi: 
+bioRxiv preprint 

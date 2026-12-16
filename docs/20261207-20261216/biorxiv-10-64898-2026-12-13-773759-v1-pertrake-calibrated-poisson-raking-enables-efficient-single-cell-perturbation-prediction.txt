@@ -1,0 +1,1802 @@
+1
+PertRake: Calibrated Poisson raking enables efficient single-cell
+perturbation prediction
+Xiandi Jiang¹, Yi Shen¹, Guangshuo Cao², Cong Feng¹,³*, Ming Chen¹,³*
+¹ Department of Bioinformatics, College of Life Sciences, Zhejiang University, Hangzhou 310058, China.
+² State Key Laboratory of Pharmaceutical Biotechnology, School of Life Sciences, Nanjing University, Nanjing 210023,
+China.
+³ Zhejiang Key Laboratory of Multi-omics Precision Diagnosis and Treatment of Liver Diseases, Zhejiang University,
+Hangzhou 310058, China.
+* Corresponding authors: ventson@zju.edu.cn; mchen@zju.edu.cn
+Abstract
+Predicting how individual cells respond to chemical perturbations is essential for studying drug mechanisms
+and untested contexts. Because single-cell sequencing is destructive, treated and control profiles are
+unpaired, sparse, and noisy, so single networks modeling population shifts and cell distributions
+simultaneously often trail simple baselines or distort count variance. Yet most chemical exposures remodel
+gene expression atop existing control co-expression, while population aggregation sharply reduces
+undersampling noise. Here we present PertRake, which decouples prediction through an explicit population
+target: a neural anchor predicts treated gene proportions, while a variational autoencoder maps matched
+control cells onto smooth positive baselines. Calibrated Poisson iterative proportional fitting with empirical
+library size sampling then adjusts these cells to the target proportions, preserving native co-expression and
+droplet overdispersion. Across 13,630 Tahoe-100M test conditions covering unseen combinations, cell lines,
+drugs, and doubly unseen pairs, PertRake ranks first on all four tasks with a compact architecture and fast
+inference, surpassing larger and slower deep baselines. Even pairing linear ridge regression with Poisson
+raking outperforms every tested deep baseline, underscoring the strength of calibrated raking. PertRake also
+recovers single-cell heterogeneity, cell cycle shifts, and pathway differences across cell lines, and
+generalizes on external datasets.
+1. Introduction
+Predicting how individual cells respond transcriptionally to genetic and chemical perturbations is important
+for elucidating cellular mechanisms, mapping differences in treatment sensitivity across cell types, and
+building predictive models of cellular behavior 1-3. Large-scale perturbation datasets have expanded rapidly
+from bulk L1000 profiles 4 to single-cell atlases such as sci-Plex3 5, scPerturb 6, and Tahoe-100M 7. For
+chemical perturbations, these resources show that the same compound often triggers distinct transcriptional
+programs across cell lines and doses. Because the combinatorial space of compounds, doses, and cellular
+backgrounds far exceeds experimental capacity, reliable computational prediction is needed. At the same
+time, single-cell RNA sequencing (scRNA-seq) is destructive, so treated and control observations are
+unpaired 8,9, and high sparsity and technical sampling noise further complicate modeling 10.
+Existing deep learning methods for unpaired perturbation prediction broadly fall into three groups. First,
+latent-space and disentangled autoencoder models, such as scGen 11, CPA 12, chemCPA 13, biolord 14,
+GEARS 15, PRnet 16, and PerturbNet 17, encode perturbations as shifts or conditional decoders in learned
+latent spaces. Second, optimal transport and conditional flow matching approaches, including CellOT 9,
+Conditional Monge Gap 18, and CellFlow 19, directly learn continuous maps between control and treated cell
+distributions. More recently, pretrained foundation and set transformer architectures, such as scGPT 20 and
+STATE 21, have sought to learn perturbation effects across large single-cell corpora. However, recent
+benchmarks have shown that deep generative models often fail to outperform simple baselines on average
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+2
+expression changes or generalization to unseen contexts 22,23. Theoretical work on measurement noise
+scaling further suggests that single-cell undersampling limits what models can learn directly from individual
+cells 24. A major reason for this difficulty is that single networks are asked to learn both population average
+shifts and sparse single-cell distributions at once, despite their very different signal and noise levels, which
+can degrade mean accuracy or distort single-cell variance.
+To address this limitation, we introduce PertRake, a framework grounded in a biological regularity of short
+chemical exposures: cells typically do not form new lineages, but remodel gene expression atop the co-
+expression structure already present in control cells. PertRake exploits this structure by separating prediction
+into two stages linked by an explicit population target. First, a neural anchor predicts treated gene
+proportions at the aggregated pool level, where averaging across cells sharply reduces single-cell
+undersampling noise. Second, a variational autoencoder trained on control cells maps matched baseline
+profiles onto smooth positive proportions, preserving cellular heterogeneity while allowing silent genes to
+scale up. Calibrated Poisson iterative proportional fitting 25 with empirical library size sampling then adjusts
+these profiles into counts per 10,000 (CP10K) single-cell profiles, retaining native co-expression and cell
+cycle geometry while reproducing droplet overdispersion 26,27. Decoupling the two stages simplifies each
+task and makes prediction errors directly diagnosable.
+To evaluate PertRake systematically, we constructed a dual-axis holdout benchmark from Tahoe-100M 7
+spanning 48 cancer cell lines, 353 deduplicated drug parents, and three concentrations, comprising 29,726
+training conditions and 13,630 test conditions across unseen combinations, unseen cell lines, unseen drugs,
+and doubly unseen pairs, complemented by three external datasets: sci-Plex3 5, OP3 28, and MIX-Seq 29.
+Across all four Tahoe-100M tasks, PertRake ranked first over deterministic and deep learning baselines,
+substantially reducing expression errors while maintaining calibrated single-cell counts, cell cycle shifts,
+transcription factor activities, and mechanism-specific pathway responses across unseen cell lines. Notably,
+even pairing linear ridge regression with Poisson raking surpassed every tested deep baseline. Because
+PertRake combines a compact parameter footprint with millisecond inference, it supports rapid virtual
+compound screening, transfers effectively from limited training panels, and generalizes when retrained
+across sequencing platforms and primary human immune cells.
+2. Results
+2.1 Overview of the PertRake framework
+PertRake models single-cell chemical perturbation responses in two stages coupled by a target gene
+proportion vector �ෝpert across 14,000 genes selected on the training set (Fig. 1). Here �ෝpert represents the
+expected population-level relative transcript abundance after treatment, with nonnegative entries summing to
+one such that scaling by 104 yields the mean CP10K expression profile. At inference, the model requires
+only the matched DMSO control cell pool of the target cell line, 2D ECFP4 count fingerprints 30, and
+compound dose to generate calibrated single-cell CP10K profiles.
+The framework consists of three modular components (Methods). First, a control pathway and residual VAE,
+denoted PertRake VAE, is trained solely on DMSO control cells (Fig. 1a). It pairs a factorized encoder with
+a sparse binary decoder mask constructed from Reactome 31 and MSigDB C3 target modules 32. Acting as a
+structured bottleneck regularizer, this model outputs strictly positive baseline gene proportions �0 > 0. This
+smooth support preserves cellular heterogeneity while preventing abundant exact zeros in raw control
+matrices from locking silent genes at zero during multiplicative scaling.
+Second, a population anchor with asymmetric basal gating combines compound fingerprints, control pool
+summaries, and dose features in population space to predict �ෝpert (Fig. 1b). Its basal gate maintains a
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+3
+positive floor for upregulation so that silent genes can be induced, while tapering downregulation toward
+zero as basal expression vanishes to avoid unphysical negative shifts.
+Third, a calibrated Poisson iterative proportional fitting (Poisson-IPF) readout introduces no learnable
+parameters and executes three fixed stages 25 (Fig. 1c). Four iterations of raking before sampling first align
+gene column means and cell row sums to form �෩. Discrete Poisson sampling then draws sequencing depths
+��from the empirical DMSO library size distribution of the target cell line, followed by row normalization.
+Finally, four iterations of raking after sampling impute empty columns on the first pass and rescale by 104 to
+output �෡pert while curbing sampling drift.
+2.2 PertRake accurately predicts single-cell drug responses on Tahoe-100M
+To evaluate perturbation prediction across unseen biological and chemical contexts, we built a dual-axis
+holdout benchmark from Tahoe-100M
+7 (Fig. 2a, Table 1). After quality filtering, the benchmark
+encompassed 92.3 million treated cells across 48 cancer cell lines spanning 13 organs (including lung A549,
+colorectal SW480, pancreatic PANC-1, melanoma LOX-IMVI, and brain H4) and 353 deduplicated drug
+parents covering diverse mechanisms (such as the kinase inhibitors Trametinib and Palbociclib, the
+proteasome inhibitor Ixazomib citrate, the HDAC inhibitor Panobinostat, and the cytotoxic agent Idarubicin),
+profiled at 0.05, 0.5, and 5.0 µM. Partitioning both cell lines and drug parents into disjoint training,
+validation, and test splits yielded 29,726 training conditions comprising 48.3 million treated and 1.65 million
+DMSO control cells, alongside 13,630 test conditions comprising 22.3 million treated cells across four
+extrapolation tasks: Combo, New line, New drug, and Double new.
+Model training, PertRake VAE fitting, feature standardization, and evaluation PCA were restricted to the
+training split, and all methods received matched DMSO control cells at inference. Each learned model was
+evaluated across three training seeds and three independent draws of 256 cells per condition, with 95%
+confidence intervals estimated by paired cluster bootstrap. We compared PertRake against two deterministic
+baselines, Protocol Baseline and Fingerprint-NN, and five deep learning baselines: CellFlow 19, PerturbNet–
+Morgan 17, PRnet 16, chemCPA 13, and STATE-ST 21 (Table 2). Because PerturbNet–Morgan and chemCPA
+rely on discrete training line indices, both were evaluated on seen cell lines only.
+We first summarized overall performance using an eight-metric 0–100 composite score (Fig. 2b; weights in
+Table 3, full results in Supplementary Table 1). This score allocates 10% each to Population MAE and DEG
+RMSE, 15% each to 64D PCA SWD and ΔDose RMSE, 5% each to Sign Acc and Drug PDS, and 40%
+combined to drug and cell line specificity, shifted toward line specificity on New line and drug specificity on
+New drug. PertRake ranked first across all four tasks, scoring 73.2 on Combo, 68.9 on New line, 56.5 on
+New drug, and 55.9 on Double new, for a four-task average of 63.62 ± 0.05. This represents a clear lead over
+Protocol Baseline at 52.41, Fingerprint-NN at 52.79, and the strongest deep baseline, CellFlow, at 52.68.
+Extending STATE-ST training to 96k steps still left it below Protocol Baseline (Extended Data Fig. 1c).
+Consistent with earlier benchmarks 22, every competing deep model and nearest neighbor baseline trailed
+Protocol Baseline on both unseen drug tasks, whereas PertRake maintained positive gains across all four
+tasks.
+Examining the eight individual metrics separated strong generalization from a common limitation on unseen
+drugs (Fig. 2c). On Combo and New line, PertRake led every metric, roughly halving top-50 DEG RMSE
+relative to Protocol Baseline to 0.173 and 0.208 log1p CP10K while achieving the lowest single-cell SWD
+and Drug PDS above 0.97. On New drug and Double new, PertRake continued to lead in expression error,
+directional accuracy, and single-cell SWD, and improved cell line specificity on New drug. Across all tested
+models, however, drug specificity on unseen drugs remained near zero and Drug PDS stayed close to the
+0.50 random baseline. Consistent with recent single-cell perturbation benchmarks showing limited
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+4
+generalization to novel small molecules 23,28, this result indicates that 2D chemical fingerprints alone cannot
+reliably distinguish the specific transcriptional identity of unseen compounds.
+Controlled comparisons confirmed that decoupling the two stages drives these gains across loss functions,
+fingerprint formats, and sample sizes (Extended Data Fig. 2). Training with only the base regression loss
+scored 62.18, matching binary ECFP4 or FCFP4 fingerprints yielded 63.5, and even replacing the neural
+anchor with linear ridge regression scored 58.99, already outperforming every end-to-end deep baseline
+across all four tasks. In a larger sample control at �= 2,048 cells, PertRake kept clear leads on DEG RMSE
+and specificity even after giving CellFlow equivalent variance reduction (Extended Data Fig. 2c–f). We also
+tested how performance scales with training diversity by subsampling drug parents, cell lines, and drug and
+line pairs (Fig. 2d). PertRake improved smoothly along all three axes and led every subset over deterministic
+baselines and CellFlow. Even when trained on a single colorectal cancer cell line (SW480), with both
+PertRake VAE and the anchor retrained on that line, PertRake outperformed CellFlow and Fingerprint-NN
+trained on all 36 lines on unseen cell lines.
+Finally, we compared model size and runtime efficiency (Extended Data Fig. 1a–b). PertRake stores 22.36M
+parameters with 20.75M active at inference, combining 14.96M parameters in the anchor, of which 13.35M
+are active, 7.40M in the frozen PertRake VAE, and zero parameters in the readout. This footprint is smaller
+than CellFlow at 35.35M and STATE-ST at 45.68M. On an idle A800 GPU at batch size 1, median
+inference time was 2.56 ms per condition with cached �0 and 3.46–4.18 ms from raw DMSO control cells,
+running 15–25× faster than CellFlow at 63.63 ms and faster than all other deep baselines. In a pseudobulk
+comparison against the 8B public model google/cellgemma-e4b 33 on shared genes, PertRake led across
+Combo, New line, and New drug, while CellGemma held small edges on Double new consistent with its
+Tahoe-100M training overlap (Extended Data Fig. 3).
+2.3 PertRake generalizes consistently across held-out cell lines, doses, and unseen drugs
+We next evaluated performance on each of the six test cell lines individually (Fig. 3a). PertRake ranked first
+on every cell line in both New line and Double new for DEG RMSE and single-cell SWD, showing
+consistent generalization across diverse cellular backgrounds.
+We next grouped test conditions by drug visibility, dose, and observed perturbation strength, using split-half
+effect tertiles, to measure relative error reductions over Protocol Baseline (Fig. 3b). For seen drugs, PertRake
+reduced DEG RMSE by roughly 60% across all dose and strength groups, while single-cell SWD reductions
+widened steadily from weak to strong perturbations, reaching up to 45%. For unseen drugs, DEG RMSE
+improved across all nine groups by 8%–31%; single-cell SWD lagged slightly by about 1% in weak higher-
+dose groups before turning into a 10%–16% reduction under strong perturbations.
+To test whether these gains extend beyond top differentially expressed genes, we computed log shift
+correlations across all 14,000 genes along with residual correlations after subtracting average shifts for the
+same training cell line and dose (Fig. 3c). Across the four tasks, PertRake achieved median genome-wide
+correlations ��ranging from 0.467 on Double new to 0.797 on Combo, exceeding the strongest competitor
+in each task by 0.15–0.31. Median residual correlations remained substantial at 0.322 to 0.735, showing that
+predictions capture effects beyond generic training averages, although unseen drug residuals may still reflect
+shared stress responses across compounds. Evaluating average DEG RMSE changes for each of the 44 test
+drug parents individually showed that PertRake improved over Protocol Baseline on 44 of 44 parents in both
+New drug and Double new, compared with at most 24 of 44 for competing deep models (Fig. 3d).
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+5
+2.4 Component ablations and single-cell count calibration
+To isolate the contribution of each component, we sequentially removed or replaced core modules across all
+four tasks (Fig. 4a). Replacing the learned anchor with the baseline mean cut the Combo composite score by
+17.5 points and more than doubled DEG RMSE, showing that expression accuracy rests primarily on the
+anchor. Removing the asymmetric basal gate had little effect on New drug but lowered New line cell line
+specificity from 0.367 to 0.304 due to excessive repression of lowly expressed genes. Omitting Poisson
+resampling inflated single-cell SWD more than threefold despite matching population means. Removing
+Post-IPF left SWD nearly unchanged, but sampling drift noticeably degraded Double new dose step
+accuracy and cell line specificity.
+We next examined the role and limits of PertRake VAE by comparing full PertRake with raw control
+readouts, namely Raw + IPF and Raw + ε + IPF, across observed perturbation strength quintiles Q1–Q5 (Fig.
+4b). Sharing the same trained anchor, raw control readouts scored 63.48 and 63.53 overall, close to full
+PertRake at 63.62, but single-cell SWD diverged clearly between seen and unseen drugs. On seen drugs,
+smooth positive support �0 > 0 clearly reduced SWD on Combo and New line, with the largest reductions of
+0.031–0.037 on strong Q5 perturbations. On unseen drugs, however, PertRake VAE did not help on average:
+raw controls stayed ahead by 0.002–0.014 across mild and moderate perturbations in Q1–Q3 on New drug
+and Q1–Q4 on Double new, while �0 yielded a small net gain only in Q5 on New drug and matched raw
+controls in Q5 on Double new. When unseen drug predictions are conservative and true perturbation effects
+are weak, DMSO control cells already lie close to the treated state. Removing PertRake VAE from both the
+anchor and readout still scored 62.36 ± 0.09 (Extended Data Fig. 2a–b), confirming that PertRake’s core lead
+over deep baselines comes from decoupled raking. Retaining PertRake VAE nonetheless adds practical
+value in robustness and interpretability: by denoising sparse baseline counts into a compact low-dimensional
+representation and smooth positive support, it filters technical noise while preserving informative cellular
+variation, improving context encoding on unseen cell lines and stability under strong perturbations.
+We also tested whether generated counts reproduce real single-cell statistical properties by examining gene
+mean and variance scaling and exact CP10K count bins (Fig. 4c). Across New drug conditions, PertRake
+closely tracked the empirical gene mean and variance curve with r = 0.9999 and curve MAE = 0.0088,
+whereas PRnet, chemCPA, and STATE-ST distorted count variance with MAE = 0.140–0.206. Because cell-
+specific proportions and empirical library sizes both vary across cells, the Poisson sampling step forms a
+Poisson mixture that naturally produces droplet overdispersion without excess zero inflation 26,27,34. On a
+stratified New line subset, omitting Post-IPF reproduced the observed ~94% exact zeros, whereas empty
+column imputation in full PertRake introduced small values in (0, 1) that shrank with sample size (Extended
+Data Fig. 4a). Across sample sizes, PertRake held CP10K ≥1 detection near the observed 5.97% with the
+lowest gene variance MAE of all tested models (Extended Data Fig. 4b–c), and Post-IPF can be disabled
+when strict exact zeros are needed.
+Finally, across 16 control VAEs matched for parameter count on independent non-Reactome and non-C3
+metrics, PertRake VAE outperformed the unmasked Dense VAE on baseline centered SWD, NMF co-
+expression, and downstream cell cycle and dispersion metrics (Fig. 4d, Extended Data Fig. 5). However,
+Random VAE controls matched for mask degree performed comparably on every metric, showing that the
+sparse mask acts mainly as structured bottleneck regularization rather than specific pathway wiring.
+2.5 Poisson raking preserves single-cell geometry and isolates the unseen-drug bottleneck
+To characterize how the two raking stages interact and select the iteration schedule, we scanned a grid of
+iterations before and after sampling, denoted [�pre, �post], across all 5,762 validation New line conditions
+(Fig. 5a). The two stages proved strictly complementary. Without raking, both mean and distribution errors
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+6
+remained large; pre-raking alone stalled in mean error due to sampling variance, whereas post-raking alone
+stalled in single-cell SWD. The [4, 4] schedule lowered mean L1 error to 4.9 × 10−7 and SWD to 0.119,
+matching deeper schedules, and was fixed for all test evaluations. On a frozen UMAP of the unseen test line
+H4, 5 µM Ixazomib citrate progressively shifted DMSO control cells across raking steps into the observed
+stress cluster (Fig. 5b; additional compounds and five-model comparisons appear in Extended Data Fig. 6).
+To test whether pre-raking improves single-cell heterogeneity under strong perturbations, we compared
+predictions with and without pre-raking before Poisson sampling under identical frozen PertRake VAE and
+anchor weights across 50 MSigDB Hallmark pathways 35 (Fig. 5c). On strong Q5 perturbations, pre-raking
+reduced single-cell dispersion shift �SD error on 40 of 50 pathways, bringing predictions closer to observed
+shifts across both contracting pathways such as IFN-α and Notch and expanding pathways such as MYC V2
+and OxPhos. To test the dose gate directly, we clamped only the main dose gate at 0.5 µM while keeping all
+other branches unchanged (Fig. 5d). For Ixazomib citrate, the observed high-dose UPR shift was +0.038; the
+native model predicted +0.037, whereas clamping collapsed it to +0.013. Across all complete dose triplets,
+the native gate cut adjacent dose step MAE by 10.5%, improving every Hallmark pathway in every seed.
+We next examined how output variance partitions between the population anchor and the input DMSO
+control cells. Pairing anchor predictions from one cell line with DMSO control cells from another in
+counterfactual swaps attributed 74.5% of Hallmark mean variance to the anchor, whereas the input DMSO
+control cells accounted for 51.6% of centered PCA dispersion and 92.2% of Poisson sparsity (Fig. 5e). A
+paired control on real data holding �ෝpert, library draws, and raking fixed confirmed this separation: replacing
+�0 with homogeneous or gene-permuted profiles degraded every single-cell structure metric, showing that
+native DMSO control co-expression adds independent fidelity (Extended Data Fig. 7b, Supplementary Note
+3).
+Finally, we split real treated cells per condition into two disjoint halves to separate empirical sampling noise,
+the readout’s own geometric gap under observed means, and the anchor’s prediction error (Fig. 5f). While
+the readout geometric gap remained nearly constant across tasks at +0.022 to +0.025, the anchor share of
+excess SWD rose from 23.9% on Combo and 43.3% on New line to roughly 70% on New drug and Double
+new (Supplementary Note 3). Moreover, passing observed mean gene proportions directly into the same
+Poisson-IPF readout immediately raised unseen drug Drug PDS from ~0.51 to 0.958 on New drug and 0.979
+on Double new. This demonstrates that Poisson-IPF preserves compound identity and locates the unseen
+drug bottleneck in the population anchor. To bound the geometric limit of raking on a fixed DMSO control
+support, we compared inference Raking KL with the fraction of treated cells outside the DMSO control
+manifold across stratified test conditions (Extended Data Fig. 7a). Both tracked closely at r = 0.664, with
+high-dose HDAC inhibitors such as Panobinostat and Belinostat marking extreme cases that push most cells
+off the DMSO control manifold.
+2.6 Biological fidelity and external dataset validation
+Beyond statistical accuracy, we first tested regulatory and pharmacological fidelity by inferring upstream
+transcription factor activities and retrieving drug mechanisms of action. Across 347 directed human
+CollecTRI transcription factor regulons 36, PertRake led all four tasks with sign-aware AUROC ranging from
+0.756 on Double new to 0.925 on Combo, and tracked observed directional concordance across four classic
+mechanism and regulon cascades (Extended Data Fig. 8a–b). Next, to test whether predicted expression
+captures shared biology beyond chemical similarity, we excluded drug pairs sharing a Bemis–Murcko
+scaffold 37 and evaluated mechanism of action retrieval on New line (Fig. 6a). PertRake reached a Macro-AP
+of 0.140, matching observed expression and far above Protocol Baseline at 0.048; removing shared scaffolds
+reduced PertRake retrieval by only 4.3%, compared with a 22.2% drop for raw 2D ECFP4 similarity
+(Extended Data Fig. 8c).
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+7
+We next evaluated cellular phenotypes and pathway trends on unseen cell lines across cell cycle shifts,
+three-dose pathway slopes, sensitivity ranking across cell lines, and known drug target pathways. Using
+Tirosh gene signatures 38 to infer single-cell S and G2/M shifts across New line, PertRake achieved the
+lowest error at 2.95 percentage points (pp) overall and 3.63 pp on strong perturbations, together with the
+highest correlations for both S and G2/M shifts; by contrast, omitting Poisson sampling inflated cell cycle
+error to 8.39 pp (Fig. 6b). Across Hallmark pathways, PertRake led three-dose slope correlations across all
+four tasks (Fig. 6c) and led sensitivity ranking across cell lines with Spearman �= 0.37, matching CellFlow
+on the top 500 divergent pairs (Fig. 6d). Across Reactome pathways mapped to 129 drug parents with
+known targets in Open Targets 39, predicted and observed pathway activities correlated at r = 0.76 (Fig. 6e).
+To test generalization across sequencing platforms and primary human cells, we retrained all applicable
+models independently on the top 2,000 training highly variable genes of three external datasets (Fig. 6f–h,
+Supplementary Note 2). On the two unseen drug benchmarks, PertRake remained in the top tier for single-
+cell SWD while mean errors varied across these smaller compound libraries. On sci-Plex3 cancer cell lines,
+PertRake achieved a near-best single-cell SWD of 0.299, close to PerturbNet–Morgan at 0.296 and
+Fingerprint-NN at 0.300, with mid-range DEG RMSE and weak unseen drug specificity across all models
+(Fig. 6f). On primary human peripheral blood mononuclear cells in OP3, PertRake achieved the lowest
+single-cell SWD of all tested models at 0.316. Its OP3 DEG RMSE of 0.840 beat CellFlow and STATE-ST
+but trailed PRnet, PerturbNet–Morgan, and chemCPA, reflecting the same unseen drug anchor bottleneck
+(Fig. 6g). By contrast, on MIX-Seq across 20 unseen cancer cell lines, PertRake led clearly in DEG RMSE
+at 0.440 and ranked first in cell line specificity at 0.268 with low SWD (Fig. 6h). Although STATE-ST and
+PRnet scored higher on Line PDS on MIX-Seq, both suffered substantially larger distributional and
+expression magnitude errors.
+2.7 PertRake resolves mechanism-specific pathway and cell-cycle responses to targeted
+therapies
+To examine biological specificity systematically across the benchmark, we first screened all 185 seen drugs
+covering all six test cell lines and three doses on New line (Fig. 7a). PertRake achieved positive residual
+correlation across cell lines on 184 of 185 drugs, with vincristine as the sole negative case. Whereas the very
+top divergence ranks are dominated by broad cytotoxic agents such as Idarubicin (#1), we selected three
+clinically targeted therapies from the top 30 most divergent compounds whose residual correlations fall
+within the mid-to-upper cohort distribution and whose mechanisms span three orthogonal biological axes.
+Specifically, the CDK4/6 inhibitor Palbociclib 40 (#18) tests RB–E2F transcriptional repression and G1
+arrest, the proteasome inhibitor Ixazomib citrate 41 (#20) tests proteotoxic unfolded protein response (UPR)
+activation and G2/M enrichment, and the MEK inhibitor Trametinib (#29) tests canonical MAPK pathway
+suppression and G1 arrest.
+To test cell cycle arrest and proteasome stress responses across cell lines, we first compared Palbociclib RB–
+E2F repression and single-cell cycle phase shifts under Palbociclib and Ixazomib citrate (Fig. 7b). Under
+Palbociclib, PertRake captured RB–E2F repression across all cell line and dose conditions with r = 0.66,
+compared with 0.04 for CellFlow, and identified NCI-H1792 as the least repressed cell line at 5 µM; across
+the six cell lines at 5 µM alone, correlation was modest, though still ahead of inversely correlated CellFlow.
+On single-cell cycle phenotypes, PertRake separated Palbociclib G1 enrichment from Ixazomib citrate G2/M
+enrichment with errors of 3.8 and 4.6 pp, outperforming CellFlow on both drugs with NCI-H1792 as a single
+outlier line.
+For the MEK inhibitor Trametinib, which blocks MAPK signaling, we tested single-gene suppression across
+six canonical MAPK transcriptional output genes 42 at 5 µM together with single-cell G1 arrest (Fig. 7c).
+PertRake recovered expression gradients across cell lines, reaching r ≥0.99 on ETV4, DUSP6, and SPRY4
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+8
+and positive correlations across the remaining three genes; it reduced error relative to the static training drug
+mean on five of the six genes and captured G1 arrest across all conditions at 5.1 pp MAE, again with NCI-
+H1792 as an outlier. Finally, to verify that these predictions reflect mechanism specificity rather than generic
+cytotoxicity, we constructed a 3 × 3 response matrix across the three drugs and three pathways (Fig. 7d).
+High-dose shifts were strongest along the diagonal: Trametinib suppressed MAPK output at r = 0.83,
+Palbociclib suppressed RB–E2F at r = 0.66, and Ixazomib citrate activated UPR at r = 0.94, whereas off-
+diagonal shifts remained small, confirming mechanism-specific prediction across unseen cell lines.
+3. Discussion
+Predicting single-cell transcriptional responses to chemical perturbations does not require fitting population
+shifts and sparse single-cell distributions within a single neural network. By predicting treated gene
+proportions in population space and applying Poisson iterative proportional fitting with empirical library size
+sampling to matched control cells, PertRake improves expression accuracy, count calibration, and inference
+speed simultaneously. Even pairing linear ridge regression with the same Poisson-IPF readout surpasses all
+tested end-to-end deep baselines across all four tasks. These findings explain why single-network deep
+models often trail simple baselines on average expression changes 22,23, support subtask decomposition in
+perturbation modeling 43, and provide empirical evidence for measurement noise scaling theory 24 by
+showing that learning at the population level alleviates single-cell undersampling noise without losing
+single-cell resolution.
+Our findings also clarify the complementary roles of calibrated Poisson raking and end-to-end generative
+models 9,11,13,16-19,21,33, including discrete count generators such as CFGen 44. Counterfactual swaps and
+paired control structure experiments directly confirm that retaining native control co-expression drives
+single-cell geometry and cell cycle fidelity under a fixed mean target, while combining heterogeneous
+baseline proportions with empirical library sizes restores droplet overdispersion 26,27. Calibrated raking is
+therefore well suited to routine chemical screening and transferring seen drugs to unseen cellular
+backgrounds, whereas end-to-end generative models remain essential when extreme interventions create de
+novo cell types or fundamentally rewire regulatory networks.
+This design also has practical implications for perturbation atlas construction and virtual screening. Our data
+scaling results show that given a control cell pool for a new cell line, PertRake transfers reliably even from a
+small training panel while continuing to benefit from greater drug and cell line diversity, offering guidance
+for allocating limited experimental capacity. Relying only on standard 2D chemical fingerprints and matched
+control cells without external chemical foundation models also allows millisecond screening across large
+compound libraries. In addition, linking population prediction and single-cell reconstruction through an
+explicit target makes errors directly diagnosable, distinguishing failures in mean estimation from limits in
+single-cell geometry.
+Two conceptual boundaries define where future work is most needed. First, 2D chemical fingerprints alone
+do not allow any tested model to distinguish compound-specific identities among unseen drugs, limiting
+ranking across novel scaffolds and explaining variable mean errors on smaller external libraries such as sci-
+Plex3 and OP3. Because substituting observed means places this bottleneck in the population anchor rather
+than Poisson-IPF, future work should focus on enriching the anchor with drug target priors, protein–ligand
+features, or 3D molecular representations. Second, raking control cells cannot fully capture extreme
+perturbations that push cells far outside the control manifold or interpolate unseen intermediate
+concentrations under discrete dose encodings; combining the explicit population target with lightweight
+residual corrections and continuous dose functions is a natural extension. Finally, while MIX-Seq and OP3
+support transfer across platforms and primary immune cells, extending this approach to drug combinations,
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+9
+long differentiation trajectories, genetic perturbations 45, and primary solid tissues requires direct testing.
+Overall, calibrated Poisson raking provides a lightweight, biologically grounded mechanism for turning
+population-level estimates into realistic single-cell perturbation profiles, offering an accurate, fast, and
+diagnosable foundation for virtual drug screening and cellular modeling.
+4. Methods
+4.1 Datasets, gene selection, and data splitting
+The primary benchmark was constructed from the Tahoe-100M single-cell chemical perturbation atlas 7. We
+retained experimental conditions containing at least 100 treated cells and 100 matched DMSO control cells
+from the same cell line and plate, and canonicalized salt forms and stereoisomers into unique drug parents.
+This filtering yielded 48 cancer cell lines and 353 drug parents profiled across three concentrations: 0.05, 0.5,
+and 5.0 µM (Table 1, Supplementary Note 1).
+To evaluate generalization across both biological and chemical dimensions, we partitioned drug parents and
+cell lines into disjoint training, validation, and test splits. All salt forms and stereoisomers of each compound
+were assigned to the same split. Cell lines were stratified by organ of origin so that every held-out organ
+retained at least one training line. Within the training grid, unseen drug and line combinations (Combo) were
+held out in disjoint cell line blocks across all three doses.
+All models shared a common axis of 14,000 Ensembl genes selected on the training split from genes
+detected across all cell lines. We selected 10,000 highly variable genes using median Seurat v3 variance
+across plates on training DMSO control cells. We then added 4,000 differentially expressed genes identified
+by two-sided Wilcoxon rank-sum testing across training conditions, split equally between shared and context
+specific responses. Every single-cell expression profile was normalized to counts per 10,000 (CP10K) on
+this fixed gene axis.
+Model training, PertRake VAE fitting, feature standardization, and evaluation PCA projection were all
+confined to the training split. At inference, every method received identical matched DMSO control pools.
+For external validation, we processed sci-Plex3 5, OP3 28, and MIX-Seq 29 independently, selecting training
+highly variable genes, normalizing to CP10K, and fitting evaluation PCA on each dataset’s training split
+(Table 1).
+Table 1 | Overview of sequencing platforms, gene axes, and holdout splits across the primary and external
+benchmarks
+Dataset
+Platform
+and
+biological
+system
+Modeled
+gene
+axis
+Train / validation / test
+split
+Evaluation
+tasks
+and
+test
+conditions
+Tahoe-100M 7
+(primary)
+Cancer
+cell
+line
+chemical
+atlas (48 lines × 353 parents ×
+3 doses)
+14,000
+(10,000
+HVG
++
+4,000
+DEG)
+Cell lines 36 / 6 / 6;
+parents 265 / 44 / 44
+(29,726 train)
+Combo 1,322, New line 5,762,
+New drug 5,562, Double new 984
+(13,630 total)
+sci-Plex3 5
+3’
+sci-RNA-seq
+multi-dose
+cancer lines
+Train 2,000 HVG
+658,804 train cells; strict
+drug parent holdout
+New drug 108 conditions
+OP3 28
+10x
+Genomics
+primary
+human PBMCs
+Train 2,000 HVG
+143 drug parents split 107
+/ 18 / 18
+New drug 379 conditions
+MIX-Seq 29
+10x
+Genomics
+multiplexed
+cancer lines (12 drugs)
+Train 2,000 HVG
+159 cell lines split 119 /
+20 / 20
+New
+line
+118
+conditions
+(110
+valid ranking pairs)
+4.2 Control pathway and residual VAE
+PertRake VAE models baseline transcriptional variation solely from training DMSO control cells (Fig. 1a).
+Its role is to map sparse raw counts into a smooth, strictly positive baseline proportion matrix �0 > 0 that
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+10
+supports downstream multiplicative raking. To incorporate biological pathway structure into the decoder, we
+constructed a sparse binary mask �by greedily selecting 768 non-redundant modules with low pairwise
+overlap coefficient from human Reactome pathways 31 and MSigDB C3 transcription factor target sets 32.
+The encoder uses a factorized multilayer perceptron with LayerNorm, SiLU activations, and dropout to
+compress log1p CP10K profiles into posterior mean and log-variance heads. The latent representation is
+partitioned into pathway latents �path and residual latents �res. Exact layer widths and parameter breakdowns
+are reported in Table 2 and Supplementary Note 2.
+The decoder sums the sparse masked pathway weights, a compact residual network �res
+VAE, and a gene bias
+�dec, then applies softmax to produce baseline gene proportions �0(��) ∈��−1 stacked into �0:
+�0(��) = softmax(�path,�(�path ⊙�) + �res
+VAE(�res,�) + �dec)
+(1)
+We trained PertRake VAE on raw DMSO control counts ��,�with cell library sizes ��=
+���,�
+σ
+, gene
+inverse dispersions ��> 0, and batch pathway activity targets �. The objective combines negative binomial
+negative log-likelihood, split KL divergences, per-gene �2 weight decay on residual decoder parameters �res,
+and active pathway correlation alignment ℒalign(�path, �):
+ℒVAE = �−
+�=1
+�
+log
+෍
+NB(��,�;  ���0,�(��),  ��)
+  + �path�KL
+path + �res�KL
+res + �res
+�∥�res∥2
+2 + �alignℒalign(�path, �)
+(2)
+We trained the VAE for 50 epochs using AdamW with linear warmup and cosine learning rate decay.
+Numerical clipping bounds, regularization weights, and full optimization details are given in Supplementary
+Note 2. After validation selection, a single frozen PertRake VAE checkpoint remained fixed throughout
+anchor training and inference.
+To test whether the sparse mask acts through specific pathway wiring or general bottleneck regularization,
+we conducted a controlled VAE ablation. We compared PertRake VAE against degree-preserving Maslov–
+Sneppen rewired Random VAE controls and parameter-matched unmasked Dense VAE controls. All
+variants shared identical encoders and optimization settings, differing only in the decoder bottleneck, except
+that the unmasked Dense VAE omitted the pathway alignment loss (λalign = 0).
+4.3 Basal-gated population anchor
+The population anchor predicts treated gene proportions �ෝpert ∈��−1 at the aggregated pool level, where
+technical sampling noise is greatly reduced (Fig. 1b). Its inputs combine three modalities. Chemical identity
+is encoded by log-transformed and normalized RDKit chiral 2D ECFP4 count fingerprints 30. Cellular
+context combines frozen PertRake VAE latent moments with training PCA means from matched DMSO
+control pools, paired with log concentration and discrete dose indicators.
+Separate residual networks encode cell context ℎcell and compound identity ℎdrug . A residual interaction
+network fuses these representations into ℎ��, which is concatenated with a dose embedding ℎ�to form �=
+[ℎ��, ℎ�]. To capture both monotonic and biphasic dose responses across doses �∈{1,2,3}, a main dose gate
+combines softplus increments with a bounded biphasic correction:
+�1 = �0,  �2 = �0 + softplus(�1),  �3 = �2 + softplus(�2)
+�dose
+(�) = �(��) + 0.15tanh(�bi(�))
+(3)
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+11
+Pre-gated gene log shifts �raw sum a dose bias with four low-rank factorized branches. These branches
+model cell background, dose-gated drug and context interactions via �dose
+(�) , nonlinear residual shifts, and
+shared drug effects.
+Given the matched DMSO control log baseline ��= log(1 + �᪄�DMSO), an asymmetric basal gate modulates
+�raw using learnable global scalars �± > 0 and �0 ∈(0,1). Setting �−(0) = 0 prevents unphysical negative
+shifts on silent genes, whereas �+(0) = �0 > 0 permits silent genes to be induced:
+�−(��) =
+��
+��+ �−
+,   �+(��) = �0 + (1 −�0)
+��
+��+ �+
+��=
+�+(��) �raw,�,
+�raw,�≥0
+�−(��) �raw,�,
+�raw,�< 0
+(4)
+Clipped log expression ��= max(0, ��+ ��) is inverted to linear scale and normalized onto the simplex as
+�ෝpert,�∝exp(��) −1.
+The population anchor was trained for 45 epochs across three random seeds using AdamW with linear
+warmup, cosine learning rate decay, and exponential moving average weights. To provide in-batch drug and
+cell line contrast while curbing overfitting, each batch was formed by a grouped triplet sampler paired with
+drug and cell line mixup. The training objective balances three goals: expression reconstruction accuracy
+before and after simplex closure, adjacent dose step consistency, and compound and cell line discrimination
+through centered specificity, Drug PDS ranking, and an auxiliary latent shift head used only during training.
+Checkpoints were chosen by validation population performance; exact branch ranks, loss equations, weights,
+and overflow-safe closure are detailed in Supplementary Note 2.
+4.4 Calibrated Poisson iterative proportional fitting
+Calibrated Poisson-IPF converts population gene proportions into single-cell profiles without introducing
+learnable parameters (Fig. 1c). For any target condition, we sample �= 256 matched DMSO control cells
+from the same cell line and plate, then decode them with the frozen PertRake VAE to obtain the strictly
+positive baseline proportion matrix �(0) = �0 ∈ℝ>0
+�×�. The readout then executes three fixed stages.
+In the first stage, four iterations of iterative proportional fitting 25 alternate gene column scaling with cell
+row normalization to produce �෩= �(4):
+��,�
+(�) = ��,�
+(�−1) �ොpert,�
+�᪄�
+(�−1) ,   ��,�
+(�) =
+��,�
+(�)
+�′=1
+�
+��,�′
+(�)
+σ
+(5)
+Here �᪄�
+(�−1) =
+1
+�
+�=1
+���,�
+(�−1)
+σ
+denotes the column mean. Denominator flooring, zero-row fallbacks, and first-
+pass empty column imputation are specified in Supplementary Note 2.
+In the second stage, we draw sequencing depths ��with replacement from the empirical DMSO library size
+distribution �෡�(DMSO). Discrete counts are then sampled from a Poisson distribution and normalized per
+cell to unit sum, retaining �෩�,�if a cell draws zero total count:
+��,�∼Poisson(���෩�,�),   ��,�
+pois =
+��,�
+�′=1
+�
+��,�′
+σ
+(6)
+Because the Poisson rate ��,�= ���෩�,�varies across cells, the law of total variance gives Var(��,�) =
+�[��,�] + Var(��,�) ≥�[��,�]. This Poisson mixture naturally reproduces droplet count overdispersion 26.
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+12
+In the third stage, four additional iterations of equation (5) refine �pois with first-pass empty column
+imputation and scale the matrix to CP10K to output �෡pert . Converged deterministic IPF corresponds to
+minimum-KL Bregman projection, while the full procedure incorporates discrete sampling and empty
+column handling. At inference, we quantify how strongly a predicted target departs from the DMSO control
+support using the floored gene-marginal Kullback–Leibler divergence, denoted Raking KL, �KL(�ෝpert  ∥
+ �᪄(0)).
+4.5 Baselines and controlled ablations
+All competing methods were trained and evaluated on the exact same splits and 14,000-gene axis (Table 2,
+Supplementary Note 2). Protocol Baseline adds the training mean log shift at the matching dose to the
+matched DMSO baseline, computed within the same line for seen lines and across training lines for unseen
+lines. Because the logarithm is concave, adding a uniform shift across unseen lines produces slightly
+negative centered line specificity. Fingerprint-NN transfers observed shifts from the nearest training drug
+parent ranked by Tanimoto similarity on FCFP4 fingerprints.
+Five deep learning baselines were run from published upstream implementations across multiple training
+seeds and evaluation draws: CellFlow 19, PerturbNet–Morgan 17, PRnet 16, chemCPA 13, and STATE-ST 21.
+Because PerturbNet–Morgan and chemCPA rely on discrete training line indices, both were evaluated on
+seen cell lines only.
+Table 2 | Summary of modeling paradigms, drug representations, parameter counts, A800 latency, and software
+versions
+Method
+Core
+modeling
+approach
+Drug
+input
+representation
+Unseen
+cell lines
+Parameter count
+A800
+latency
+per
+condition
+(ms)
+Version
+/
+setting
+PertRake
+Population anchor
++ [4, 4] Poisson-
+IPF
+2,048-dim
+chiral
+ECFP4
+counts
+(log1p)
+Supported
+Anchor
+14.96M
+(13.35M
+active)
++
+frozen VAE 7.40M +
+readout
+0
+(22.36M
+stored
+/
+20.75M
+active)
+2.56
+(cached)
+/
+3.46–4.18
+(cold start)*
+This study
+CellFlow 19
+14,000-gene
+conditional
+flow
+matching
+(8-step
+Heun ODE)
+2,048-bit
+binary
+ECFP4
+Supported
+35.35M
+63.63
+cellflow-tools
+0.0.9
+/
+03bff12e
+PerturbNet–Morgan
+17
+scVI + conditional
+normalizing flow
+1,024-bit
+binary
+FCFP4/Morgan
+Seen lines
+only
+12.82M
+(7.39M
++
+5.43M)
+12.19
+commit
+e1375b2
+PRnet 16
+Dose-scaled
+perturbation
+autoencoder
+1,024-bit
+binary
+FCFP4
+Supported
+10.99M
+10.75
+commit
+f19174b
+chemCPA 13
+Adversarial
+disentangled
+conditional
+autoencoder
+RDKit
+physicochemical
+descriptors
+Seen lines
+only
+11.50M
+10.02
+commit
+43e830e
+STATE-ST 21
+4-layer
+cell-set
+transformer (from
+scratch)
+1,024-bit
+binary
+FCFP4
+Supported
+29.30M
+trainable
+(45.68M
+inference
+total)
+11.04
+commit
+9bbfe78
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+13
+Method
+Core
+modeling
+approach
+Drug
+input
+representation
+Unseen
+cell lines
+Parameter count
+A800
+latency
+per
+condition
+(ms)
+Version
+/
+setting
+Protocol Baseline
+Training
+dose-
+matched
+mean
+shift
++
+matched
+DMSO
+control
+pool
+None
+Supported
+0
+N/A
+Deterministic
+baseline
+Fingerprint-NN
+Tanimoto
+nearest
+training drug shift
+transfer
+1,024-bit
+binary
+FCFP4
+Supported
+0
+N/A
+Deterministic
+baseline
+*Note: Synchronous single-GPU A800 medians at batch size 1 generating 256 cells over 14,000 genes; full
+details in Methods 4.16 and Supplementary Note 3.
+Controlled anchor ablations were designed to separate the effect of two-stage decoupling from auxiliary
+training choices. Separate variants removed all auxiliary losses, matched competitor binary fingerprints, or
+zeroed PertRake VAE features entering the anchor. Additional controls replaced �0 with raw DMSO
+proportions during raking or substituted linear ridge regression for the neural anchor. We also ran a larger
+sample variance control with matched post-raking on a stratified three-dose subset.
+For the foundation model reference comparison, we ran public google/cellgemma-e4b 33 across all test
+conditions and compared pseudobulk predictions on shared genes under both native and CP10K scaling. Full
+details of the ablation variants, independent retraining on the three external datasets, and nested data scaling
+sweeps are given in Supplementary Note 2.
+4.6 Evaluation metrics and composite scoring
+All models were evaluated using �= 256 CP10K cells per condition. Let �᪄�= log(1 + �᪄�) denote the log
+mean profile and ��᪄�= �᪄�−�᪄�DMSO the perturbation shift. For each condition, the differentially expressed
+gene set ��was defined from all observed treated cells and matched DMSO control cells by retaining genes
+detected in at least 10 combined cells that passed two-sided Wilcoxon testing (Benjamini–Hochberg FDR <
+0.05), and taking up to 50 genes ranked by absolute log fold change.
+Four metrics measure expression accuracy and dose response. Population MAE computes genome-wide
+error on �᪄�, whereas DEG RMSE and Sign Acc measure shift magnitude error and directional concordance
+over ��. ΔDose RMSE averages genome-wide shift error across adjacent dose intervals.
+Three specificity metrics evaluate compound and cell line identity. Drug Spec r and Drug PDS measure
+centered Pearson correlation and normalized �1 match ranking across drug parents within matched cell line,
+dose, and plate contexts. Line Spec r measures centered correlation across cell lines within matched drug and
+dose contexts. Single-cell distributional geometry is assessed by 64D PCA SWD, which projects predicted
+and observed cells into training PCA space and averages empirical Wasserstein distances across random unit
+directions (Supplementary Note 3).
+Metrics were averaged equally across experimental hierarchy levels and evaluation draws. Each metric was
+mapped to a normalized score ��and combined as the weighted sum
+1
+100
+�=1
+8
+��,�
+σ
+��for each task �
+(Table 3). For all four error metrics, the reference constant �equals Protocol Baseline’s test error on the
+same task, giving Protocol Baseline a constant score of 50.0. The overall score is the unweighted mean
+across the four tasks.
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+14
+Table 3 | Eight-metric scoring functions and four-task composite weights
+Metric
+Direction
+Score mapping ��
+Combo
+New line
+New drug
+Double new
+Population MAE
+↓
+100�
+�+ �
+10
+10
+10
+10
+64D PCA SWD
+↓
+100�
+�+ �
+15
+15
+15
+15
+DEG RMSE
+↓
+100�
+�+ �
+10
+10
+10
+10
+ΔDose RMSE
+↓
+100�
+�+ �
+15
+15
+15
+15
+Sign Acc
+↑
+100�
+5
+5
+5
+5
+Drug Spec r
+↑
+50(1 + �)
+20
+10
+30
+20
+Line Spec r
+↑
+50(1 + �)
+20
+30
+10
+20
+Drug PDS
+↑
+100�
+5
+5
+5
+5
+4.7 Perturbation stratification and genome-wide correlation
+Chemical perturbations span a wide dynamic range from subtle baseline fluctuations to strong transcriptional
+remodeling. We therefore stratified test conditions into effect tertiles and quintiles based on observed
+perturbation magnitudes. Each condition’s reference magnitude was estimated by split-half cross-validation:
+all observed cells for that condition were randomly partitioned into two disjoint halves, and the inner product
+of their log-mean shifts was taken to remove finite-sample variance inflation in conditions with fewer cells.
+Within each stratum, we compared relative DEG RMSE and SWD reductions over Protocol Baseline as well
+as the paired difference between full PertRake and raw DMSO raking.
+Expression fidelity beyond top differentially expressed genes was assessed across all 14,000 modeled genes.
+For every condition, we calculated the genome-wide Pearson correlation ��between predicted and observed
+log shifts. Because average responses can partly reflect generic drug or stress trends shared across conditions,
+we also subtracted the training average shift for the matching cell line and dose from both predictions and
+observations, then computed the resulting residual correlation.
+4.8 Single-cell count calibration
+Accurate mean predictions can still fail as synthetic single-cell profiles if they distort technical variance or
+gene sparsity. We assessed count calibration across New drug conditions by comparing predicted and
+observed gene mean and variance curves on the log1p CP10K scale. Genes were grouped into expression
+bins by observed mean, and curve fidelity was summarized by Pearson correlation and mean absolute
+variance error across bins.
+Exact zero rates depend strongly on both library depth and empty column handling after Poisson sampling.
+We therefore evaluated unbinned gene variance error and three-bin CP10K occupancy (exact zero, between
+zero and one, and at least one) on a stratified New line cohort. Repeating this evaluation across sample sizes
+(�∈{64,256,1024}) tested whether sub-unity imputed entries shrink monotonically as cell count grows
+while preserving the effective detection rate at CP10K ≥1.
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+15
+4.9 Raking convergence and pathway heterogeneity
+PertRake applies four raking iterations before Poisson sampling and four iterations afterward. To examine
+how these two stages interact and select the schedule on validation data, we swept all iteration combinations
+across a seven-by-seven grid over all 5,762 validation New line conditions spanning the six validation cell
+lines. For each pair [�pre, �post], we tracked both the gene-marginal �1 residual relative to �ෝpert and single-
+cell SWD against observed cells, confirming convergence at [4, 4]. We also projected generated clouds from
+sequential raking stages onto a frozen observed UMAP of unseen test cell line H4 to visualize cell state
+migration directly.
+Pre-raking adjusts cell proportions before discrete count sampling and can therefore shape cell-to-cell
+transcriptional heterogeneity under strong perturbations. Using identical frozen PertRake VAE and anchor
+weights, we compared predicted single-cell dispersion shifts �SD with and without pre-raking across the 50
+MSigDB Hallmark pathways 35 on top-quintile New line conditions. For each pathway, �SD measures the
+change in cell-to-cell pathway score standard deviation relative to matched DMSO controls, allowing us to
+check whether pre-raking improves both dispersion contraction and expansion.
+4.10 Dose gate intervention
+The population anchor separates dose scaling from compound identity through the main dose gate in
+equation (3). We performed an internal intervention to test whether this gate drives nonlinear dose scaling
+across concentrations. Across all complete three-dose triplets in the test set, we clamped only the main dose
+gate output to its intermediate 0.5 µM state while leaving the dose bias, interaction branches, and basal gate
+untouched.
+We then compared native and clamped predictions on two readouts. First, we tracked dose response
+trajectories of unfolded protein response (UPR) scores under Ixazomib citrate across unseen cell lines.
+Second, we computed adjacent dose step MAE across all 50 Hallmark pathways to verify whether clamping
+degraded dose transitions consistently across pathways and training seeds.
+4.11 Variance attribution and control structure tests
+Decoupled prediction combines two distinct sources of information: the predicted population target from the
+anchor and the cellular geometry encoded in the matched DMSO control pool. We partitioned output
+variance between these two sources using cross-line counterfactual swaps. Specifically, we paired anchor
+predictions from each test cell line with DMSO control cells drawn from every other test line across strong
+high-dose compounds, then applied two-way variance decomposition to pathway means, cellular entropy,
+pathway dispersion, cell cycle scores, centered PCA dispersion, and count sparsity.
+To test whether native DMSO co-expression contributes independent single-cell fidelity on real data, we ran
+paired control structure experiments on the stratified New line cohort. Holding the predicted target �ෝpert ,
+empirical library draws, and raking schedule identical, we replaced PertRake support �0 with either a
+homogeneous mean profile across cells or a gene-permuted version of �0. All arms were evaluated against
+held-out split-half observed cells across SWD, centered SWD, Hallmark dispersion error, and cell cycle
+error.
+4.12 Split-half error decomposition and support boundary
+Because PertRake couples its two stages through an explicit population target, single-cell prediction error
+can be traced cleanly to either the anchor or the readout. For each evaluated condition, we randomly
+partitioned real treated cells into two disjoint halves. One half served as the held-out ground truth. The
+second half gave three progressive references: its direct distance to the first half defined the empirical
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+16
+sampling noise floor; passing its observed mean gene proportions through the unchanged Poisson-IPF
+readout isolated the readout geometric gap; and substituting the predicted anchor mean yielded the
+remaining anchor error. The same substitution also tested whether unseen drug ranking failure originates in
+the anchor or in raking.
+Fixed-support raking reweights existing control states without synthesizing new cell lineages. We examined
+this geometric boundary across the stratified New line cohort by measuring the fraction of real treated cells
+whose nearest-neighbor distance in training PCA space exceeded the 99th percentile within the matched
+DMSO control pool. Correlating this novel-state fraction with inference Raking KL tested whether Raking
+KL flags extreme manifold shifts such as high-dose HDAC inhibition without accessing treated cells.
+4.13 Transcription factor activity and mechanism retrieval
+We inferred upstream transcription factor activities from predicted and observed expression shifts using
+ordinary least-squares univariate linear modeling over 347 directed human CollecTRI regulons 36. Activity
+recovery was quantified by sign-aware AUROC on the strongest transcription factor shifts across all four
+tasks, supplemented by directional concordance across four representative mechanism and regulon cascades.
+We also tested whether predicted transcriptional profiles group compounds by shared mechanism of action
+rather than chemical structure alone. On New line, we ranked candidate drugs by transcriptional similarity to
+each query drug and computed mean average precision (Macro-AP) across mechanism classes. To remove
+trivial chemical analogs, compound pairs sharing a Bemis–Murcko chemical scaffold 37 were excluded from
+scoring, and retrieval sensitivity across scaffold and class-size filters was compared against observed
+expression and raw 2D ECFP4 similarity.
+4.14 Cell cycle phenotypes and pathway sensitivity
+Using Tirosh S and G2/M phase gene signatures 38, we classified individual predicted and observed cells
+across New line conditions and measured mean absolute error and Pearson correlation for drug-induced
+shifts in S and G2/M cell proportions. Comparing full PertRake with No Poisson and No Post-IPF ablations
+isolated the role of discrete count sampling in cycle scoring.
+At the pathway level, we computed three-dose response slopes across the 50 Hallmark gene sets for every
+complete dose triplet across all four tasks. For each drug and pathway pair on New line, we also calculated
+Spearman rank correlations across the six unseen cell lines to assess sensitivity ranking accuracy, both
+overall and on the most divergent drug and pathway pairs. Finally, we mapped compounds with curated
+targets in Open Targets 39 to Reactome pathways and compared predicted against observed pathway Stouffer
+z-scores.
+4.15 Cohort screening and targeted drug case studies
+To survey biological specificity systematically across compounds, we first screened every seen drug that
+covered all six test cell lines and all three doses on New line. Each compound was characterized by its cross-
+line Hallmark pathway divergence and by PertRake’s cross-line residual correlation, providing an unbiased
+view of performance across the full cohort.
+From the highest-divergence compounds, we selected three targeted agents with distinct biological
+mechanisms for focused analysis: the CDK4/6 inhibitor Palbociclib, the proteasome inhibitor Ixazomib
+citrate, and the MEK inhibitor Trametinib. We compared predicted and observed RB–E2F repression,
+single-cell G1 and G2/M phase transitions, single-gene suppression across six canonical MAPK
+transcriptional output genes 42, and a three-by-three mechanism specificity matrix crossing the three drugs
+with MAPK, RB–E2F, and UPR channels.
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+17
+4.16 Inference runtime benchmarking
+Inference latency was measured synchronously on a single idle NVIDIA A800 GPU at batch size one after
+warmup runs. Each timed call generated a complete single-cell condition profile of 256 cells over all 14,000
+genes, and median runtimes were recorded across repeated invocations (Table 2).
+For PertRake, we measured both cached execution reusing precomputed baseline support �0 and cold-start
+execution directly from raw DMSO control pools including the PertRake VAE encoder. All competing deep
+learning baselines were benchmarked under identical hardware and batch-size settings to provide directly
+comparable timings.
+Statistics and reproducibility
+All learned models on Tahoe-100M were trained across three random seeds (42, 43, and 44) and evaluated
+across three independent 256-cell draws per condition (evaluation seeds 71042, 71043, and 71044). Primary
+95% confidence intervals were estimated from 2,000 paired cluster bootstrap resamples, recomputing
+Protocol Baseline reference errors �inside each resample. Resampling jointly drew cell line and drug parent
+clusters on Combo, New line, and Double new, whereas on New drug it resampled the 44 unseen drug parent
+clusters with the 36 seen cell lines held fixed. Sample standard deviations across training seeds are reported
+alongside bootstrap intervals throughout. Ranking stability was checked by perturbing individual composite
+weights and by evaluating a held-out four-metric composite excluding all dose and specificity terms.
+External dataset benchmarks report three-seed standard deviations and 2,000-resample condition bootstrap
+confidence intervals.
+All analyses were performed in Python using PyTorch, NumPy, SciPy, scikit-learn, RDKit, AnnData, and
+Scanpy; exact package versions, random seeds, and stratified evaluation cohort manifests are documented in
+Supplementary Notes 1–4.
+Data availability
+No new sequencing data were generated in this study. All analyses reuse public datasets including Tahoe-
+100M 7, sci-Plex3 5, OP3 28, and MIX-Seq 29, together with public knowledgebases Reactome 31, MSigDB
+C3 32, MSigDB Hallmark 35, CollecTRI 36, and Open Targets 39. Source Data, split manifests, and the
+14,000-gene axis are provided with the manuscript and repository.
+Code availability
+Training, inference, Poisson-IPF readout, evaluation, bootstrap, and plotting code for PertRake is available
+under the MIT License at https://github.com/DeeJ6126/PertRake.git. The repository also records the
+upstream commit hashes of all compared baselines, with CellFlow run in its separate JAX environment.
+Acknowledgements
+This work was supported by the National Natural Science Foundation of China awards 32570787 (to
+M.C.), 32270709 (to M.C.), and 32300532 (to C.F.); National Key Research and Development Program
+of China award 2023YFE0112300 (to M.C.); Key R&D Program of Ningbo award 2025Z176 (to M.C.);
+and Science and Technology Innovation Leader of Zhejiang Province award 2022R52035 (to M.C.).
+Contributions
+X.J., Y.S., and G.C. conceived the study. X.J. formulated the PertRake framework, developed the
+software package, performed all benchmark experiments and analyses, and wrote the draft. Y.S., C.F.,
+and M.C. revised the manuscript, and C.F. and M.C. supervised the study. All authors approved the
+final manuscript.
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+18
+References
+1
+Bunne, C. et al. How to build the virtual cell with artificial intelligence: Priorities and
+opportunities. Cell 187, 7045–7063 (2024). https://doi.org/10.1016/j.cell.2024.11.015
+2
+Rood, J. E., Hupalowska, A. & Regev, A. Toward a foundation model of causal cell and tissue
+biology
+with
+a
+Perturbation
+Cell
+and
+Tissue
+Atlas.
+Cell
+187,
+4520–4545
+(2024).
+https://doi.org/10.1016/j.cell.2024.07.035
+3
+Dimitrov, D., Schrod, S., Rohbeck, M. & Stegle, O. Interpretation, extrapolation and
+perturbation
+of
+single
+cells.
+Nature
+Reviews
+Genetics
+27,
+349–370
+(2026).
+https://doi.org/10.1038/s41576-025-00920-4
+4
+Subramanian, A. et al. A Next Generation Connectivity Map: L1000 Platform and the First
+1,000,000
+Profiles.
+Cell
+171,
+1437–1452.e1417
+(2017).
+https://doi.org/10.1016/j.cell.2017.10.049
+5
+Srivatsan, S. R. et al. Massively multiplex chemical transcriptomics at single-cell resolution.
+Science 367, 45–51 (2020). https://doi.org/10.1126/science.aax6234
+6
+Peidli, S. et al. scPerturb: harmonized single-cell perturbation data. Nature Methods 21, 531–
+540 (2024). https://doi.org/10.1038/s41592-023-02144-y
+7
+Zhang, J. et al. Tahoe-100M: Mapping drug-induced molecular phenotypes at single-cell
+resolution. Cell 189, 5945–5961.e5948 (2026). https://doi.org/10.1016/j.cell.2026.08.035
+8
+Weinreb, C., Wolock, S., Tusi, B. K., Socolovsky, M. & Klein, A. M. Fundamental limits on
+dynamic inference from single-cell snapshots. Proc. Natl Acad. Sci. USA 115, E2467–E2476
+(2018). https://doi.org/10.1073/pnas.1714723115
+9
+Bunne, C. et al. Learning single-cell perturbation responses using neural optimal transport.
+Nature Methods 20, 1759–1768 (2023). https://doi.org/10.1038/s41592-023-01969-x
+10
+Lähnemann, D. et al. Eleven grand challenges in single-cell data science. Genome Biology 21,
+31 (2020). https://doi.org/10.1186/s13059-020-1926-6
+11
+Lotfollahi, M., Wolf, F. A. & Theis, F. J. scGen predicts single-cell perturbation responses.
+Nature Methods 16, 715–721 (2019). https://doi.org/10.1038/s41592-019-0494-8
+12
+Lotfollahi, M. et al. Predicting cellular responses to complex perturbations in high-throughput
+screens.
+Molecular
+Systems
+Biology
+19,
+e11517
+(2023).
+https://doi.org/10.15252/msb.202211517
+13
+Hetzel, L. et al. in Advances in Neural Information Processing Systems (NeurIPS). 26711–26722.
+14
+Piran, Z., Cohen, N., Hoshen, Y. & Nitzan, M. Disentanglement of single-cell data with biolord.
+Nature Biotechnology 42, 1678–1683 (2024). https://doi.org/10.1038/s41587-023-02079-x
+15
+Roohani, Y., Huang, K. & Leskovec, J. Predicting transcriptional outcomes of novel multigene
+perturbations
+with
+GEARS.
+Nature
+Biotechnology
+42,
+927–935
+(2024).
+https://doi.org/10.1038/s41587-023-01905-6
+16
+Qi, X. et al. Predicting transcriptional responses to novel chemical perturbations using deep
+generative
+model
+for
+drug
+discovery.
+Nature
+Communications
+15,
+9256
+(2024).
+https://doi.org/10.1038/s41467-024-53457-1
+17
+Yu, H., Qian, W., Song, Y. & Welch, J. D. PerturbNet predicts single-cell responses to unseen
+chemical and genetic perturbations. Molecular Systems Biology 21, 960–982 (2025).
+https://doi.org/10.1038/s44320-025-00131-3
+18
+Driessen, A., Rajwade, D. A., Harsanyi, B., Rapsomaniki, M. & Born, J. Conditional Monge Gap
+enables generalizable single-cell perturbation modelling. Nature Machine Intelligence 8, 984–
+996 (2026). https://doi.org/10.1038/s42256-026-01242-8
+19
+Klein, D. et al. CellFlow enables generative single-cell phenotype modeling with flow matching.
+bioRxiv (2025). https://doi.org/10.1101/2025.04.11.648220
+20
+Cui, H. et al. scGPT: toward building a foundation model for single-cell multi-omics using
+generative AI. Nature Methods 21, 1470–1480 (2024). https://doi.org/10.1038/s41592-024-
+02201-0
+21
+Adduri, A. K. et al. Predicting cellular responses to perturbation across diverse contexts with
+State. Cell 189, 5914–5931.e5920 (2026). https://doi.org/10.1016/j.cell.2026.07.052
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+19
+22
+Ahlmann-Eltze, C., Huber, W. & Anders, S. Deep-learning-based gene perturbation effect
+prediction does not yet outperform simple linear baselines. Nature Methods 22, 1657–1661
+(2025). https://doi.org/10.1038/s41592-025-02772-6
+23
+Wei, Z. et al. Benchmarking algorithms for generalizable single-cell perturbation response
+prediction. Nature Methods 23, 451–464 (2026). https://doi.org/10.1038/s41592-025-02980-0
+24
+Gowri, G. et al. A measurement noise scaling law for cellular representation learning. Nature
+Machine Intelligence 8, 1802–1811 (2026). https://doi.org/10.1038/s42256-026-01332-7
+25
+Deming, W. E. & Stephan, F. F. On a least squares adjustment of a sampled frequency table
+when the expected marginal totals are known. The Annals of Mathematical Statistics 11, 427–
+444 (1940). https://doi.org/10.1214/aoms/1177731829
+26
+Lopez, R., Regier, J., Cole, M. B., Jordan, M. I. & Yosef, N. Deep generative modeling for single-
+cell transcriptomics. Nature Methods 15, 1053–1058 (2018). https://doi.org/10.1038/s41592-
+018-0229-2
+27
+Svensson, V. Droplet scRNA-seq is not zero-inflated. Nature Biotechnology 38, 147–150 (2020).
+https://doi.org/10.1038/s41587-019-0379-5
+28
+Szalata, A. et al. in Advances in Neural Information Processing Systems (NeurIPS). 20566–
+20616.
+29
+McFarland, J. M. et al. Multiplexed single-cell transcriptional response profiling to define
+cancer vulnerabilities and therapeutic mechanism of action. Nature Communications 11, 4296
+(2020). https://doi.org/10.1038/s41467-020-17440-w
+30
+Rogers, D. & Hahn, M. Extended-Connectivity Fingerprints. Journal of Chemical Information
+and Modeling 50, 742–754 (2010). https://doi.org/10.1021/ci100050t
+31
+Milacic, M. et al. The Reactome Pathway Knowledgebase 2024. Nucleic Acids Research 52,
+D672–D678 (2024). https://doi.org/10.1093/nar/gkad1025
+32
+Xie, X. et al. Systematic discovery of regulatory motifs in human promoters and 3' UTRs by
+comparison
+of
+several
+mammals.
+Nature
+434,
+338–345
+(2005).
+https://doi.org/10.1038/nature03441
+33
+Google, D. CellGemma: an open foundation model for single-cell perturbation biology
+(google/cellgemma-e4b). Hugging Face Model Card (2026).
+34
+Lause, J., Berens, P. & Kobak, D. Analytic Pearson residuals for normalization of single-cell
+RNA-seq UMI data. Genome Biology 22, 258 (2021). https://doi.org/10.1186/s13059-021-
+02451-7
+35
+Liberzon, A. et al. The Molecular Signatures Database Hallmark Gene Set Collection. Cell
+Systems 1, 417–425 (2015). https://doi.org/10.1016/j.cels.2015.12.004
+36
+Müller-Dott, S. et al. Expanding the coverage of regulons from high-confidence prior
+knowledge for accurate estimation of transcription factor activities. Nucleic Acids Research 51,
+10934–10949 (2023). https://doi.org/10.1093/nar/gkad841
+37
+Bemis, G. W. & Murcko, M. A. The properties of known drugs. 1. Molecular frameworks.
+Journal of Medicinal Chemistry 39, 2887–2893 (1996). https://doi.org/10.1021/jm9602928
+38
+Tirosh, I. et al. Dissecting the multicellular ecosystem of metastatic melanoma by single-cell
+RNA-seq. Science 352, 189–196 (2016). https://doi.org/10.1126/science.aad0501
+39
+Buniello, A. et al. Open Targets Platform: facilitating therapeutic hypotheses building in drug
+discovery.
+Nucleic
+Acids
+Research
+53,
+D1467–D1475
+(2025).
+https://doi.org/10.1093/nar/gkae1128
+40
+O'Leary, B., Finn, R. S. & Turner, N. C. Treating cancer with selective CDK4/6 inhibitors. Nature
+Reviews Clinical Oncology 13, 417–430 (2016). https://doi.org/10.1038/nrclinonc.2016.26
+41
+Kupperman, E. et al. Evaluation of the proteasome inhibitor MLN9708 in preclinical models of
+human cancer. Cancer Research 70, 1970–1980 (2010). https://doi.org/10.1158/0008-
+5472.CAN-09-2766
+42
+Pratilas, C. A. et al. V600E BRAF is associated with disabled feedback inhibition of RAF–MEK
+signaling and elevated transcriptional output of the pathway. Proc. Natl Acad. Sci. USA 106,
+4519–4524 (2009). https://doi.org/10.1073/pnas.0900780106
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+20
+43
+Gao, Y. et al. Toward subtask-decomposition-based learning and benchmarking for predicting
+genetic perturbation outcomes and beyond. Nature Computational Science 4, 773–785 (2024).
+https://doi.org/10.1038/s43588-024-00698-1
+44
+Palma, A. et al. in International Conference on Learning Representations (ICLR).
+45
+Dixit, A. et al. Perturb-Seq: Dissecting Molecular Circuits with Scalable Single-Cell RNA Profiling
+of
+Pooled
+Genetic
+Screens.
+Cell
+167,
+1853–1866.e1817
+(2016).
+https://doi.org/10.1016/j.cell.2016.11.038
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+21
+Figures
+Fig. 1 | PertRake decouples population anchoring from Poisson raking across 14,000 genes. Overview of the
+PertRake two-stage framework on the Tahoe-100M chemical perturbation atlas across three concentrations (0.05, 0.5,
+and 5.0 µM). a, Control pathway and residual VAE (PertRake VAE), trained solely on training DMSO control cells. A
+factorized encoder maps log1p CP10K profiles into 768 pathway latents and 256 residual latents, and a sparse masked
+decoder built from Reactome and MSigDB C3 modules outputs strictly positive baseline proportions �0 > 0. b, Basal-
+gated population anchor. The network integrates chiral ECFP4 compound fingerprints (ℎdrug), matched DMSO control
+summaries (ℎcell), and dose embeddings (ℎ�) through a context interaction block (ℎ��) and a dose gate into four low-
+rank branches, followed by an asymmetric basal gate and simplex normalization to predict treated gene proportions
+�ෝpert. c, Calibrated Poisson iterative proportional fitting (Poisson-IPF) readout with no learnable parameters. Given �0
+and �ෝpert, four raking iterations align column means and row sums to form �෩, Poisson sampling draws counts from the
+empirical DMSO library size distribution ��, and four post-sampling raking iterations rescale counts to output 256
+calibrated single-cell CP10K profiles �෡pert.
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+22
+Fig. 2 | Benchmark performance and data scaling of PertRake on Tahoe-100M. a, Dual-axis holdout design
+partitioning 48 cancer cell lines (36 train, 6 validation, 6 test) and 353 deduplicated drug parents (265 train, 44
+validation, 44 test) across three doses into 13,630 test conditions covering Combo (�= 1,322), New line (�= 5,762),
+New drug (�= 5,562), and Double new (�= 984). b, Paired gains in the 0–100 composite score relative to Protocol
+Baseline across all four tasks. Teal labels indicate PertRake absolute scores. Learned models aggregate three training
+seeds and three sampling draws per condition, with bars and dots showing three-seed means and error bars showing
+95% confidence intervals from 2,000 paired cluster bootstrap resamples. Across-seed standard deviations are reported in
+Supplementary Table 1. PerturbNet–Morgan and chemCPA are evaluated on seen cell lines only. c, Breakdown across
+all eight benchmark metrics, showing error and distributional metrics (top) and sign accuracy, specificity correlations,
+and Drug PDS (bottom). Dashed lines mark the 0.50 chance level, and error bars show 95% paired cluster bootstrap
+confidence intervals. d, Composite score scaling across nested training subsets varying drug parents (left), cell lines
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+23
+with both PertRake VAE and the anchor retrained per subset (middle), and drug and cell line pairs (right). Curves
+compare PertRake (seed 42) against deterministic baselines and CellFlow selected per subset on validation data.
+Fig. 3 | Generalization across held-out cell lines, doses, perturbation strengths, and unseen drug parents. a,
+Performance across each of the six held-out test cell lines on New line (left) and Double new (right), showing DEG
+RMSE (top) and single-cell SWD (bottom). b, Relative percent reductions in DEG RMSE (top) and SWD (bottom) for
+PertRake compared with Protocol Baseline, grouped by drug visibility, dose, and split-half observed effect tertile. Dots
+represent point estimates, error bars indicate 95% condition bootstrap confidence intervals, and dashed lines mark zero
+change. c, Representative predicted and observed log shift scatter plots across all 14,000 genes (top), highlighting top 50
+differentially expressed genes in red and remaining genes in gray. Summary forest plots (bottom) show median genome-
+wide Pearson correlations ��(filled symbols) and residual correlations after subtracting training context and dose
+averages (open symbols), with interquartile range bars across all 13,630 conditions. d, Complementary cumulative
+distribution functions of parent-averaged DEG RMSE improvements over Protocol Baseline (�> 0 favors the model)
+across all 44 held-out drug parents on New drug (left) and Double new (right).
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+24
+Fig. 4 | Component ablations, control VAE support, and single-cell count calibration. a, Component ablations
+across all four tasks on DEG RMSE, ΔDose RMSE, Line Spec r, and SWD, comparing full PertRake against variants
+removing the basal gate, learned anchor, Poisson sampling, or post-sampling raking. Error bars show 95% paired cluster
+bootstrap confidence intervals. b, Paired distributional penalty �SWD = SWDAblated −SWDFull
+when replacing
+PertRake VAE support �0 with sparse raw DMSO controls across split-half perturbation quintiles (Q1–Q5). Curves
+compare Raw + IPF (filled gray circles) and Raw + ε + IPF with �= 10−6 (open blue squares), with 95% condition
+bootstrap confidence intervals. c, Single-cell count calibration across 5,562 New drug conditions, comparing binned
+gene mean and variance curves on the log1p CP10K scale (left) and normalized density distributions of exact zero
+proportions (right). Matched CP10K count bins and unbinned gene variance errors are shown in Extended Data Fig. 4. d,
+Comparison of PertRake VAE (�= 3 seeds) and parameter-matched Dense VAE (�= 3 seeds) on independent non-
+Reactome and non-C3 metrics. Points represent individual models and horizontal bars indicate group means. Full results
+across all 16 models including Random VAE controls appear in Extended Data Fig. 5.
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+25
+Fig. 5 | Raking convergence, mechanistic interventions, variance attribution, and split-half error decomposition.
+a, Seven-by-seven sweep of pre- and post-sampling raking iterations across all 5,762 validation New line conditions (six
+validation cell lines, three training seeds and three sampling draws), showing gene-marginal �1 residuals on a log10
+color scale (left) and single-cell SWD (right). Amber frames highlight the selected [4, 4] schedule. b, Frozen real
+UMAP trajectories on unseen cell line H4 treated with 5 µM Ixazomib citrate, showing real cells and [0, 0], [1, 0], and
+[4, 4] predictions alongside observed 80% density contours and anchor �1 distances. Additional compounds and five-
+model comparisons appear in Extended Data Fig. 6. c, Single-cell pathway dispersion shift (�SD) error comparing [4, 4]
+and [0, 4] across 50 MSigDB Hallmark pathways on 121 top-quintile conditions, showing four representative pathways
+with observed �SD values (left) and the error reduction distribution across all 50 pathways (right). d, Internal clamping
+of the main dose gate at 0.5 µM across all 13,630 conditions, showing Ixazomib citrate unfolded protein response shifts
+across six unseen cell lines with three-seed standard deviations (left) and adjacent dose step MAE across 50 Hallmark
+pathways over 3,912 triplets (right). e, Two-way variance attribution across 1,080 cross-line counterfactual swaps
+pairing 30 drugs across six anchor lines and six DMSO control lines. Error bars show standard deviations across anchor
+lines. f, Split-half error decomposition across 4,238 conditions separating total SWD into sampling noise floor, readout
+geometric gap, and anchor gap with anchor shares labeled (left), alongside Drug PDS comparing DMSO + IPF,
+PertRake, and Oracle + IPF on the same subset (right).
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+26
+Fig. 6 | Biological fidelity and independent retraining across external datasets. a, Mechanism of action retrieval
+Macro-AP on New line after excluding drug pairs sharing a Bemis–Murcko scaffold (105 queries across 53 classes).
+The dashed line indicates the observed expression reference, and error bars show 95% query bootstrap confidence
+intervals. b, Single-cell Tirosh cell cycle proportion shift MAE (left) and correlations (right) across 5,762 New line
+conditions and the top 25% strongest perturbations, shown alongside No Post-IPF and No Poisson ablations. Dashed
+lines mark the zero-change baseline. c, Hallmark pathway dose slope correlations across all 3,912 three-dose triplets
+(left) and the top 25% strongest responses (right). d, Mean Spearman �for cross-line pathway sensitivity ranking across
+all 12,850 drug and pathway pairs and the top 500 most divergent pairs, with 95% bootstrap confidence intervals. e,
+Pathway Stouffer z-score correlation (left) and MAE (right) across 129 drug parents with known targets mapped to
+Reactome pathways in Open Targets, with error bars showing 95% drug bootstrap confidence intervals. f–h,
+Independent retraining benchmarks on 2,000 training highly variable genes for sci-Plex3 (f, �= 108), OP3 (g, �=
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+27
+379), and MIX-Seq (h, �= 118). Thick colored bars show standard deviations across three training seeds, and thin
+gray bars show 95% condition bootstrap confidence intervals for SWD and DEG RMSE.
+Fig. 7 | Cohort screening and targeted drug case studies across unseen cell lines. a, Cross-line Hallmark pathway
+divergence plotted against PertRake cross-line residual correlation across all 185 seen drugs covering six held-out cell
+lines and three doses on New line. Marginal histograms show score distributions, and highlighted points mark the three
+case-study compounds and the highest-divergence compound Idarubicin. b, RB–E2F repression under 5 µM Palbociclib
+across six unseen cell lines comparing observed data, PertRake, CellFlow, and the static training drug mean TDM (left),
+together with single-cell �G1% and �G2M% phase transitions for 5 µM Palbociclib and Ixazomib citrate marking
+outlier line NCI-H1792 (right). c, Single-gene MAPK output shifts under 5 µM Trametinib across six unseen cell lines
+(left), error reductions over TDM (middle), and single-cell G1 arrest across all 18 cell line and dose conditions colored
+by dose with NCI-H1792 circled (right). d, Three-by-three mechanism specificity matrix crossing the three drugs with
+MAPK, RB–E2F, and UPR pathways across all doses, with predicted values on the horizontal axis, observed values on
+the vertical axis, and dashed identity lines. Top labels report observed 5 µM mean shifts, bottom labels report Pearson
+correlations across 18 conditions, and colored frames mark each drug’s primary target pathway.
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+28
+Extended Data Figures
+Extended Data Fig. 1 | Model size, A800 inference latency, and extended STATE-ST training. a, Parameter
+breakdown in millions across all learned models, separating PertRake’s population anchor, frozen PertRake VAE, and
+parameterless readout. b, Synchronous median inference latency on a single idle NVIDIA A800 GPU at batch size one
+generating 256 cells across 14,000 genes. Timings compare PertRake using cached �0 or cold starts from 256 and 1,000
+raw DMSO control cells against all deep baselines. c, Test composite scores for STATE-ST trained for 6k steps (mean
+across three seeds) and extended to 96k steps (seed 42), compared with Protocol Baseline and PertRake.
+Extended Data Fig. 2 | Controlled anchor ablations and variance reduction controls. a, Composite scores across
+eight metrics (bars) and a held-out composite across four metrics excluding all dose and specificity terms (diamonds)
+over all 13,630 test conditions, averaging three training seeds for each neural variant. b, Composite score breakdown by
+task across representative controlled ablations, illustrating the unseen cell line contribution of PertRake VAE features
+and the lead of linear ridge regression over CellFlow. c–f, Variance reduction controls across 1,271 stratified conditions
+comparing PertRake (�= 256 with Post-IPF and �= 2,048 without Post-IPF), CellFlow (�= 256, �= 2,048, and
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+29
+matched Post-IPF), and PerturbNet–Morgan (�= 2,048) on DEG RMSE (c), ΔDose RMSE (d), Drug Spec r (e), and
+Line Spec r (f).
+Extended Data Fig. 3 | Pseudobulk comparison with the public foundation model google/cellgemma-e4b.
+Evaluation across all 13,630 test conditions over the 8,161 genes shared between CellGemma and the benchmark gene
+axis, comparing PertRake (mean across three seeds), CellGemma* (fine-tuned on Tahoe-100M), and Protocol Baseline.
+Panels compare native CellGemma scaling (a–d, top) and matched CP10K scaling (e–h, bottom) across Population
+MAE, DEG RMSE, DEG Sign Acc, and median genome-wide shift correlation ��.
+Extended Data Fig. 4 | CP10K count occupancy, sample size scaling, and gene variance calibration. CP10K count
+distributions across 381 stratified New line conditions comparing real cells, PertRake without Post-IPF, full PertRake
+across sample sizes (�∈{64,256,1024}), STATE-ST, PRnet, CellFlow, and Smooth-IPF. a, Stacked proportions of
+entries with CP10K ≥1, values in (0, 1), and exact zeros, showing monotonic shrinkage of PertRake’s intermediate bin
+as sample size grows. b, Effective detection rate at CP10K ≥1, with the dashed line marking the observed rate. c,
+Unbinned log1p CP10K variance MAE across all 14,000 genes.
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+30
+Extended Data Fig. 5 | Ablation of 16 control VAEs on independent metrics. Comparison of all 16 control VAEs
+matched for parameter count, comprising PertRake VAE (�= 3), degree-matched Random VAE (five rewired masks
+across two seeds), and unmasked Dense VAE (�= 3). Panels show baseline DMSO centered 64D SWD (a), baseline
+NMF co-expression MAE (b), baseline non-Reactome Hallmark co-expression MAE (c), downstream Q5 centered
+cSWD (d), downstream Hallmark dispersion W1 (e), and non-Reactome Tirosh cell cycle MAE (f). Points represent
+individual checkpoints and horizontal bars mark group means.
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+31
+Extended Data Fig. 6 | Frozen UMAP raking trajectories and model comparisons on unseen cell line H4. a,
+Raking trajectories from [0, 0] to [1, 0] and [4, 4] for the three strongest 5 µM perturbations on plate 12 (Panobinostat,
+Ouabain (Octahydrate), and Ixazomib citrate, 156 matched cells each, seed 42), showing observed 80% density contours
+and anchor �1 distances below each panel. b, Single-cell predictions from Real data, PertRake, CellFlow, PRnet, and
+STATE-ST projected onto the frozen H4 UMAP for 5 µM Trametinib, Palbociclib, and Ixazomib citrate.
+Extended Data Fig. 7 | Raking KL support boundary and paired DMSO control experiments. a, Relationship
+between inference Raking KL and the fraction of real treated cells falling outside the 99th percentile DMSO nearest
+neighbor radius in 64D PCA space across 381 stratified New line conditions and 345 non-HDAC conditions (left),
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 
+
+
+32
+alongside dose trajectories for the HDAC inhibitors Panobinostat and Belinostat (right). b, Paired DMSO control
+experiments across the same 381 conditions (seed 42 across three draws evaluated against split-half real cells),
+comparing Real split-half, PertRake (�0), gene permuted �0, and homogeneous mean �across SWD, centered cSWD,
+Hallmark �SD MAE, and Tirosh S and G2/M MAE. Error bars show 95% confidence intervals clustered across 106
+drug parents.
+Extended Data Fig. 8 | Directed CollecTRI transcription factor activity and mechanism retrieval sensitivity. a,
+Top 10% signed AUROC across 347 directed human CollecTRI transcription factor regulons over all 13,630 test
+conditions, with the dashed line marking the 0.50 chance level. b, Directional concordance across four representative
+mechanism and regulon cascades (MAPK/ERK, CDK/Tubulin, Proteasome, and NR3C1). c, Mechanism of action
+retrieval Macro-AP comparing all pairs against pairs excluding shared Bemis–Murcko scaffolds across minimum parent
+thresholds per class for PertRake, observed expression, and raw 2D ECFP4 Tanimoto similarity.
+.
+CC-BY-NC 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.13.773759
+doi: 
+bioRxiv preprint 

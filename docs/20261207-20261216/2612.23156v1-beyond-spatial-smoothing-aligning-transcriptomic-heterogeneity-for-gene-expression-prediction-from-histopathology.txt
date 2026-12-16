@@ -1,0 +1,4997 @@
+Beyond Spatial Smoothing: Aligning Transcriptomic Heterogeneity for Gene
+Expression Prediction from Histopathology
+Zhuoyan Ge1
+Sinuo Xu1
+Dexuan He1
+Weidi Xie1,*
+Xiao Zhou1,*
+1Shanghai Jiao Tong University
+*Corresponding authors: weidi@sjtu.edu.cn, zhou_xiao@sjtu.edu.cn
+Abstract
+Predicting spatial gene expression from histopathology
+offers an accessible alternative to spatial transcriptomics,
+yet preserving transcriptomic heterogeneity remains chal-
+lenging. Recent methods combine pathology foundation
+model (PFM) features with contextual modeling to improve
+expression prediction. However, pretrained features may un-
+derrepresent transcriptomic differences between spots, while
+aggregation of overlapping neighborhood context can fur-
+ther weaken these differences. We introduce FRECKLE,
+which integrates regionally pooled patch tokens with global
+CLS embeddings from a frozen PFM to capture fine-grained
+morphology. Before global contextual aggregation, a KL-
+divergence objective aligns inter-spot feature similarity
+distributions with targets derived from measured expres-
+sion correlations, encouraging transcriptionally meaning-
+ful representations. Distance-aware global attention and
+a regression head then predict the spatial gene expression.
+Experiments on ST-Net, HER2ST, and SCC demonstrate
+state-of-the-art gene expression prediction and improved
+preservation of inter-spot transcriptomic heterogeneity. Ex-
+periments across multiple PFMs further support the ap-
+plicability of FRECKLE beyond a single encoder.
+Our
+code is available at https://github.com/MAGIC-
+AI4Med/FRECKLE.
+1. Introduction
+Spatial transcriptomics (ST) maps gene expression to tis-
+sue locations, revealing molecular heterogeneity within tis-
+sues and tumor microenvironments [23]. Resolving this
+heterogeneity helps delineate tumor boundaries, identify
+distinct tumor subregions, and characterize localized im-
+mune responses. However, the cost of ST profiling limits
+its widespread use, motivating the prediction of spatial gene
+expression from routinely acquired hematoxylin and eosin
+(H&E) histology images [7].
+Existing approaches have progressed from independent
+patch regression to increasingly comprehensive contex-
+tual modeling. Early methods, including ST-Net [7] and
+DeepSpaCE [17], used convolutional networks to predict ex-
+pression from individual spot-centered image patches with-
+out explicitly modeling inter-spot interactions. The devel-
+opment of pathology foundation models (PFMs), such as
+UNI [3] and CONCH [16], subsequently provided trans-
+ferable tile-level representations for downstream prediction.
+This enabled a feature-based paradigm in which pretrained
+tile embeddings serve as inputs to expression regressors, ex-
+emplified by the PFM evaluations in HEST-Benchmark [9].
+Alongside advances in visual representation learning,
+contextual methods expanded prediction beyond individ-
+ual tiles: TRIPLEX [4] integrates target, neighborhood, and
+whole-slide views, while MERGE [6] propagates informa-
+tion through hierarchical graphs defined by spatial proximity
+and morphological similarity. More recent approaches ex-
+plicitly combine PFM-derived features with contextual mod-
+eling. DeepSpot [18] incorporates multi-level tissue context,
+and FEAST [10] combines local and global interactions
+through negative-aware attention and off-grid sampling. De-
+spite differences in architecture, these contextual approaches
+share a central strategy: enriching each spot representation
+with evidence from other tissue locations. However, aggre-
+gating contextual information, particularly from overlapping
+local neighborhoods, could oversmooth predicted expression
+profiles and diminish transcriptomic heterogeneity between
+spots.
+Preserving inter-spot transcriptomic heterogeneity faces
+challenges at both the representation and contextual aggre-
+gation stages. First, visual similarities inherited from pre-
+trained PFMs are not necessarily aligned with transcriptomic
+relationships. Widely used PFMs such as UNI and CONCH
+are trained through visual self-supervision or image–text ob-
+jectives, without explicitly aligning tile representations with
+measured spot expression profiles [3, 16]. Their tile-level
+embeddings may therefore emphasize shared morphologi-
+1
+arXiv:2612.23156v1  [cs.CV]  14 Dec 2026
+
+
+UNI2-h
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+0.3
+0.5
+0.7
+0.9
+1.0
+r = 0.148
+CONCH v1.5
+0.6
+0.7
+0.8
+0.9
+1.0
+0.3
+0.5
+0.7
+0.9
+1.0
+r = 0.238
+Spot-pair cosine similarity of CLS token
+Spot-pair PCC of GT expression
+Over-smoothed Prediction
+Figure 1. Motivation for preserving inter-spot heterogeneity. (a) Pairwise cosine similarity of raw UNI2-h and CONCH v1.5 CLS
+embeddings versus Pearson correlation of measured gene-expression profiles. (b) Tissue image, ground-truth expression, and a contextual
+model prediction, illustrating differences in spatial contrast.
+cal characteristics while underrepresenting transcriptionally
+relevant differences. As shown in Fig. 1, this mismatch oc-
+curs across multiple PFMs: visual embeddings exhibit high
+pairwise cosine similarity even when the corresponding spot
+expression profiles have low Pearson correlation. Second,
+neighboring spots often share substantially overlapping con-
+textual inputs. Aggregating this shared evidence can smooth
+predicted expression and weaken local contrasts, particularly
+across boundaries between transcriptionally distinct tissue
+regions.
+To address these challenges, we introduce FRECKLE,
+which combines fine-grained morphology with transcrip-
+tomic heterogeneity alignment. A frozen PFM extracts CLS
+and spatial patch tokens from each image tile. FRECKLE
+pools the patch tokens within spatial regions and integrates
+them with the CLS embedding to construct a spot repre-
+sentation that captures both global morphology and local
+detail. Before global attention, a KL-divergence loss aligns
+the distribution of pairwise feature similarities with a tar-
+get distribution derived from spot-wise expression correla-
+tions. This supervision encourages spot representations to
+reflect transcriptomic heterogeneity before contextual aggre-
+gation. These representations then pass through distance-
+aware global attention and a regression head to predict gene
+expression. The model is trained jointly with heterogeneity
+alignment and expression MSE losses, requiring only H&E
+images and spot coordinates at inference.
+We evaluate FRECKLE on ST-Net [7], HER2ST [1],
+and SCC [11], following the benchmark protocol used by
+MERGE [6] and FEAST [10]. Beyond expression predic-
+tion accuracy, we assess the preservation of transcriptomic
+heterogeneity by comparing spot-spot expression correla-
+tions between predictions and ground truth, complemented
+by gene-gene correlation analysis to evaluate the recovery
+of co-expression structure. Additional experiments across
+PFMs examine the applicability of our approach beyond a
+single encoder. FRECKLE achieves state-of-the-art expres-
+sion prediction performance among the evaluated methods
+while more faithfully recovering inter-spot transcriptomic
+heterogeneity.
+Our main contributions are summarized as follows:
+1. We introduce FRECKLE, a framework that integrates
+global CLS embeddings with region-aware patch-token
+features to construct fine-grained spot representations for
+spatial gene expression prediction.
+2. Motivated by mismatches between visual and tran-
+scriptomic relationships across PFMs, we develop a
+transcriptome-guided relational objective that aligns inter-
+spot feature similarities with expression-derived hetero-
+geneity targets.
+3. FRECKLE achieves state-of-the-art expression predic-
+tion performance among the evaluated methods on three
+ST benchmarks and demonstrates improved preservation
+of inter-spot heterogeneity through spot-spot relational
+analysis.
+2. Related Work
+Spatial Expression Prediction before PFMs.
+ST-Net [7]
+and DeepSpaCE [17] established spot-level expression pre-
+diction using convolutional networks. Subsequent methods
+incorporated spatial dependencies: HisToGene [19] intro-
+duced spatial Transformer modeling, while Hist2ST [29]
+and THItoGene [12] combined morphological feature ex-
+traction with Transformer and graph-based interactions.
+TRIPLEX [4] integrated target, neighborhood, and whole-
+slide views, and MERGE [6] modeled spatial and morpho-
+logical relationships through hierarchical graphs. Comple-
+menting these contextual approaches, BLEEP [27] learned a
+joint image–expression embedding space for reference-based
+prediction, using within-modality similarities to construct
+soft targets for cross-modal contrastive learning. Together,
+2
+
+
+these studies established the importance of local morphol-
+ogy, contextual interactions, and molecular supervision for
+expression prediction.
+PFM Representations and Contextual Modeling.
+Pathol-
+ogy foundation models (PFMs),
+including UNI [3],
+CONCH [16], Virchow [24], Virchow2 [32], and KEEP [31],
+provide transferable histology representations.
+HEST-
+Benchmark [9] evaluates a range of pretrained encoders
+for spatial expression prediction. Building on such rep-
+resentations, DeepSpot [18] aggregates features from sub-
+spots and surrounding tissue through a DeepSets architec-
+ture. FmH2ST [25] combines a PFM branch with a sepa-
+rately learned fine-grained spot branch, incorporating spa-
+tial/feature graphs and collaborative branch supervision.
+FOCST [8] combines UNI with spatially informed expres-
+sion encoding and cross-modal contrastive learning, us-
+ing within-modality similarities to construct soft alignment
+targets. FEAST [10] uses frozen UNI2-h representations
+and extends contextual interactions through fully connected,
+negative-aware attention and off-grid sampling. These meth-
+ods explore complementary ways to adapt pretrained mor-
+phology through local detail, contextual modeling, and cross-
+modal supervision. However, contextual aggregation, par-
+ticularly over overlapping neighborhoods, can oversmooth
+predicted expression profiles and weaken inter-spot transcrip-
+tional heterogeneity.
+Spatial Heterogeneity Modeling.
+Recent methods ad-
+dress spatial heterogeneity through different modeling and
+supervision strategies. HEXST [2] combines hexagonal
+shifted-window attention with gene-wise deviation match-
+ing to preserve spatial expression variation, while aligning
+spot features with scFoundation-derived transcriptomic em-
+beddings. HiFusion [26] captures intra-spot morphological
+heterogeneity through multiresolution sub-patch modeling
+and cross-scale feature alignment, and incorporates regional
+context through cross-attention. PSSD [30] uses progressive
+spatial-semantic decoupling within conditional flow match-
+ing to balance spatial continuity and functional heterogeneity.
+FRECKLE focuses specifically on inter-spot relational super-
+vision: it aligns pre-context feature similarity distributions
+with targets derived directly from correlations between mea-
+sured expression profiles. We further use representational
+similarity analysis (RSA) [14] to quantify the preservation of
+these transcriptomic relationships in learned representations
+and predicted expression.
+3. Method
+FRECKLE addresses two challenges in histology-based ex-
+pression prediction: pretrained visual representations may
+underrepresent molecular differences between spots, and
+contextual aggregation can further weaken these distinctions.
+To better preserve inter-spot transcriptomic heterogeneity,
+FRECKLE integrates global CLS embeddings with regional
+patch-token features and supervises their pairwise relation-
+ships using target expression profiles before contextual ag-
+gregation. These molecularly informed representations are
+then processed by distance-aware global attention and a re-
+gression head, enabling expression prediction to benefit from
+both spot-specific morphology and slide-wide context. Fig. 2
+provides an overview of the framework.
+3.1. Problem Formulation
+Let I denote an H&E whole-slide image containing N mea-
+sured spots. For each spot i, let xi denote its corresponding
+image tile, pi ∈R2 its spatial coordinate, and yi ∈RG its
+target expression vector over G genes. We denote the coor-
+dinates and expression profiles of all spots by P ∈RN×2
+and Y ∈RN×G, respectively.
+Our objective is to learn a model
+ˆY = fθ(I, P)
+(1)
+that accurately predicts gene expression at each spot while
+recovering inter-spot transcriptomic heterogeneity. Beyond
+individual expression values, we seek to preserve the pair-
+wise expression relationships that characterize molecular
+similarities and differences between tissue locations.
+3.2. Fine-grained Morphological Representation
+A frozen pathology foundation model extracts a global
+CLS embedding ci ∈RD and a spatial token grid Ti ∈
+RHt×Wt×D from each spot-centered image tile. Here, D de-
+notes the encoder feature dimension, and Ht and Wt denote
+the spatial dimensions of the token grid.
+To retain local morphological information, we parti-
+tion the token grid into an M × M arrangement of non-
+overlapping regions {Rq}M 2
+q=1, indexed in row-major order.
+Averaging the tokens within each region yields a regional
+descriptor:
+ri,q =
+1
+|Rq|
+∑︂
+t∈Rq
+Ti,t,
+q ∈{1, . . . , M 2}.
+(2)
+Let d denote the dimension of the final spot representation,
+with d divisible by M 2. Two learnable linear projections
+PC, PR : RD →Rd/M 2 reduce the CLS embedding and
+regional descriptors to the same dimensionality for element-
+wise addition. For each region, we combine the projected
+features with a learnable region embedding eq ∈Rd/M 2:
+zi,q = PC(ci) + PR(ri,q) + eq.
+(3)
+The projection PR is shared across regions, and each eq is
+shared across spots. Concatenating the regional embeddings
+in row-major order yields the fine-grained spot representa-
+tion:
+hi = Concat
+(︁
+zi,1, . . . , zi,M 2)︁
+∈Rd.
+(4)
+3
+
+
+Input WSI
+tile
+Feature
+Extractor
+CLS token
+patch tokens
+16×16
+Mean pool
+2×2
+PC
+projector
+PR
+projector
+Learnable slots
++
+Concat
+Q
+K
+Global
+Attention
+MLP Head
+Prediction
+Ground
+Truth
+Spot distance Bh
+ℒMSE
+ℒKL
+Figure 2. Overview of FRECKLE. A frozen tile-level visual encoder provides CLS and spatial patch tokens. Quadrant pooling, content
+projections, and learnable slots form a spot representation, which is then processed by the global-attention block and a gene-expression head.
+Training uses transcriptomic heterogeneity alignment between the pre-context image representation and the ground truth expression.
+3.3. Transcriptomic Heterogeneity Alignment
+Pretrained visual features may underrepresent transcrip-
+tiomic differences between spots. We therefore align inter-
+spot feature relationships with those derived from target
+expression profiles to capture molecularly meaningful het-
+erogeneity. Following relational learning principles [20, 21],
+we formulate this alignment as matching anchor-wise simi-
+larity distributions before global contextual aggregation. For
+distinct spots i and j within the same slide, we compute their
+expression similarity using Pearson correlation across the G
+target genes:
+sY
+ij =
+∑︁G
+g=1(yig −¯yi)(yjg −¯yj)
+√︂∑︁G
+g=1(yig −¯yi)2
+√︂∑︁G
+g=1(yjg −¯yj)2
+,
+(5)
+where yig denotes the expression of gene g at spot i, and
+¯yi = 1
+G
+∑︁G
+g=1 yig is the mean expression across the target
+genes at that spot. The corresponding visual similarity is
+computed using cosine similarity:
+sH
+ij =
+⟨hi, hj⟩
+∥hi∥2∥hj∥2
+.
+(6)
+For each anchor spot i, we convert its similarities to the
+other spots into probability distributions using row-wise
+softmax with temperature τ:
+P Y
+ij =
+exp(sY
+ij/τ)
+∑︁
+k̸=i exp(sY
+ik/τ), P H
+ij =
+exp(sH
+ij/τ)
+∑︁
+k̸=i exp(sH
+ik/τ), j̸ = i.
+(7)
+Self-pairs are masked before softmax, and relationships are
+computed only within each slide.
+We compute the KL divergence from the transcriptomic
+target distribution to the visual distribution for each anchor
+and average it over all spots in each slide:
+Lrel = 1
+N
+N
+∑︂
+i=1
+∑︂
+j̸=i
+P Y
+ij log P Y
+ij
+P H
+ij
+.
+(8)
+This objective encourages spot representations to preserve
+the similarities and differences observed in target expression
+profiles. The relational loss is applied to hi before global
+contextual aggregation, with restricted gradient updates de-
+scribed in Section 3.5.
+3.4. Global Attention and Expression Prediction
+Let H ∈RN×d collect the pre-context representations of all
+spots on a slide. A global self-attention block integrates slide-
+wide context without restricting interactions to a fixed neigh-
+borhood graph. Spatial proximity is incorporated through a
+fixed, head-specific distance bias, following ALiBi [22] and
+its spatial adaptations in TITAN [5] and FEAST [10]. For
+attention head a, the bias between spots i and j is
+B(a)
+ij
+= ma∥pi −pj∥2,
+ma < 0,
+(9)
+where pi denotes the spatial coordinate of spot i and ma
+is a fixed slope. Larger slope magnitudes impose stronger
+distance penalties, while smaller magnitudes allow broader
+spatial interactions.
+The block uses A attention heads, each with dimension
+da = d/A. For each head, query, key, and value matrices
+Q(a), K(a), and V(a) are obtained through learned linear
+projections of H. The spatial bias is added to the scaled
+4
+
+
+dot-product logits:
+A(a) = softmaxj
+(︃Q(a)(K(a))⊤
+√da
++ B(a)
+)︃
+,
+O(a) = A(a)V(a).
+(10)
+The row-wise softmax normalizes attention over spots. The
+head outputs are concatenated and linearly projected to ob-
+tain O ∈RN×d. This formulation permits slide-wide inter-
+actions while favoring spatially nearby spots.
+The attention output is further processed through residual
+connections, layer normalization, and a feed-forward net-
+work to obtain contextualized spot representations Hctx ∈
+RN×d. A shared MLP then maps each representation hctx
+i
+to a predicted expression profile ˆyi ∈RG. Expression re-
+gression is supervised by mean squared error:
+LMSE =
+1
+NG
+N
+∑︂
+i=1
+∥ˆyi −yi∥2
+2.
+(11)
+3.5. Training Objective and Optimization
+We train FRECKLE using expression regression and aux-
+iliary transcriptomic heterogeneity alignment, both based
+on the same target expression matrix Y. The PFM remains
+frozen throughout training. Regression supervises all train-
+able parameters, while auxiliary relational gradients are re-
+stricted to θr = {WC, WR}, the weight matrices of PC and
+PR.
+To prioritize expression prediction, we jointly process the
+gradients over θr using an asymmetric projection inspired
+by PCGrad [28]. We remove only the relational gradient
+component opposing the original MSE gradient, then cap the
+projected auxiliary norm at the corresponding MSE-gradient
+norm. Before global gradient clipping, the combined gradi-
+ent is
+gθr = ∇θrLMSE + λt˜︁grel,
+(12)
+where ˜︁grel is the relational gradient after joint conflict pro-
+jection and norm limiting. The weight λt increases linearly
+from 0 to λmax over the first 50 complete training passes and
+remains constant thereafter. All other trainable parameters
+receive only direct MSE loss gradients. Finally, we clip the
+full-model gradient to a maximum norm of 1 and perform
+one Adam update.
+4. Experiments
+We evaluate FRECKLE on ST-Net, HER2ST, and SCC to
+assess expression prediction accuracy, preservation of tran-
+scriptomic heterogeneity, and applicability across PFMs.
+Ablation studies examine the contributions of regional mor-
+phological features and relational supervision.
+Datasets and Preprocessing.
+ST-Net [7] and HER2ST [1]
+contain 68 breast cancer sections from 23 patients and 36
+sections from 8 patients, respectively. SCC [11] comprises
+12 cutaneous squamous cell carcinoma sections from 4 pa-
+tients. We follow the eight-fold slide-level protocol used by
+MERGE [6] and FEAST [10], retaining the original mea-
+sured spots and the established 250-gene panel and gene
+order for each dataset. Both regression and relational su-
+pervision use the provided SPCS-processed expression pro-
+files [15].
+For the main UNI2-h experiments, we extract 256 × 256-
+pixel tiles at nominal 20× magnification and resize them to
+224 × 224 pixels. For other PFMs, we extract features fol-
+lowing each model’s input and preprocessing requirements.
+Details of the feature extraction procedure, encoder-specific
+image windows, and spot inclusion criteria are provided in
+the Supplementary Materials.
+Evaluation
+Metrics.
+Following
+MERGE
+[6]
+and
+FEAST [10], we evaluate expression prediction accuracy
+using MSE, MAE, and PCC. Within each fold, MSE
+and MAE are computed over all held-out spot-gene
+entries.
+PCC averages gene-wise Pearson correlations,
+each computed across the concatenated held-out spots. We
+also use representational similarity analysis (RSA) [14] to
+assess correspondence with transcriptomic relations at the
+representation and prediction levels.
+First, we assess whether image embeddings preserve inter-
+spot heterogeneity reflected in measured expression:
+RSAemb = ρ(sH, sY ),
+(13)
+where ρ denotes Pearson correlation. For each slide, sH con-
+tains spot-pair cosine similarities between pre-context image
+embeddings, and sY contains the corresponding Pearson cor-
+relations between measured spot-wise expression profiles.
+This metric quantifies how well embedding relationships
+reflect transcriptional similarities and differences between
+spots.
+We then evaluate whether predicted expression preserves
+inter-spot heterogeneity and gene co-expression structure:
+RSAspot = ρ(s ˆY , sY ),
+RSAgene = ρ(c ˆY , cY ).
+(14)
+Here, s ˆY contains spot-pair Pearson correlations between
+predicted expression profiles. The vectors cY and c ˆY con-
+tain gene-pair Pearson correlations across spots for measured
+and predicted expression, respectively. To avoid undefined
+Pearson correlations, we exclude genes with zero variance
+across spots in either measured or predicted expression when
+computing RSAgene. These two metrics assess the recovery
+of relationships between spots and between genes, respec-
+tively. All RSA metrics are computed separately for each
+slide using identically ordered, unique off-diagonal pairs.
+5
+
+
+Table 1. Gene expression prediction on ST-Net, HER2ST, and SCC. The eight conventional baseline rows use published scores reported by
+FEAST [10], with earlier results inherited from MERGE [6]. HEXST and HiFusion are our benchmark-adapted reproductions. PCC denotes
+gene-wise PCC. Bold and underline indicate the best and second-best entries in each column, respectively.
+ST-Net
+HER2ST
+SCC
+Method
+MSE↓
+MAE↓
+PCC↑
+MSE↓
+MAE↓
+PCC↑
+MSE↓
+MAE↓
+PCC↑
+ResNet+FCN
+0.1999
+0.3448
+0.5221
+0.6623
+0.6385
+0.4629
+0.6103
+0.6290
+0.4619
+BLEEP [27]
+0.3756
+0.4736
+0.0784
+0.7426
+0.6591
+0.2747
+0.6079
+0.6013
+0.4176
+HisToGene [19]
+0.3054
+0.4336
+0.1211
+0.9452
+0.7739
+0.2062
+0.3095
+0.4367
+0.1225
+Hist2ST [29]
+0.3811
+0.4822
+0.1525
+0.7843
+0.7286
+0.2479
+1.0190
+0.7639
+0.3003
+THItoGene [12]
+0.2925
+0.4111
+0.3666
+0.8436
+0.7069
+0.3445
+0.6798
+0.6442
+0.3897
+TRIPLEX [4]
+0.1472
+0.2943
+0.2320
+0.8982
+0.6946
+0.3927
+0.4891
+0.5356
+0.5416
+MERGE [6]
+0.1347
+0.2834
+0.6795
+0.6422
+0.6255
+0.5037
+0.5353
+0.5838
+0.5512
+FEAST [10]
+0.1177
+0.2639
+0.7155
+0.5761
+0.5782
+0.5524
+0.4501
+0.5239
+0.5811
+Heterogeneity-guided Approaches
+HEXST [2]
+0.1778
+0.3273
+0.5824
+0.6037
+0.6000
+0.5338
+0.4720
+0.5297
+0.5673
+HiFusion [26]
+0.1539
+0.3015
+0.6334
+0.6223
+0.6135
+0.5092
+0.5159
+0.5602
+0.4999
+FRECKLE (Ours)
+0.1120
+0.2573
+0.7305
+0.5669
+0.5763
+0.5677
+0.4410
+0.5140
+0.5954
+RSA scores are averaged equally across slides within
+each fold. Dataset-level scores for all metrics are then av-
+eraged equally across the eight folds. The main benchmark
+reports each dataset separately; ablation and cross-PFM anal-
+yses report Macro scores, defined as the unweighted mean
+across the three datasets. For all results reported as Macro
+averages, we provide the corresponding results for ST-Net,
+HER2ST, and SCC in the Supplementary Material, including
+eight-fold means and sample standard deviations. The Sup-
+plementary Material also includes additional visualizations
+complementing those presented in the main paper.
+Implementation Details.
+The main experiments use a
+frozen UNI2-h encoder. We set the relational temperature to
+τ = 0.1 and linearly increase the relational weight to 0.05
+over the first 50 complete training passes. Training runs for
+1,500 complete passes, with one update per training slide
+in each pass, using Adam [13], an initial learning rate of
+10−4, weight decay of 10−5, and cosine annealing. All runs
+use a single NVIDIA A100 80GB GPU. Additional architec-
+ture and optimization details are provided in Supplementary
+Materials. Following the FEAST protocol, we select the
+checkpoint with the lowest held-out MSE in each fold and
+report its corresponding metrics.
+4.1. Gene Expression Prediction Accuracy
+We evaluate FRECKLE against ten baseline methods
+on ST-Net,
+HER2ST, and SCC. For ResNet+FCN,
+BLEEP [27], HisToGene [19], Hist2ST [29], THIto-
+Gene [12], TRIPLEX [4], MERGE [6], and FEAST [10],
+we use published scores reported by FEAST, including ear-
+lier results from MERGE. We additionally compare with
+HEXST [2] and HiFusion [26], which we reproduce under
+the adopted benchmark protocol. Following their original
+encoder configurations, HEXST uses UNI features, while
+HiFusion uses ResNet-18 for spot-level feature extraction
+and ResNet-10 for regional context encoding.
+As shown in Table 1, FRECKLE achieves the highest
+gene-wise PCC on ST-Net, HER2ST, and SCC (0.7305,
+0.5677, and 0.5954), exceeding the strongest baseline
+FEAST by 0.0150, 0.0153, and 0.0143, respectively. It
+also reduces MSE and MAE relative to FEAST across all
+datasets, ranking first in seven of nine dataset-metric com-
+parisons and second in two. On SCC, HisToGene achieves
+lower MSE and MAE but substantially lower PCC.
+Figure 3 compares FASN and GNAS expression on ST-
+Net slide BC24105 C1. FRECKLE achieves the highest per-
+gene PCC for both genes (0.5299 and 0.5969) and retains
+more local expression variation than the smoother FEAST
+predictions while capturing the broad ground-truth patterns.
+It also achieves the highest slide-level RSAspot (0.4071),
+compared with HEXST (0.3402), FEAST (0.3146), and Hi-
+Fusion (0.1445).
+4.2. Recovery of Transcriptomic Heterogeneity
+We compare FRECKLE with FEAST, HEXST, and HiFu-
+sion using RSAspot and RSAgene to evaluate the preser-
+vation of inter-spot transcriptomic relationships and gene
+co-expression structure, respectively.
+As shown in Figure 4, FRECKLE achieves the highest
+mean RSAspot on all three datasets: 0.3603 on ST-Net,
+0.5955 on HER2ST, and 0.5590 on SCC. These exceed the
+strongest baseline means by 0.0090, 0.0093, and 0.0072,
+respectively, indicating improved preservation of transcrip-
+tomic heterogeneity as characterized by pairwise expression
+correlations, although performance varies across folds, par-
+ticularly on SCC.
+FRECKLE also achieves the highest mean RSAgene,
+reaching 0.4372, 0.7036, and 0.8488 on ST-Net, HER2ST,
+and SCC, respectively. These results suggest improved re-
+6
+
+
+FASN
+WSI
+Ground Truth
+FEAST (0.5077)
+HEXST (0.5093)
+HiFusion (0.4540)
+FRECKLE (0.5299)
+GNAS
+WSI
+Ground Truth
+FEAST (0.4975)
+HEXST (0.5458)
+HiFusion (0.4010)
+FRECKLE (0.5969)
+RSAspot: FEAST 0.3146 | HEXST 0.3402 | HiFusion 0.1445 | FRECKLE 0.4071
+Figure 3. Qualitative comparison of spatial expression patterns for the cancer-relevant genes FASN and GNAS. We visualize a
+held-out ST-Net slide, showing the H&E image, SPCS-processed ground-truth expression, and predictions from FEAST, HEXST, HiFusion,
+and FRECKLE. Values in parentheses indicate gene-wise PCC between predicted and ground-truth expression across 325 Original spots.
+Prediction RSAspot measures agreement between predicted and ground-truth inter-spot expression relations using all 250 genes. Within
+each gene, all expression maps share the same linear color scale, with values outside the display range clipped to its endpoints.
+RSAspot
+RSAgene
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Prediction RSA
+ST-Net
+0.3513
+0.4288
+0.3603
+0.4372
+RSAspot
+RSAgene
+HER2ST
+0.5862
+0.6972
+0.5955
+0.7036
+RSAspot
+RSAgene
+SCC
+0.5518
+0.8108
+0.5590
+0.8488
+FEAST
+HEXST
+HiFusion
+FRECKLE
+Figure 4. Comparison of RSAspot and RSAgene among FEAST,
+HEXST, HiFusion, and FRECKLE on ST-Net, HER2ST, and SCC.
+Bars represent eight-fold means, with sample standard deviations
+shown as error bars. Values above the bars indicate the correspond-
+ing means, with bold highlighting the highest mean for each dataset
+and metric.
+covery of gene co-expression structure.
+4.3. Cross-PFM Evaluation
+To assess whether FRECKLE’s benefits extend across frozen
+pathology encoders, we evaluate four PFMs:
+UNI2-h,
+CONCH v1.5 [5], KEEP [31], and Virchow [24]. For each
+PFM, we compare FRECKLE with reproduced FEAST [10]
+and HEXST [2] models using features from the same en-
+coder. HiFusion [26] is excluded because it uses CNN-based
+image encoders rather than PFM-derived features.
+As shown in Table 2, FRECKLE achieves the lowest
+Table 2. Cross-PFM evaluation across four pathology foundation
+models using equal-weighted three-dataset Macro means. Bold
+indicates the best result within each PFM. PCC denotes gene-wise
+PCC. RSAgene uses model-specific valid gene pairs.
+PFM
+Variant
+MSE↓MAE↓PCC↑RSAemb ↑RSAspot ↑RSAgene ↑
+UNI2-h
+FEAST
+0.3823 0.4573 0.6152
+0.4065
+0.4932
+0.6096
+HEXST
+0.4270 0.4930 0.5460
+—
+0.4794
+0.6321
+FRECKLE 0.3733 0.4492 0.6312
+0.4839
+0.5049
+0.6632
+CONCH v1.5 FEAST
+0.3842 0.4577 0.6110
+0.3956
+0.4688
+0.6047
+HEXST
+0.4203 0.4905 0.5559
+—
+0.4672
+0.6379
+FRECKLE 0.3770 0.4520 0.6220
+0.4809
+0.4927
+0.6508
+KEEP
+FEAST
+0.3797 0.4540 0.6145
+0.3820
+0.4753
+0.6013
+HEXST
+0.4076 0.4799 0.5751
+—
+0.4798
+0.6470
+FRECKLE 0.3748 0.4516 0.6228
+0.4696
+0.4829
+0.6396
+Virchow
+FEAST
+0.3835 0.4582 0.6106
+0.3317
+0.4733
+0.5977
+HEXST
+0.4262 0.4955 0.5447
+—
+0.4704
+0.6398
+FRECKLE 0.3759 0.4514 0.6223
+0.4582
+0.4865
+0.6433
+Macro MSE and MAE and the highest gene-wise PCC in
+all four PFM settings. Relative to FEAST, PCC improves
+by 0.0160 with UNI2-h, 0.0110 with CONCH v1.5, 0.0083
+with KEEP, and 0.0117 with Virchow. These consistent gains
+indicate that the benefits of FRECKLE are not confined to
+its primary UNI2-h encoder.
+FRECKLE also achieves the highest RSAspot in every
+setting, outperforming both FEAST and HEXST. Relative
+to FEAST, the largest improvement occurs with CONCH
+v1.5, from 0.4688 to 0.4927. Meanwhile, RSAemb improves
+across all four encoders, with the largest increase observed
+for Virchow (0.3317 to 0.4582). Together, these results sup-
+port the applicability of transcriptomic heterogeneity across
+PFMs, although the larger gains in embedding alignment
+translate into more modest improvements in output relational
+7
+
+
+Table 3. Ablation of regional patch-token features and heterogene-
+ity supervision with frozen UNI2-h. Results are Macro averages
+across three datasets.
+Patch
+tokens
+Heterogeneity
+Alignment
+MSE↓
+MAE↓
+PCC↑
+RSAemb ↑RSAspot ↑RSAgene ↑
+×
+×
+0.3830
+0.4567
+0.6135
+0.4445
+0.4831
+0.6584
+✓
+×
+0.37330 0.44923 0.6300
+0.4321
+0.5041
+0.6548
+✓
+✓
+0.37333 0.44921 0.6312
+0.4839
+0.5049
+0.6632
+Table 4. Sensitivity to regional partitioning. All variants use rela-
+tional KL; values are three-dataset Macro means. Bold denotes the
+best available result in each metric.
+Partition
+MSE↓MAE↓PCC↑RSAemb ↑RSAspot ↑RSAgene ↑
+CLS-only 0.3819 0.4572 0.6169
+0.4965
+0.4844
+0.6485
+1 × 1
+0.3709 0.4467 0.6294
+0.4790
+0.5016
+0.6538
+2 × 2
+0.3733 0.4492 0.6312
+0.4839
+0.5049
+0.6632
+4 × 4
+0.3723 0.4485 0.6287
+0.4740
+0.4965
+0.6491
+8 × 8
+0.3799 0.4571 0.6193
+0.4542
+0.4898
+0.6400
+fidelity. RSAemb is not reported for HEXST because a di-
+rectly comparable pre-context representation has not been
+established.
+FRECKLE outperforms FEAST in RSAgene across all
+four encoders and achieves the highest mean with UNI2-
+h, CONCH v1.5, and Virchow. These results suggest that
+heterogeneity alignment may also help preserve gene co-
+expression structure, although the benefits vary across en-
+coders, with HEXST achieving a higher score on KEEP.
+4.4. Ablation Study
+We examine the contributions of regional patch-token fea-
+tures and relational supervision, followed by sensitivity anal-
+yses of the relational weight and spatial partition resolution.
+Contributions of Model Components.
+Table 3 shows
+that adding regional patch-token features improves Macro
+gene-wise PCC from 0.6135 to 0.6300 and RSAspot from
+0.4831 to 0.5041, while reducing MSE and MAE. However,
+RSAemb and RSAgene decrease slightly, suggesting that
+richer morphology alone does not ensure better transcrip-
+tomic alignment. With regional features retained, hetero-
+geneity alignment increases RSAemb from 0.4321 to 0.4839
+and RSAgene from 0.6548 to 0.6632, with smaller gains in
+PCC and RSAspot and nearly unchanged prediction errors.
+Figure 5 further illustrates the representation-level ef-
+fect of the full method on a held-out slide from ST-Net.
+Compared with raw UNI2-h CLS embeddings, FRECKLE’s
+pre-context embeddings increase RSAemb from 0.148 to
+0.473, indicating closer agreement with measured inter-spot
+transcriptomic relationships.
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+0.3
+0.5
+0.7
+0.9
+1.0
+r = 0.148
+UNI2-h raw CLS
+0.6
+0.7
+0.8
+0.9
+1.0
+r = 0.473
+FRECKLE embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+Figure 5. Recovering transcriptomic heterogeneity in image
+features. Lines indicate linear fits; r is Pearson correlation across
+within-slide spot pairs.
+Table 5. Sensitivity to the relational weight λmax. Results are
+Macro averages across three datasets. Bold indicates the best value
+in each column.
+λmax
+MSE↓
+MAE↓
+PCC↑
+RSAemb ↑RSAspot ↑RSAgene ↑
+0.01
+0.3740 0.4511 0.6285
+0.4411
+0.5003
+0.6523
+0.02
+0.3721 0.4509 0.6297
+0.4553
+0.5000
+0.6557
+0.05
+0.3733 0.4492 0.6312
+0.4839
+0.5049
+0.6632
+0.10
+0.3723 0.4512 0.6273
+0.5015
+0.5029
+0.6548
+0.20
+0.3735 0.4513 0.6259
+0.5130
+0.5005
+0.6589
+Sensitivity to Regional Partitioning.
+Table 4 compares
+regional partition granularities.
+The 2 × 2 configura-
+tion achieves the highest Macro PCC (0.6312), RSAspot
+(0.5049), and RSAgene (0.6632), while 1 × 1 pooling yields
+the lowest MSE and MAE. Finer 4 × 4 and 8 × 8 partitions
+reduce PCC to 0.6287 and 0.6193 and weaken predicted
+spot-pair relationships, supporting 2 × 2 as the default for
+expression correlation and relational preservation.
+Sensitivity to the Relational Weight.
+Table 5 shows that
+λmax = 0.05 achieves the highest Macro gene-wise PCC,
+RSAspot, and RSAgene, together with the lowest MAE,
+while 0.02 yields the lowest MSE. Although RSAemb in-
+creases with the relational weight, PCC declines beyond
+0.05, indicating that stronger feature alignment does not
+necessarily improve prediction.
+5. Conclusion
+We introduced FRECKLE, which combines regional patch-
+token features with global CLS embeddings and aligns inter-
+spot feature relationships with measured transcriptomic re-
+lationships before contextual aggregation.
+Across three
+public datasets, FRECKLE achieves the highest gene-wise
+PCC among compared methods and improves inter-spot
+heterogeneity preservation. Ablations support the contri-
+butions of regional features and heterogeneity alignment,
+while cross-PFM evaluations demonstrate consistent gains
+8
+
+
+across encoders.
+These findings highlight the value of
+transcriptome-guided representation learning for accurate
+and heterogeneity-preserving spatial gene expression predic-
+tion.
+LLM Usage Statement
+We used OpenAI’s ChatGPT to obtain reviewer-style feed-
+back on the manuscript and to assist with writing, editing,
+and restructuring the text, as well as reviewing related work
+and citations. OpenAI Codex was used for code generation
+and implementation, and to assist with experimental execu-
+tion, evaluation, and result analysis. All AI-assisted content
+was reviewed and verified by the authors, who take full re-
+sponsibility for the scientific claims, experimental results,
+and all submitted content.
+References
+[1] Alma Andersson, Ludvig Larsson, Linnea Stenbeck, Fredrik
+Salm´en, Anna Ehinger, Sunny Z. Wu, Ghamdan Al-Eryani,
+Daniel Roden, Alex Swarbrick, ˚Ake Borg, Jonas Fris´en,
+Camilla Engblom, and Joakim Lundeberg. Spatial decon-
+volution of HER2-positive breast cancer delineates tumor-
+associated cell type interactions. Nature Communications, 12
+(1):6012, 2021. 2, 5, 11
+[2] Keunho Byeon and Jin Tae Kwak.
+HEXST: Hexagonal
+Shifted-Window Transformer for Spatial Transcriptomics
+Gene Expression Prediction.
+In Proceedings of the 43rd
+International Conference on Machine Learning, pages 10372–
+10394, 2026. 3, 6, 7, 13
+[3] Richard J. Chen, Tong Ding, Ming Y. Lu, Drew F. K.
+Williamson, Guillaume Jaume, Andrew H. Song, Bowen
+Chen, Andrew Zhang, Daniel Shao, Muhammad Shaban,
+Mane Williams, Lukas Oldenburg, Luca L. Weishaupt, Judy J.
+Wang, Anurag Vaidya, Long Phi Le, Georg Gerber, Shar-
+ifa Sahai, Walt Williams, and Faisal Mahmood. Towards a
+general-purpose foundation model for computational pathol-
+ogy. Nature Medicine, 30(3):850–862, 2024. 1, 3
+[4] Youngmin Chung, Ji Hun Ha, Kyeong Chan Im, and Joo Sang
+Lee. Accurate Spatial Gene Expression Prediction by Inte-
+grating Multi-Resolution Features. In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 11591–11600, 2024. 1, 2, 6
+[5] Tong Ding, Sophia J. Wagner, Andrew H. Song, Richard J.
+Chen, Ming Y. Lu, et al. A multimodal whole-slide foundation
+model for pathology. Nature Medicine, 31:3749–3761, 2025.
+4, 7
+[6] Aniruddha Ganguly, Debolina Chatterjee, Wentao Huang, Jie
+Zhang, Alisa Yurovsky, Travis Steele Johnson, and Chao
+Chen.
+MERGE: Multi-faceted Hierarchical Graph-based
+GNN for Gene Expression Prediction from Whole Slide
+Histopathology Images. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition,
+pages 15611–15620, 2025. 1, 2, 5, 6, 11, 17
+[7] Bryan He, Ludvig Bergenstr˚ahle, Linnea Stenbeck, Abubakar
+Abid, Alma Andersson, ˚Ake Borg, Jonas Maaskola, Joakim
+Lundeberg, and James Zou. Integrating spatial gene expres-
+sion and breast tumour morphology via deep learning. Nature
+Biomedical Engineering, 4(8):827–834, 2020. 1, 2, 5, 11
+[8] Zi Huai Huang, Ziyang Xu, and Pingzhao Hu. Spatially
+guided translation from histology images to transcriptomic
+profiles using foundation model-driven contrastive learning.
+PLOS Computational Biology, 22(9):e1014762, 2026. 3
+[9] Guillaume Jaume, Paul Doucet, Andrew H Song, Ming Y Lu,
+Cristina Almagro-P´erez, Sophia J Wagner, Anurag J Vaidya,
+Richard J Chen, Drew F Williamson, Ahrong Kim, et al. Hest-
+1k: A dataset for spatial transcriptomics and histology image
+analysis. Advances in Neural Information Processing Systems,
+37:53798–53833, 2024. 1, 3
+[10] Taejin Jeong, Joohyeok Kim, Jinyeong Kim, Chanyoung Kim,
+and Seong Jae Hwang. FEAST: Fully Connected Expressive
+Attention for Spatial Transcriptomics. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 26793–26802, 2026. 1, 2, 3, 4, 5, 6, 7, 11,
+17
+[11] Andrew L. Ji, Adam J. Rubin, Kim Thrane, Sizun Jiang,
+David L. Reynolds, Robin M. Meyers, Margaret G. Guo,
+Benson M. George, Annelie Mollbrink, Joseph Bergenstr˚ahle,
+Ludvig Larsson, Yunhao Bai, Bokai Zhu, Aparna Bhaduri,
+Jordan M. Meyers, Xavier Rovira-Clav´e, S. Tyler Hollmig,
+Sumaira Z. Aasi, Garry P. Nolan, Joakim Lundeberg, and
+Paul A. Khavari. Multimodal Analysis of Composition and
+Spatial Architecture in Human Squamous Cell Carcinoma.
+Cell, 182(2):497–514.e22, 2020. 2, 5, 11
+[12] Yuran Jia, Junliang Liu, Li Chen, Tianyi Zhao, and Yadong
+Wang. THItoGene: a deep learning method for predicting
+spatial transcriptomics from histological images. Briefings in
+Bioinformatics, 25(1):bbad464, 2024. 2, 6
+[13] Diederik P. Kingma and Jimmy Ba. Adam: A Method for
+Stochastic Optimization.
+In International Conference on
+Learning Representations, 2015. 6
+[14] Nikolaus Kriegeskorte, Marieke Mur, and Peter Bandettini.
+Representational similarity analysis – connecting the branches
+of systems neuroscience. Frontiers in Systems Neuroscience,
+2:4, 2008. 3, 5
+[15] Yusong Liu, Tongxin Wang, Ben Duggan, Michael Sharpnack,
+Kun Huang, Jie Zhang, Xiufen Ye, and Travis S Johnson.
+SPCS: a spatial and pattern combined smoothing method for
+spatial transcriptomic expression. Briefings in Bioinformatics,
+23(3):bbac116, 2022. 5
+[16] Ming Y. Lu, Bowen Chen, Drew F. K. Williamson, Richard J.
+Chen, Ivy Liang, Tong Ding, Guillaume Jaume, Igor Odintsov,
+Long Phi Le, Georg Gerber, Anil V. Parwani, Andrew Zhang,
+and Faisal Mahmood. A visual-language foundation model
+for computational pathology. Nature Medicine, 30(3):863–
+874, 2024. 1, 3
+[17] Taku Monjo, Masaru Koido, Satoi Nagasawa, Yutaka Suzuki,
+and Yoichiro Kamatani. Efficient prediction of a spatial tran-
+scriptomics profile better characterizes breast cancer tissue
+sections without costly experimentation. Scientific reports,
+12(1):4133, 2022. 1, 2
+[18] Kalin Nonchev, Sebastian Dawo, Karina Silina, Holger
+Moch, Sonali Andani, Tumor Profiler Consortium, Vik-
+9
+
+
+tor H Koelzer, and Gunnar R¨atsch.
+DeepSpot: Leverag-
+ing spatial context for enhanced spatial transcriptomics pre-
+diction from H&E images. medRxiv, 2025. Preprint, doi:
+10.1101/2025.02.09.25321567. 1, 3
+[19] Minxing Pang, Kenong Su, and Mingyao Li. Leveraging infor-
+mation in spatial transcriptomics to predict super-resolution
+gene expression from histology images in tumors. bioRxiv,
+2021. 2, 6
+[20] Wonpyo Park, Dongju Kim, Yan Lu, and Minsu Cho. Re-
+lational Knowledge Distillation.
+In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 3967–3976, 2019. 4
+[21] Nikolaos Passalis and Anastasios Tefas. Learning Deep Rep-
+resentations with Probabilistic Knowledge Transfer. In Pro-
+ceedings of the European Conference on Computer Vision,
+pages 268–284, 2018. 4
+[22] Ofir Press, Noah A. Smith, and Mike Lewis. Train short,
+test long: Attention with linear biases enables input length
+extrapolation. In International Conference on Learning Rep-
+resentations, 2022. 4
+[23] Anjali Rao, Dalia Barkley, Gustavo S. Franc¸a, and Itai Yanai.
+Exploring tissue architecture using spatial transcriptomics.
+Nature, 596(7871):211–220, 2021. 1
+[24] Eugene Vorontsov, Alican Bozkurt, Adam Casson, George
+Shaikovski, Michal Zelechowski, Kristen Severson, Eric Zim-
+mermann, James Hall, Neil Tenenholtz, Nicolo Fusi, Ellen
+Yang, Philippe Mathieu, Alexander van Eck, Donghun Lee,
+Julian Viret, Eric Robert, Yi Kan Wang, Jeremy D. Kunz,
+Matthew C. H. Lee, Jan H. Bernhard, Ran A. Godrich, Ger-
+ard Oakley, Ewan Millar, Matthew Hanna, Hannah Wen,
+Juan A. Retamero, William A. Moye, Razik Yousfi, Christo-
+pher Kanan, David S. Klimstra, Brandon Rothrock, Siqi Liu,
+and Thomas J. Fuchs. A foundation model for clinical-grade
+computational pathology and rare cancers detection. Nature
+Medicine, 30(10):2924–2935, 2024. 3, 7
+[25] Yuequn Wang, Jun Wang, Yanyu Xu, Ning Liu, Bin Liu,
+Yuliang Li, and Guoxian Yu. FmH2ST: foundation model-
+based spatial transcriptomics generation from histological
+images. Nucleic Acids Research, 53(17):gkaf865, 2025. 3
+[26] Ziqiao Weng, Yaoyu Fang, Jiahe Qian, Xinkun Wang, Lee
+A. D. Cooper, Weidong Cai, and Bo Zhou. Hifusion: Hier-
+archical intra-spot alignment and regional context fusion for
+spatial gene expression prediction from histopathology. In
+Proceedings of the AAAI Conference on Artificial Intelligence,
+pages 10630–10637, 2026. 3, 6, 7, 13
+[27] Ronald Xie, Kuan Pang, Sai W. Chung, Catia T. Perciani,
+Sonya A. MacParland, Bo Wang, and Gary D. Bader. Spatially
+Resolved Gene Expression Prediction from Histology Images
+via Bi-modal Contrastive Learning. In Advances in Neural
+Information Processing Systems, pages 70626–70637, 2023.
+2, 6
+[28] Tianhe Yu, Saurabh Kumar, Abhishek Gupta, Sergey Levine,
+Karol Hausman, and Chelsea Finn. Gradient Surgery for
+Multi-Task Learning. In Advances in Neural Information
+Processing Systems, pages 5824–5836, 2020. 5
+[29] Yuansong Zeng, Zhuoyi Wei, Weijiang Yu, Rui Yin, Yuchen
+Yuan, Bingling Li, Zhonghui Tang, Yutong Lu, and Yue-
+dong Yang. Spatial transcriptomics prediction from histology
+jointly through Transformer and graph neural networks. Brief-
+ings in Bioinformatics, 23(5):bbac297, 2022. 2, 6
+[30] Chengyang Zhang, Bo Li, Bob Zhang, Yuansong Zeng, Yuhao
+Yi, and Jiancheng Lv. PSSD: Progressive Spatial-Semantic
+Decoupling for flow-based gene expression prediction from
+histology images. Bioinformatics, 42(8):btag598, 2026. 3
+[31] Xiao Zhou, Luoyi Sun, Dexuan He, Wenbin Guan, Ge Wang,
+Ruifen Wang, Lifeng Wang, Xiaojun Yuan, Xin Sun, Ya
+Zhang, Kun Sun, Yanfeng Wang, and Weidi Xie. Knowledge-
+enhanced pretraining for vision-language pathology founda-
+tion model on cancer diagnosis. Cancer Cell, 44(4):777–
+791.e7, 2026. 3, 7
+[32] Eric Zimmermann, Eugene Vorontsov, Julian Viret, Adam
+Casson, Michal Zelechowski, George Shaikovski, Neil Tenen-
+holtz, James Hall, David Klimstra, Razik Yousfi, Thomas
+Fuchs, Nicolo Fusi, Siqi Liu, and Kristen Severson. Vir-
+chow2: Scaling Self-Supervised Mixed Magnification Mod-
+els in Pathology. arXiv preprint arXiv:2408.00738, 2024.
+3
+10
+
+
+Beyond Spatial Smoothing: Aligning Transcriptomic Heterogeneity for Gene
+Expression Prediction from Histopathology
+Supplementary Material
+Table S1. Canonical measured-spot populations before encoder-
+specific image-window exclusions.
+Dataset
+Slides
+Patients
+Genes
+Spots
+ST-Net [7]
+68
+23
+250
+30,627
+HER2ST [1]
+36
+8
+250
+13,620
+SCC [11]
+12
+4
+250
+8,671
+Sections A–C provide protocol, implementation, and eval-
+uation details complementing the main paper. Section D
+expands the Macro results by dataset; Sections E and F pro-
+vide additional visualizations and the complete target-gene
+panels.
+A. Benchmark Protocol
+A.1. Shared benchmark setting
+We follow the MERGE [6] and FEAST [10] benchmark
+with the frozen 250-gene targets for each dataset. Table S1
+summarizes the original measured-spot populations; encoder-
+specific exclusions are detailed in Section B.1.
+A.2. Splits and checkpoint selection
+Following FEAST, we sort slide IDs and apply KFold with
+eight splits, shuffle=True, and seed 3927. Training and
+held-out slides are disjoint within each fold, and each slide
+is held out once. Table S2 lists the slide counts.
+FRECKLE is evaluated after every complete training pass.
+We select the earliest checkpoint attaining the lowest pooled
+held-out MSE over all retained measured spots and 250
+genes. All runs complete the full training budget; the same
+held-out fold is used for checkpoint selection and reporting.
+A.3. Expression targets
+The released counts spcs to 8n arrays contain SPCS-
+smoothed expression values min-max rescaled to the eight-
+neighbor reference scale. We preserve the measured-spot
+identities and 250-gene order, load the targets as FP32, and
+apply no additional gene filtering or target normalization.
+The same arrays supervise expression regression and rela-
+tional alignment. Section F lists the gene panels.
+B. Implementation Details
+B.1. Encoder inputs and valid spots
+Frozen encoders process RGB windows in evaluation mode,
+using channel means (0.485, 0.456, 0.406) and standard de-
+viations (0.229, 0.224, 0.225). Table S3 specifies source-
+image windows, resizing, and native feature dimensions;
+physical fields of view depend on slide resolution. CLS and
+row-major patch tokens are taken from the backbone’s final
+normalized output, excluding register tokens. FRECKLE
+mean-pools patch tokens within four regions in FP32 and ap-
+plies no additional feature normalization before projection.
+Within each PFM, FEAST, HEXST, and FRECKLE use
+the same measured spots.
+CONCH v1.5 uses a larger
+512×512 source window than the other encoders (224×224
+or 256×256). Its strict centered-crop rule excludes 6 ST-Net
+and 19 HER2ST spots whose windows cross image bound-
+aries; the other three encoders retain all 52,918 measured
+spots.
+B.2. Trainable architecture
+Table S4 specifies the layers implementing main-paper Sec-
+tions 3.2 and 3.4. For UNI2-h, the 16 × 16 patch grid is
+pooled into four 8 × 8 regions in top-left, top-right, bottom-
+left, bottom-right order. Their 192-dimensional states form
+the 768-dimensional pre-context representation h0. The
+distance bias uses array-row and array-column coordinates
+parsed from spot barcodes, without normalization or rescal-
+ing. Global attention retains self-pairs, and the gene head
+applies ReLU after its final linear layer.
+B.3. Relational-gradient update
+The relational loss follows main-paper Section 3.3. Let g =
+∇θrLMSE and q = ∇θrLrel be joint gradients over the two
+projection weight matrices θr = {WC, WR}. For λt > 0,
+when both squared norms exceed 10−24, we compute
+qproj = q −min(⟨q, g⟩, 0)
+∥g∥2
+2
+g,
+(S1)
+then cap the auxiliary norm before weighting:
+˜︁q =
+{︄
+qproj min
+(︂
+1,
+∥g∥2
+∥qproj∥2
+)︂
+,
+∥qproj∥2 > 0,
+0,
+otherwise.
+(S2)
+The combined gradient is g+λt˜︁q on θr; all other parameters,
+including projection biases and region embeddings, receive
+only direct MSE gradients. We then clip the full-model
+gradient to a maximum norm of one before the Adam step.
+Joint inner products, norms, and the weighted auxiliary
+projection are computed in FP64; the auxiliary contribution
+is cast to FP32 before addition to g. It is zero if either original
+squared norm is at most 10−24, and auxiliary computation
+11
+
+
+Table S2. Training and held-out slide counts in the frozen eight-fold benchmark. The split is at the slide level.
+ST-Net
+HER2ST
+SCC
+Fold
+Train slides
+Held-out slides
+Train slides
+Held-out slides
+Train slides
+Held-out slides
+0
+59
+9
+31
+5
+10
+2
+1
+59
+9
+31
+5
+10
+2
+2
+59
+9
+31
+5
+10
+2
+3
+59
+9
+31
+5
+10
+2
+4
+60
+8
+32
+4
+11
+1
+5
+60
+8
+32
+4
+11
+1
+6
+60
+8
+32
+4
+11
+1
+7
+60
+8
+32
+4
+11
+1
+Table S3. Window, network input, and native spatial features for the four frozen encoders. Retained counts refer to original measured spots
+across the three datasets, excluding pseudo-spots.
+Encoder
+Window
+Input / resize
+Native feature width and grid
+Spot inclusion
+UNI2-h
+256 × 256
+224 × 224, bilinear
+1,536, 16 × 16 grid, 8 registers ex-
+cluded
+Shift inward if needed; 52,918
+spots
+CONCH v1.5
+512 × 512
+448 × 448, bilinear
+1,024, 28 × 28 grid
+Strict centered crop; exclude
+out-of-bounds
+windows;
+52,893 spots
+KEEP
+256 × 256
+224 × 224, bicubic
+1,024, 14 × 14 grid
+Shift inward if needed; 52,918
+spots
+Virchow
+224 × 224
+224 × 224, no resizing
+needed
+1,280, 16 × 16 grid
+Strict centered crop; all 52,918
+spots retained
+Table S4. Trainable architecture of FRECKLE with frozen UNI2-h
+features.
+Component
+Configuration
+Primary encoder
+Frozen UNI2-h
+Default regions
+2 × 2 mean pooling
+Representation dimension d
+768
+CLS / regional projection
+1,536 →192, with bias
+Region embeddings
+4 × 192, N(0, 0.022)
+Global context
+One full-slide block
+Attention heads
+8 of width 96
+Spatial bias slope
+−2−a for head a
+Normalization
+Two post-LNs and a final LN,
+ϵ = 10−5
+Attention projections
+Q/K/V without bias, output
+with bias
+Feed-forward network
+768
+→
+1,152
+→
+768,
+GELU
+Gene head
+768 →1,536 →768 →
+250, ReLU
+Dropout (p = 0.3)
+Attention probabilities, both
+FFN layers, both hidden
+head layers
+Prediction dimension
+250 genes
+Trainable parameter count
+7,280,890
+is skipped when λt = 0. The protector rejects nonfinite
+original squared norms or inner products. Target Pearson
+precomputation requires centered spectra with norm above
+10−12; visual features must be finite with positive norm.
+B.4. Training settings
+Table S5 summarizes optimization.
+A pass visits all S
+training slides once in shuffled order, with one update per
+complete slide, giving 1,500S updates per run. Adam’s
+β2 = 2−1/(5S) gives a five-pass second-moment half-life;
+its coupled L2 decay is applied after global gradient clipping.
+With u completed updates, the next update uses λ(u) =
+0.05 min(1, u/(50S)): zero initially and 0.05 from the first
+update of pass 51. CosineAnnealingLR steps after each
+optimizer update and once after each pass’s held-out evalu-
+ation, producing a 200-step cosine cycle with Tmax = 100.
+The experiments used Python 3.10.20 and PyTorch 2.7.1
+with CUDA 11.8.
+B.5. Baseline adaptations
+Table S6 summarizes result sources. The eight conventional
+baseline rows in main-paper Table 1 use published FEAST
+scores, including earlier MERGE results. Cross-PFM and re-
+lational analyses instead use our locally reproduced FEAST
+models.
+12
+
+
+Table S5. Optimization settings for FRECKLE.
+Setting
+Value
+Optimizer
+Adam
+Initial learning rate
+10−4
+Weight decay
+10−5
+Adam betas / epsilon
+(0.9, 2−1/(5S)), 10−8
+Scheduler
+CosineAnnealingLR,
+Tmax = 100
+Scheduler clock / minimum LR
+Slide update and pass end,
+10−6
+Training length
+1,500 complete passes
+Update unit
+One training slide
+Relational temperature
+τ = 0.1
+Final auxiliary weight
+λmax = 0.05
+Ramp duration
+First 50 passes
+Auxiliary parameter scope
+WC, WR only
+Global gradient norm cap
+1
+Checkpoint selection
+Minimum held-out MSE
+Seed / precision
+3927 / FP32
+Hardware per run
+A100 80GB
+For HEXST [2], we retain HexSwin, HexRoPE, global
+modeling, and auxiliary supervision, adapting both predic-
+tion and deviation heads to 250 genes. The MSE weight
+changes from 0.001 to 1.0; Pearson, deviation-matching, and
+transcriptomic feature-alignment weights remain 1.0, 0.1,
+and 0.1. The peak learning rate is 4 × 10−4. For slides
+exceeding the stage-2 token capacity, the window radius
+increases from 12 to 13 to retain all measured spots. Main-
+paper Table 1 and Figure 4 use native UNI v1 CLS features;
+Table 2 uses the corresponding PFM features with adapted
+input projections.
+For HiFusion [26], we retain the ResNet-18 spot encoder,
+ResNet-10 region encoder, hierarchical intra-spot model-
+ing, cross-scale fusion, and original regression and feature-
+alignment objectives, with outputs adapted to 250 genes. We
+use batch size 32, mixed-slide training, and a locally tuned
+initial learning rate of 10−4. Strict centered crops require
+256 × 256 spot windows and 512 × 512 region windows.
+Excluding spots with out-of-bounds region windows leaves
+30,621 ST-Net, 13,601 HER2ST, and 8,671 SCC spots.
+Both baselines complete their official 50-epoch budget
+and use minimum held-out MSE for selection under the
+common eight-fold protocol. Main-paper Figure 4 evaluates
+each method on its own valid spots. The spatial expression
+comparisons in Section E.1 use the intersection of the four
+methods’ retained spots.
+C. Evaluation Details
+C.1. Prediction metrics
+Following main-paper Section 4, MSE, MAE, and gene-wise
+PCC are computed from predictions and targets pooled over
+each fold’s retained held-out spots. The evaluator uses CPU
+FP32 arrays and rejects nonfinite inputs. If a gene’s Pearson
+denominator evaluates to zero in FP32, its PCC is set to zero
+and remains in the average over all 250 genes.
+C.2. RSA implementation
+We use the RSA definitions in main-paper Eqs. (13)–(14),
+computing identically ordered, unique off-diagonal pairs
+within each slide in FP64. For FRECKLE, RSAemb uses
+h0 before global attention. Zero-norm features or zero-
+centered-norm target spectra are excluded from RSAemb;
+zero-centered-norm prediction or target spectra are excluded
+from RSAspot. Spot-pair RSA is undefined with fewer than
+three valid spots or a constant pair-correlation vector; the
+reason is recorded. Nonfinite inputs are rejected.
+For RSAgene, each model and slide uses genes that are
+nonconstant in both prediction and target. Identically zero
+gene profiles are excluded, while individual zero-valued
+spots remain in the calculation. No undefined RSAgene
+scores occurred in the evaluated records.
+C.3. Metric aggregation
+RSA scores are averaged equally over slides within each
+fold; prediction metrics use the pooled spots described above.
+Dataset results are the mean and sample standard deviation
+of eight fold scores, with the standard deviation using di-
+visor seven. Macro scores average the three dataset means
+equally. All aggregation uses unrounded values. Fold stan-
+dard deviations describe variation, not confidence intervals;
+overlapping training folds and spot pairs sharing a spot are
+not independent replicates.
+D. Dataset-Level Results
+Tables S7–S12 expand main-paper Tables 2–5 into dataset-
+specific eight-fold means and sample standard deviations.
+The default FRECKLE entries across these analyses reuse
+the same 24 selected checkpoints.
+D.1. Cross-PFM evaluation
+Tables S7, S8, and S9 report ST-Net, HER2ST, and SCC
+results, respectively. HEXST’s RSAemb is N/A because
+a directly comparable pre-context representation has not
+been established. Across the 12 PFM–dataset combinations,
+FRECKLE achieves the lowest MSE and highest gene-wise
+PCC in all 12 cases, the lowest MAE in 11, the highest
+RSAspot in 9, and the highest RSAgene in 7.
+13
+
+
+Table S6. Sources and settings of the baseline comparisons.
+Analysis / method
+Result source
+Encoder setting
+Further record
+Table 1, conventional baselines
+Published FEAST scores with
+earlier MERGE results
+Published configurations
+Dataset-level means from
+the literature
+Table 1, HEXST
+Benchmark-adapted reproduc-
+tion
+Native UNI v1 CLS
+Two 250-gene heads; MSE
+weight 1; 50 epochs
+Table 1, HiFusion
+Benchmark-adapted reproduc-
+tion
+ResNet-18 and ResNet-10
+Mixed-slide training; LR
+10−4; 50 epochs
+Table 2, FEAST and HEXST
+Selected local runs
+Four PFMs in Table S3
+Matched measured spots
+within each PFM
+Main-paper Figure 4, baselines
+Selected local checkpoints
+UNI2-h FEAST; native UNI v1
+HEXST; CNN-based HiFusion
+Method-specific valid spots;
+fold metrics in Table S13
+Table S7. Dataset-resolved cross-PFM evaluation on ST-Net, expanding main-paper Table 2. Values are eight-fold means ± sample standard
+deviations. The pre-context RSAemb is unavailable for HEXST.
+PFM
+Model
+MSE↓
+MAE↓
+PCC↑
+RSAemb ↑
+RSAspot ↑
+RSAgene ↑
+FEAST
+0.1180 ± 0.0150
+0.2640 ± 0.0202
+0.7140 ± 0.0356
+0.2902 ± 0.0535
+0.3513 ± 0.0566
+0.3537 ± 0.0241
+UNI2-h
+HEXST
+0.1927 ± 0.0489
+0.3410 ± 0.0405
+0.5414 ± 0.1168
+N/A
+0.3454 ± 0.0469
+0.4166 ± 0.0589
+FRECKLE
+0.1120 ± 0.0131
+0.2573 ± 0.0177
+0.7305 ± 0.0319
+0.3639 ± 0.0574
+0.3603 ± 0.0566
+0.4372 ± 0.0239
+FEAST
+0.1192 ± 0.0146
+0.2660 ± 0.0190
+0.7110 ± 0.0363
+0.2902 ± 0.0547
+0.3390 ± 0.0574
+0.3506 ± 0.0186
+CONCH v1.5
+HEXST
+0.1730 ± 0.0523
+0.3233 ± 0.0472
+0.5849 ± 0.0989
+N/A
+0.3375 ± 0.0899
+0.4194 ± 0.0834
+FRECKLE
+0.1125 ± 0.0143
+0.2577 ± 0.0189
+0.7281 ± 0.0341
+0.3787 ± 0.0581
+0.3517 ± 0.0633
+0.4319 ± 0.0141
+FEAST
+0.1192 ± 0.0149
+0.2664 ± 0.0201
+0.7117 ± 0.0391
+0.2778 ± 0.0515
+0.3403 ± 0.0585
+0.3461 ± 0.0334
+KEEP
+HEXST
+0.1582 ± 0.0303
+0.3103 ± 0.0273
+0.6237 ± 0.0562
+N/A
+0.3541 ± 0.0630
+0.4496 ± 0.0437
+FRECKLE
+0.1136 ± 0.0134
+0.2589 ± 0.0198
+0.7252 ± 0.0329
+0.3596 ± 0.0573
+0.3418 ± 0.0538
+0.4153 ± 0.0269
+FEAST
+0.1225 ± 0.0144
+0.2690 ± 0.0196
+0.7046 ± 0.0355
+0.2333 ± 0.0453
+0.3312 ± 0.0539
+0.3287 ± 0.0216
+Virchow
+HEXST
+0.1853 ± 0.0411
+0.3357 ± 0.0353
+0.5503 ± 0.1175
+N/A
+0.3269 ± 0.0484
+0.4177 ± 0.0604
+FRECKLE
+0.1148 ± 0.0160
+0.2600 ± 0.0219
+0.7236 ± 0.0382
+0.3561 ± 0.0572
+0.3403 ± 0.0633
+0.4162 ± 0.0172
+D.2. Component ablation
+Table S10 expands main-paper Table 3. The CLS-only refer-
+ence uses a two-layer front end; regional variants add pooled
+patch-token features and learnable region embeddings. Re-
+gional features improve gene-wise PCC and RSAspot on
+all three datasets. Adding relational KL further improves
+RSAemb and gene-wise PCC on all three, while the full
+model has the highest RSAgene on HER2ST and SCC.
+D.3. Regional partitioning
+Table S11 expands main-paper Table 4; all five variants use
+relational KL. CLS-only excludes patch tokens, whereas
+1 × 1 pools the entire spatial grid. For an M × M partition,
+the projection width per region is 768/M 2. The 1× 1, 2× 2,
+4×4, and 8×8 models have 9,051,514, 7,280,890, 6,838,234,
+and 6,727,570 trainable parameters, respectively; CLS-only
+has 8,460,922. The 4 × 4 variant gives the highest ST-Net
+gene-wise PCC (0.7335), while 2 × 2 gives the highest gene-
+wise PCC and RSAgene on HER2ST and SCC. On HER2ST,
+1 × 1 has slightly higher RSAspot than 2 × 2.
+D.4. Relational weight
+Table S12 expands main-paper Table 5, varying only λmax.
+Across all three datasets, RSAemb increases monotonically
+over the tested weights. Gene-wise PCC peaks at 0.05 on
+HER2ST and SCC and at 0.02 on ST-Net (0.7326). The 0.05
+rows reuse the final FRECKLE checkpoints.
+D.5. Prediction RSA results
+Table S13 reports the means and sample standard deviations
+underlying main-paper Figure 4. FRECKLE has the highest
+mean RSAspot and RSAgene on all three datasets. These
+results use each method’s own valid spots, as specified in
+Section B.5.
+14
+
+
+Table S8. Dataset-resolved cross-PFM evaluation on HER2ST, expanding main-paper Table 2. Values are eight-fold means ± sample
+standard deviations. The pre-context RSAemb is unavailable for HEXST.
+PFM
+Model
+MSE↓
+MAE↓
+PCC↑
+RSAemb ↑
+RSAspot ↑
+RSAgene ↑
+FEAST
+0.5805 ± 0.1263
+0.5853 ± 0.0746
+0.5485 ± 0.0610
+0.4856 ± 0.0306
+0.5765 ± 0.0357
+0.6661 ± 0.0507
+UNI2-h
+HEXST
+0.6121 ± 0.1492
+0.6022 ± 0.0879
+0.5284 ± 0.0548
+N/A
+0.5762 ± 0.0394
+0.6817 ± 0.0723
+FRECKLE
+0.5669 ± 0.1207
+0.5763 ± 0.0711
+0.5677 ± 0.0627
+0.5602 ± 0.0243
+0.5955 ± 0.0339
+0.7036 ± 0.0475
+FEAST
+0.5818 ± 0.1183
+0.5843 ± 0.0681
+0.5456 ± 0.0634
+0.4619 ± 0.0318
+0.5484 ± 0.0430
+0.6570 ± 0.0661
+CONCH v1.5
+HEXST
+0.6041 ± 0.1384
+0.5998 ± 0.0793
+0.5270 ± 0.0573
+N/A
+0.5718 ± 0.0425
+0.6974 ± 0.0559
+FRECKLE
+0.5703 ± 0.1144
+0.5792 ± 0.0677
+0.5581 ± 0.0643
+0.5550 ± 0.0388
+0.5808 ± 0.0480
+0.6914 ± 0.0612
+FEAST
+0.5746 ± 0.1233
+0.5773 ± 0.0703
+0.5531 ± 0.0625
+0.4590 ± 0.0290
+0.5675 ± 0.0389
+0.6694 ± 0.0611
+KEEP
+HEXST
+0.5911 ± 0.1264
+0.5932 ± 0.0717
+0.5392 ± 0.0583
+N/A
+0.5807 ± 0.0312
+0.7019 ± 0.0509
+FRECKLE
+0.5699 ± 0.1167
+0.5845 ± 0.0759
+0.5591 ± 0.0669
+0.5461 ± 0.0253
+0.5780 ± 0.0396
+0.6827 ± 0.0585
+FEAST
+0.5785 ± 0.1248
+0.5834 ± 0.0736
+0.5483 ± 0.0618
+0.3873 ± 0.0332
+0.5687 ± 0.0392
+0.6651 ± 0.0565
+Virchow
+HEXST
+0.6066 ± 0.1402
+0.5998 ± 0.0771
+0.5326 ± 0.0567
+N/A
+0.5809 ± 0.0440
+0.7055 ± 0.0517
+FRECKLE
+0.5716 ± 0.1211
+0.5781 ± 0.0712
+0.5548 ± 0.0631
+0.5367 ± 0.0296
+0.5782 ± 0.0419
+0.6907 ± 0.0605
+Table S9. Dataset-resolved cross-PFM evaluation on SCC, expanding main-paper Table 2. Values are eight-fold means ± sample standard
+deviations. The pre-context RSAemb is unavailable for HEXST.
+PFM
+Model
+MSE↓
+MAE↓
+PCC↑
+RSAemb ↑
+RSAspot ↑
+RSAgene ↑
+FEAST
+0.4484 ± 0.1345
+0.5226 ± 0.1077
+0.5832 ± 0.1013
+0.4436 ± 0.1581
+0.5518 ± 0.1691
+0.8089 ± 0.1041
+UNI2-h
+HEXST
+0.4763 ± 0.1441
+0.5356 ± 0.1065
+0.5682 ± 0.1050
+N/A
+0.5167 ± 0.1662
+0.7981 ± 0.1157
+FRECKLE
+0.4410 ± 0.1309
+0.5140 ± 0.1004
+0.5954 ± 0.0977
+0.5275 ± 0.1705
+0.5590 ± 0.1742
+0.8488 ± 0.0890
+FEAST
+0.4517 ± 0.1368
+0.5227 ± 0.1047
+0.5764 ± 0.0992
+0.4345 ± 0.1668
+0.5191 ± 0.1722
+0.8065 ± 0.1061
+CONCH v1.5
+HEXST
+0.4839 ± 0.1429
+0.5482 ± 0.1083
+0.5559 ± 0.0899
+N/A
+0.4924 ± 0.1696
+0.7968 ± 0.1148
+FRECKLE
+0.4483 ± 0.1331
+0.5191 ± 0.1009
+0.5798 ± 0.1042
+0.5089 ± 0.1692
+0.5456 ± 0.1737
+0.8289 ± 0.0946
+FEAST
+0.4454 ± 0.1291
+0.5184 ± 0.1004
+0.5787 ± 0.0987
+0.4093 ± 0.1659
+0.5180 ± 0.1764
+0.7884 ± 0.1092
+KEEP
+HEXST
+0.4735 ± 0.1435
+0.5363 ± 0.1027
+0.5625 ± 0.0996
+N/A
+0.5046 ± 0.1664
+0.7894 ± 0.1229
+FRECKLE
+0.4410 ± 0.1318
+0.5116 ± 0.0994
+0.5840 ± 0.1060
+0.5030 ± 0.1790
+0.5289 ± 0.1805
+0.8209 ± 0.0971
+FEAST
+0.4495 ± 0.1315
+0.5222 ± 0.1053
+0.5788 ± 0.0961
+0.3744 ± 0.1631
+0.5201 ± 0.1699
+0.7993 ± 0.0997
+Virchow
+HEXST
+0.4867 ± 0.1517
+0.5509 ± 0.1129
+0.5513 ± 0.0987
+N/A
+0.5033 ± 0.1680
+0.7961 ± 0.1103
+FRECKLE
+0.4413 ± 0.1307
+0.5160 ± 0.1035
+0.5886 ± 0.1022
+0.4819 ± 0.1680
+0.5410 ± 0.1659
+0.8230 ± 0.1011
+Table S10. Dataset-resolved component ablation, expanding the three configurations in Table 3 of the main paper. Values are eight-fold
+means ± sample standard deviations.
+Dataset
+Configuration
+MSE↓
+MAE↓
+PCC↑
+RSAemb ↑
+RSAspot ↑
+RSAgene ↑
+CLS-only; no KL
+0.1165 ± 0.0148
+0.2638 ± 0.0217
+0.7198 ± 0.0362
+0.2811 ± 0.0553
+0.3352 ± 0.0577
+0.4622 ± 0.0443
+ST-Net
+Regional; no KL
+0.1113 ± 0.0137 0.2564 ± 0.0198
+0.7302 ± 0.0320
+0.3050 ± 0.0574
+0.3604 ± 0.0502
+0.4451 ± 0.0219
+Regional + KL
+0.1120 ± 0.0131
+0.2573 ± 0.0177
+0.7305 ± 0.0319 0.3639 ± 0.0574
+0.3603 ± 0.0566
+0.4372 ± 0.0239
+CLS-only; no KL
+0.5802 ± 0.1245
+0.5822 ± 0.0699
+0.5483 ± 0.0653
+0.5507 ± 0.0320
+0.5849 ± 0.0414
+0.6920 ± 0.0619
+HER2ST Regional; no KL
+0.5690 ± 0.1230
+0.5779 ± 0.0723
+0.5647 ± 0.0617
+0.5119 ± 0.0294
+0.5963 ± 0.0432
+0.6870 ± 0.0605
+Regional + KL
+0.5669 ± 0.1207 0.5763 ± 0.0711 0.5677 ± 0.0627 0.5602 ± 0.0243
+0.5955 ± 0.0339
+0.7036 ± 0.0475
+CLS-only; no KL
+0.4522 ± 0.1348
+0.5243 ± 0.1087
+0.5725 ± 0.1021
+0.5019 ± 0.1875
+0.5292 ± 0.1747
+0.8210 ± 0.1008
+SCC
+Regional; no KL
+0.4396 ± 0.1288 0.5135 ± 0.0969
+0.5952 ± 0.0949
+0.4793 ± 0.1716
+0.5554 ± 0.1720
+0.8323 ± 0.0992
+Regional + KL
+0.4410 ± 0.1309
+0.5140 ± 0.1004
+0.5954 ± 0.0977 0.5275 ± 0.1705 0.5590 ± 0.1742 0.8488 ± 0.0890
+15
+
+
+Table S11. Dataset-resolved regional partition analysis, expanding main-paper Table 4. All displayed variants use relational KL. Values are
+eight-fold means ± sample standard deviations.
+Dataset
+Configuration
+MSE↓
+MAE↓
+PCC↑
+RSAemb ↑
+RSAspot ↑
+RSAgene ↑
+CLS-only
+0.1150 ± 0.0146
+0.2628 ± 0.0206
+0.7222 ± 0.0363
+0.3503 ± 0.0533
+0.3382 ± 0.0597
+0.4490 ± 0.0524
+1 × 1
+0.1112 ± 0.0143
+0.2562 ± 0.0204
+0.7308 ± 0.0336
+0.3583 ± 0.0571
+0.3571 ± 0.0510
+0.4413 ± 0.0196
+ST-Net
+2 × 2
+0.1120 ± 0.0131
+0.2573 ± 0.0177
+0.7305 ± 0.0319
+0.3639 ± 0.0574
+0.3603 ± 0.0566
+0.4372 ± 0.0239
+4 × 4
+0.1105 ± 0.0139
+0.2562 ± 0.0188
+0.7335 ± 0.0330
+0.3654 ± 0.0595
+0.3555 ± 0.0526
+0.4178 ± 0.0411
+8 × 8
+0.1157 ± 0.0113
+0.2639 ± 0.0141
+0.7198 ± 0.0376
+0.3588 ± 0.0581
+0.3536 ± 0.0601
+0.4124 ± 0.0244
+CLS-only
+0.5802 ± 0.1253
+0.5858 ± 0.0746
+0.5516 ± 0.0624
+0.5792 ± 0.0298
+0.5792 ± 0.0401
+0.6905 ± 0.0603
+1 × 1
+0.5653 ± 0.1176
+0.5731 ± 0.0659
+0.5627 ± 0.0626
+0.5554 ± 0.0320
+0.5959 ± 0.0475
+0.6928 ± 0.0660
+HER2ST
+2 × 2
+0.5669 ± 0.1207
+0.5763 ± 0.0711
+0.5677 ± 0.0627
+0.5602 ± 0.0243
+0.5955 ± 0.0339
+0.7036 ± 0.0475
+4 × 4
+0.5672 ± 0.1176
+0.5744 ± 0.0734
+0.5603 ± 0.0681
+0.5487 ± 0.0240
+0.5879 ± 0.0394
+0.6995 ± 0.0379
+8 × 8
+0.5783 ± 0.1331
+0.5866 ± 0.0820
+0.5522 ± 0.0590
+0.5244 ± 0.0382
+0.5813 ± 0.0392
+0.6919 ± 0.0552
+CLS-only
+0.4505 ± 0.1321
+0.5228 ± 0.1015
+0.5770 ± 0.1035
+0.5600 ± 0.1801
+0.5358 ± 0.1750
+0.8061 ± 0.1307
+1 × 1
+0.4363 ± 0.1298
+0.5107 ± 0.1020
+0.5946 ± 0.0974
+0.5232 ± 0.1711
+0.5519 ± 0.1715
+0.8273 ± 0.0972
+SCC
+2 × 2
+0.4410 ± 0.1309
+0.5140 ± 0.1004
+0.5954 ± 0.0977
+0.5275 ± 0.1705
+0.5590 ± 0.1742
+0.8488 ± 0.0890
+4 × 4
+0.4393 ± 0.1265
+0.5149 ± 0.0965
+0.5921 ± 0.0978
+0.5080 ± 0.1668
+0.5462 ± 0.1746
+0.8301 ± 0.0942
+8 × 8
+0.4458 ± 0.1304
+0.5209 ± 0.0984
+0.5858 ± 0.0864
+0.4794 ± 0.1622
+0.5345 ± 0.1818
+0.8155 ± 0.0986
+Table S12. Dataset-resolved sensitivity to λmax, expanding main-paper Table 5. Values are eight-fold means ± sample standard deviations.
+Dataset
+Configuration
+MSE↓
+MAE↓
+PCC↑
+RSAemb ↑
+RSAspot ↑
+RSAgene ↑
+0.01
+0.1112 ± 0.0139
+0.2570 ± 0.0201
+0.7317 ± 0.0324
+0.3171 ± 0.0552
+0.3570 ± 0.0545
+0.4335 ± 0.0434
+0.02
+0.1111 ± 0.0144
+0.2574 ± 0.0214
+0.7326 ± 0.0321
+0.3376 ± 0.0571
+0.3535 ± 0.0501
+0.4456 ± 0.0272
+ST-Net
+0.05
+0.1120 ± 0.0131
+0.2573 ± 0.0177
+0.7305 ± 0.0319
+0.3639 ± 0.0574
+0.3603 ± 0.0566
+0.4372 ± 0.0239
+0.10
+0.1116 ± 0.0135
+0.2563 ± 0.0184
+0.7302 ± 0.0330
+0.3866 ± 0.0579
+0.3615 ± 0.0528
+0.4426 ± 0.0219
+0.20
+0.1120 ± 0.0132
+0.2567 ± 0.0190
+0.7293 ± 0.0288
+0.3922 ± 0.0562
+0.3585 ± 0.0577
+0.4527 ± 0.0278
+0.01
+0.5698 ± 0.1242
+0.5802 ± 0.0753
+0.5617 ± 0.0577
+0.5180 ± 0.0282
+0.5926 ± 0.0379
+0.6909 ± 0.0519
+0.02
+0.5672 ± 0.1192
+0.5796 ± 0.0713
+0.5628 ± 0.0637
+0.5310 ± 0.0230
+0.5894 ± 0.0407
+0.6907 ± 0.0564
+HER2ST
+0.05
+0.5669 ± 0.1207
+0.5763 ± 0.0711
+0.5677 ± 0.0627
+0.5602 ± 0.0243
+0.5955 ± 0.0339
+0.7036 ± 0.0475
+0.10
+0.5672 ± 0.1200
+0.5795 ± 0.0756
+0.5612 ± 0.0613
+0.5774 ± 0.0271
+0.5976 ± 0.0424
+0.6970 ± 0.0656
+0.20
+0.5693 ± 0.1237
+0.5791 ± 0.0734
+0.5579 ± 0.0667
+0.5813 ± 0.0249
+0.5942 ± 0.0393
+0.6921 ± 0.0531
+0.01
+0.4409 ± 0.1321
+0.5161 ± 0.1033
+0.5923 ± 0.0965
+0.4883 ± 0.1660
+0.5514 ± 0.1805
+0.8325 ± 0.0927
+0.02
+0.4380 ± 0.1303
+0.5158 ± 0.1043
+0.5938 ± 0.0943
+0.4973 ± 0.1700
+0.5571 ± 0.1748
+0.8308 ± 0.0972
+SCC
+0.05
+0.4410 ± 0.1309
+0.5140 ± 0.1004
+0.5954 ± 0.0977
+0.5275 ± 0.1705
+0.5590 ± 0.1742
+0.8488 ± 0.0890
+0.10
+0.4381 ± 0.1288
+0.5179 ± 0.0991
+0.5904 ± 0.0983
+0.5405 ± 0.1731
+0.5496 ± 0.1752
+0.8250 ± 0.0950
+0.20
+0.4392 ± 0.1276
+0.5180 ± 0.0978
+0.5905 ± 0.0985
+0.5655 ± 0.1661
+0.5490 ± 0.1751
+0.8320 ± 0.1003
+16
+
+
+Table S13. Numeric results underlying main-paper Figure 4. Each entry is a mean ± sample standard deviation over eight folds. The table
+uses the selected checkpoints and slide populations of the main-paper figure.
+ST-Net
+HER2ST
+SCC
+Method
+RSAspot
+RSAgene
+RSAspot
+RSAgene
+RSAspot
+RSAgene
+FEAST
+0.3513 ± 0.0566
+0.3537 ± 0.0241
+0.5765 ± 0.0357
+0.6661 ± 0.0507
+0.5518 ± 0.1691
+0.8089 ± 0.1041
+HEXST
+0.3504 ± 0.0641
+0.4288 ± 0.0576
+0.5862 ± 0.0438
+0.6972 ± 0.0598
+0.5243 ± 0.1709
+0.7992 ± 0.1189
+HiFusion
+0.2158 ± 0.0426
+0.3596 ± 0.0231
+0.4983 ± 0.0373
+0.6779 ± 0.0620
+0.4226 ± 0.2015
+0.8108 ± 0.0814
+FRECKLE
+0.3603 ± 0.0566
+0.4372 ± 0.0239
+0.5955 ± 0.0339
+0.7036 ± 0.0475
+0.5590 ± 0.1742
+0.8488 ± 0.0890
+E. Additional Visualizations
+E.1. Spatial expression maps
+Extending main-paper Figure 3, we show additional held-out
+slides for FASN and GNAS using the same visualization lay-
+out. These selected examples combine higher per-gene PCC
+with higher RSAspot for FRECKLE on shared measured
+spots, illustrating improved prediction accuracy and preser-
+vation of transcriptomic heterogeneity. Figure S1 presents
+the comparisons.
+E.2. Cross-PFM feature alignment
+Extending main-paper Figure 5, we compare raw CLS em-
+beddings with FRECKLE’s pre-context representations for
+UNI2-h, CONCH v1.5, KEEP, and Virchow. The selected
+slides show stronger correspondence between image-feature
+similarities and ground-truth inter-spot expression relation-
+ships across all four encoders, before global contextual ag-
+gregation. Figure S2 shows these comparisons.
+F. Complete Target-Gene Panels
+Following the 250-gene benchmark setting adopted by
+MERGE [6] and FEAST [10], we predict 250 target genes
+for each of ST-Net, HER2ST, and SCC. Tables S14, S15,
+and S16 list the target gene symbols in the exact column
+order of the released processed expression arrays used in our
+experiments. The same target matrices and gene ordering
+are used in our locally reproduced FEAST comparisons.
+17
+
+
+FASN
+WSI
+Ground Truth
+FEAST (0.5003)
+HEXST (0.5296)
+HiFusion (0.3470)
+FRECKLE (0.5463)
+GNAS
+WSI
+Ground Truth
+FEAST (0.6684)
+HEXST (0.6435)
+HiFusion (0.6160)
+FRECKLE (0.6897)
+RSAspot: FEAST 0.4825 | HEXST 0.4002 | HiFusion 0.3594 | FRECKLE 0.5303
+FASN
+WSI
+Ground Truth
+FEAST (0.4488)
+HEXST (0.4573)
+HiFusion (0.4207)
+FRECKLE (0.4723)
+GNAS
+WSI
+Ground Truth
+FEAST (0.4415)
+HEXST (0.4466)
+HiFusion (0.3500)
+FRECKLE (0.4699)
+RSAspot: FEAST 0.1483 | HEXST 0.1651 | HiFusion 0.1055 | FRECKLE 0.2092
+FASN
+WSI
+Ground Truth
+FEAST (0.6519)
+HEXST (0.6173)
+HiFusion (0.4134)
+FRECKLE (0.6667)
+GNAS
+WSI
+Ground Truth
+FEAST (0.6332)
+HEXST (0.6301)
+HiFusion (0.3640)
+FRECKLE (0.6481)
+RSAspot: FEAST 0.4600 | HEXST 0.4600 | HiFusion 0.2611 | FRECKLE 0.4883
+Figure S1. Additional qualitative comparisons of spatial expression for FASN and GNAS. Selected held-out slides from ST-Net
+and HER2ST are visualized using the same two-row, six-column layout as Figure 3 of the main paper. For each slide, panels show the
+H&E image, the SPCS-processed ground-truth expression, and predictions from FEAST, HEXST, HiFusion, and FRECKLE. Numbers in
+parentheses are per-slide gene-wise PCC values for the displayed gene, while the top line gives slide-level RSAspot calculated over all 250
+target genes. All four methods use the same measured-spot intersection for each slide. For each gene, the ground-truth and prediction panels
+share one display range, with linear normalization and a high-contrast viridis palette. Slides are selected because FRECKLE outperforms all
+three baselines in RSAspot and in both gene-wise PCC values.
+18
+
+
+FASN
+WSI
+Ground Truth
+FEAST (0.4519)
+HEXST (0.4730)
+HiFusion (0.4014)
+FRECKLE (0.5050)
+GNAS
+WSI
+Ground Truth
+FEAST (0.7815)
+HEXST (0.7463)
+HiFusion (0.6837)
+FRECKLE (0.7912)
+RSAspot: FEAST 0.6919 | HEXST 0.6095 | HiFusion 0.4925 | FRECKLE 0.7162
+FASN
+WSI
+Ground Truth
+FEAST (0.7178)
+HEXST (0.6979)
+HiFusion (0.6353)
+FRECKLE (0.7457)
+GNAS
+WSI
+Ground Truth
+FEAST (0.7702)
+HEXST (0.7928)
+HiFusion (0.7635)
+FRECKLE (0.8023)
+RSAspot: FEAST 0.6367 | HEXST 0.6537 | HiFusion 0.4720 | FRECKLE 0.6692
+FASN
+WSI
+Ground Truth
+FEAST (0.4932)
+HEXST (0.4811)
+HiFusion (0.1672)
+FRECKLE (0.5006)
+GNAS
+WSI
+Ground Truth
+FEAST (0.7537)
+HEXST (0.7068)
+HiFusion (0.7783)
+FRECKLE (0.7968)
+RSAspot: FEAST 0.6098 | HEXST 0.6192 | HiFusion 0.5292 | FRECKLE 0.6633
+FASN
+WSI
+Ground Truth
+FEAST (0.4299)
+HEXST (0.4564)
+HiFusion (0.3457)
+FRECKLE (0.4820)
+GNAS
+WSI
+Ground Truth
+FEAST (0.7197)
+HEXST (0.6882)
+HiFusion (0.5263)
+FRECKLE (0.7312)
+RSAspot: FEAST 0.3799 | HEXST 0.3839 | HiFusion 0.1280 | FRECKLE 0.3910
+19
+
+
+FASN
+WSI
+Ground Truth
+FEAST (0.6545)
+HEXST (0.5711)
+HiFusion (0.4288)
+FRECKLE (0.6615)
+GNAS
+WSI
+Ground Truth
+FEAST (0.7083)
+HEXST (0.5879)
+HiFusion (0.6222)
+FRECKLE (0.7290)
+RSAspot: FEAST 0.4648 | HEXST 0.4546 | HiFusion 0.2769 | FRECKLE 0.5061
+FASN
+WSI
+Ground Truth
+FEAST (0.8484)
+HEXST (0.8204)
+HiFusion (0.7051)
+FRECKLE (0.8549)
+GNAS
+WSI
+Ground Truth
+FEAST (0.8387)
+HEXST (0.8351)
+HiFusion (0.7512)
+FRECKLE (0.8485)
+RSAspot: FEAST 0.6902 | HEXST 0.6850 | HiFusion 0.5116 | FRECKLE 0.7046
+FASN
+WSI
+Ground Truth
+FEAST (0.5810)
+HEXST (0.5797)
+HiFusion (0.4706)
+FRECKLE (0.6010)
+GNAS
+WSI
+Ground Truth
+FEAST (0.4424)
+HEXST (0.4824)
+HiFusion (0.2028)
+FRECKLE (0.4880)
+RSAspot: FEAST 0.3319 | HEXST 0.3173 | HiFusion 0.3328 | FRECKLE 0.3506
+20
+
+
+FASN
+WSI
+Ground Truth
+FEAST (0.5998)
+HEXST (0.6232)
+HiFusion (0.4974)
+FRECKLE (0.6460)
+GNAS
+WSI
+Ground Truth
+FEAST (0.6744)
+HEXST (0.7026)
+HiFusion (0.6310)
+FRECKLE (0.7048)
+RSAspot: FEAST 0.5479 | HEXST 0.5827 | HiFusion 0.3798 | FRECKLE 0.6176
+FASN
+WSI
+Ground Truth
+FEAST (0.6519)
+HEXST (0.7051)
+HiFusion (0.6154)
+FRECKLE (0.7109)
+GNAS
+WSI
+Ground Truth
+FEAST (0.6389)
+HEXST (0.6913)
+HiFusion (0.6731)
+FRECKLE (0.7204)
+RSAspot: FEAST 0.4166 | HEXST 0.4034 | HiFusion 0.3196 | FRECKLE 0.4167
+21
+
+
+0.15
+0.5
+0.85
+0.6
+0.7
+0.8
+0.9
+1.0
+r = 0.237
+0.75
+0.9
+1.0
+r = 0.569
+0.65 0.8
+1.0
+r = 0.335
+0.7
+0.85
+1.0
+r = 0.609
+0.25
+0.6
+0.95
+r = 0.240
+0.7
+0.85
+1.0
+r = 0.590
+0.25
+0.6
+1.0
+r = 0.242
+0.7
+0.85
+1.0
+r = 0.586
+raw CLS
+UNI2-h
+FRECKLE
+embedding
+raw CLS
+CONCH v1.5
+FRECKLE
+embedding
+raw CLS
+KEEP
+FRECKLE
+embedding
+raw CLS
+Virchow
+FRECKLE
+embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+0.0
+0.45
+0.9
+0.4
+0.55
+0.7
+0.8
+0.95
+r = 0.030
+0.55
+0.8
+1.0
+r = 0.459
+0.65 0.8
+1.0
+r = 0.226
+0.7
+0.85
+1.0
+r = 0.485
+0.15
+0.55
+0.95
+r = −0.019
+0.65 0.8
+1.0
+r = 0.469
+0.1
+0.55
+1.0
+r = 0.168
+0.7
+0.85
+1.0
+r = 0.513
+raw CLS
+UNI2-h
+FRECKLE
+embedding
+raw CLS
+CONCH v1.5
+FRECKLE
+embedding
+raw CLS
+KEEP
+FRECKLE
+embedding
+raw CLS
+Virchow
+FRECKLE
+embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+0.1
+0.45
+0.85
+0.6
+0.7
+0.8
+0.9
+1.0
+r = 0.327
+0.7
+0.85
+1.0
+r = 0.571
+0.65 0.8
+1.0
+r = 0.283
+0.75
+0.9
+1.0
+r = 0.617
+0.25
+0.6
+0.95
+r = 0.259
+0.75
+0.9
+1.0
+r = 0.536
+0.15 0.55
+1.0
+r = 0.224
+0.75
+0.9
+1.0
+r = 0.530
+raw CLS
+UNI2-h
+FRECKLE
+embedding
+raw CLS
+CONCH v1.5
+FRECKLE
+embedding
+raw CLS
+KEEP
+FRECKLE
+embedding
+raw CLS
+Virchow
+FRECKLE
+embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+0.0
+0.45
+0.9
+0.4
+0.55
+0.7
+0.8
+0.95
+r = 0.116
+0.6
+0.8
+1.0
+r = 0.385
+0.6
+0.8
+1.0
+r = 0.147
+0.75
+0.9
+1.0
+r = 0.455
+0.1
+0.5
+0.95
+r = 0.092
+0.65 0.8
+1.0
+r = 0.422
+0.1
+0.55
+1.0
+r = 0.232
+0.65 0.8
+1.0
+r = 0.447
+raw CLS
+UNI2-h
+FRECKLE
+embedding
+raw CLS
+CONCH v1.5
+FRECKLE
+embedding
+raw CLS
+KEEP
+FRECKLE
+embedding
+raw CLS
+Virchow
+FRECKLE
+embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+0.1
+0.45
+0.85
+0.6
+0.7
+0.8
+0.9
+1.0
+r = 0.338
+0.7
+0.85
+1.0
+r = 0.550
+0.6
+0.8
+1.0
+r = 0.294
+0.75
+0.9
+1.0
+r = 0.569
+0.25
+0.6
+0.95
+r = 0.360
+0.75
+0.9
+1.0
+r = 0.581
+0.15 0.55
+1.0
+r = 0.350
+0.75
+0.9
+1.0
+r = 0.606
+raw CLS
+UNI2-h
+FRECKLE
+embedding
+raw CLS
+CONCH v1.5
+FRECKLE
+embedding
+raw CLS
+KEEP
+FRECKLE
+embedding
+raw CLS
+Virchow
+FRECKLE
+embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+Figure S2. Cross-PFM visualization of embedding–transcriptome alignment on additional held-out slides. For each slide, four pairs
+of scatter plots compare the raw CLS representation of UNI2-h, CONCH v1.5, KEEP, and Virchow with the corresponding FRECKLE
+pre-context representation. Each point denotes an unordered pair of original measured spots, with feature cosine similarity on the horizontal
+axis and ground-truth spot-expression Pearson correlation on the vertical axis. The coefficient r is computed over all valid spot pairs; scatter
+displays may be reproducibly subsampled for legibility. Within each slide, all panels share the same ground-truth spot-pair support and
+vertical scale, while horizontal ranges are adjusted to the feature-similarity distributions for display. Examples are selected to exhibit positive
+alignment gains across all four encoders.
+22
+
+
+0.1
+0.45
+0.85
+0.4
+0.55
+0.7
+0.8
+0.95
+r = 0.402
+0.7
+0.85
+1.0
+r = 0.593
+0.7
+0.85
+1.0
+r = 0.404
+0.7
+0.85
+1.0
+r = 0.612
+0.15
+0.5
+0.9
+r = 0.376
+0.75
+0.9
+1.0
+r = 0.557
+0.2
+0.6
+1.0
+r = 0.227
+0.75
+0.9
+1.0
+r = 0.531
+raw CLS
+UNI2-h
+FRECKLE
+embedding
+raw CLS
+CONCH v1.5
+FRECKLE
+embedding
+raw CLS
+KEEP
+FRECKLE
+embedding
+raw CLS
+Virchow
+FRECKLE
+embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+0.05
+0.45
+0.85
+-0.25
+0.0
+0.3
+0.55
+0.8
+r = 0.478
+0.25
+0.6
+0.95
+r = 0.656
+0.7
+0.85
+1.0
+r = 0.402
+0.3
+0.6
+0.95
+r = 0.669
+0.2
+0.55
+0.9
+r = 0.434
+0.3
+0.6
+0.95
+r = 0.636
+0.2
+0.6
+1.0
+r = 0.159
+0.4
+0.7
+1.0
+r = 0.598
+raw CLS
+UNI2-h
+FRECKLE
+embedding
+raw CLS
+CONCH v1.5
+FRECKLE
+embedding
+raw CLS
+KEEP
+FRECKLE
+embedding
+raw CLS
+Virchow
+FRECKLE
+embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+0.1
+0.45
+0.85
+0.4
+0.55
+0.7
+0.8
+0.95
+r = 0.320
+0.7
+0.85
+1.0
+r = 0.537
+0.7
+0.85
+1.0
+r = 0.366
+0.75
+0.9
+1.0
+r = 0.599
+0.2
+0.55
+0.9
+r = 0.358
+0.75
+0.9
+1.0
+r = 0.530
+0.2
+0.6
+1.0
+r = 0.160
+0.75
+0.9
+1.0
+r = 0.521
+raw CLS
+UNI2-h
+FRECKLE
+embedding
+raw CLS
+CONCH v1.5
+FRECKLE
+embedding
+raw CLS
+KEEP
+FRECKLE
+embedding
+raw CLS
+Virchow
+FRECKLE
+embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+-0.05 0.4
+0.9
+-0.35
+0.0
+0.35
+0.65
+1.0
+r = 0.371
+0.1
+0.55
+1.0
+r = 0.591
+0.5
+0.75
+1.0
+r = 0.305
+0.25
+0.6
+0.95
+r = 0.531
+0.0
+0.45
+0.9
+r = 0.388
+0.15
+0.55
+0.95
+r = 0.549
+0.0
+0.5
+1.0
+r = 0.296
+0.35
+0.7
+1.0
+r = 0.525
+raw CLS
+UNI2-h
+FRECKLE
+embedding
+raw CLS
+CONCH v1.5
+FRECKLE
+embedding
+raw CLS
+KEEP
+FRECKLE
+embedding
+raw CLS
+Virchow
+FRECKLE
+embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+-0.05 0.4
+0.9
+-0.6
+-0.2
+0.2
+0.6
+1.0
+r = 0.647
+0.15 0.55
+1.0
+r = 0.796
+0.5
+0.75
+1.0
+r = 0.599
+0.25
+0.6
+1.0
+r = 0.779
+0.0
+0.45
+0.9
+r = 0.610
+0.15
+0.55
+0.95
+r = 0.801
+0.0
+0.5
+1.0
+r = 0.563
+0.2
+0.6
+1.0
+r = 0.788
+raw CLS
+UNI2-h
+FRECKLE
+embedding
+raw CLS
+CONCH v1.5
+FRECKLE
+embedding
+raw CLS
+KEEP
+FRECKLE
+embedding
+raw CLS
+Virchow
+FRECKLE
+embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+23
+
+
+0.15
+0.5
+0.85
+-0.2
+0.05
+0.25
+0.5
+0.75
+r = 0.368
+0.4
+0.7
+1.0
+r = 0.526
+0.65 0.8
+1.0
+r = 0.245
+0.4
+0.7
+1.0
+r = 0.508
+0.25 0.55
+0.9
+r = 0.306
+0.45
+0.7
+0.95
+r = 0.438
+0.2
+0.6
+1.0
+r = 0.160
+0.5
+0.75
+1.0
+r = 0.436
+raw CLS
+UNI2-h
+FRECKLE
+embedding
+raw CLS
+CONCH v1.5
+FRECKLE
+embedding
+raw CLS
+KEEP
+FRECKLE
+embedding
+raw CLS
+Virchow
+FRECKLE
+embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+0.2
+0.55
+0.9
+-0.45
+-0.1
+0.25
+0.65
+1.0
+r = 0.461
+0.35
+0.7
+1.0
+r = 0.591
+0.65 0.8
+1.0
+r = 0.367
+0.3
+0.6
+0.95
+r = 0.570
+0.25
+0.6
+0.95
+r = 0.467
+0.35
+0.65
+0.95
+r = 0.599
+0.3
+0.65
+1.0
+r = 0.319
+0.4
+0.7
+1.0
+r = 0.590
+raw CLS
+UNI2-h
+FRECKLE
+embedding
+raw CLS
+CONCH v1.5
+FRECKLE
+embedding
+raw CLS
+KEEP
+FRECKLE
+embedding
+raw CLS
+Virchow
+FRECKLE
+embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+0.0
+0.45
+0.9
+-0.2
+0.1
+0.4
+0.7
+1.0
+r = 0.320
+0.3
+0.65
+1.0
+r = 0.494
+0.55
+0.8
+1.0
+r = 0.296
+0.4
+0.7
+1.0
+r = 0.425
+0.1
+0.5
+0.9
+r = 0.383
+0.3
+0.6
+0.95
+r = 0.543
+0.05
+0.5
+1.0
+r = 0.231
+0.4
+0.7
+1.0
+r = 0.420
+raw CLS
+UNI2-h
+FRECKLE
+embedding
+raw CLS
+CONCH v1.5
+FRECKLE
+embedding
+raw CLS
+KEEP
+FRECKLE
+embedding
+raw CLS
+Virchow
+FRECKLE
+embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+0.1
+0.45
+0.85
+-0.3
+-0.05
+0.2
+0.5
+0.75
+r = 0.418
+0.35
+0.7
+1.0
+r = 0.546
+0.6
+0.8
+1.0
+r = 0.317
+0.4
+0.7
+0.95
+r = 0.612
+0.2
+0.55
+0.9
+r = 0.397
+0.35
+0.65
+0.95
+r = 0.566
+0.25
+0.6
+1.0
+r = 0.220
+0.45
+0.75
+1.0
+r = 0.526
+raw CLS
+UNI2-h
+FRECKLE
+embedding
+raw CLS
+CONCH v1.5
+FRECKLE
+embedding
+raw CLS
+KEEP
+FRECKLE
+embedding
+raw CLS
+Virchow
+FRECKLE
+embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+0.05 0.45
+0.9
+0.55
+0.65
+0.75
+0.85
+0.95
+r = 0.460
+0.75
+0.9
+1.0
+r = 0.590
+0.6
+0.8
+1.0
+r = 0.407
+0.75
+0.9
+1.0
+r = 0.544
+0.1
+0.5
+0.95
+r = 0.431
+0.75
+0.9
+1.0
+r = 0.557
+0.1
+0.55
+1.0
+r = 0.342
+0.75
+0.9
+1.0
+r = 0.520
+raw CLS
+UNI2-h
+FRECKLE
+embedding
+raw CLS
+CONCH v1.5
+FRECKLE
+embedding
+raw CLS
+KEEP
+FRECKLE
+embedding
+raw CLS
+Virchow
+FRECKLE
+embedding
+Spot-pair feature cosine similarity
+Spot-pair PCC of GT expression
+24
+
+
+Table S14. The 250 target genes for ST-Net, listed in the column order of the processed expression targets used in our experiments.
+Index
+Gene
+Index
+Gene
+Index
+Gene
+Index
+Gene
+Index
+Gene
+1
+RPS3
+51
+RPL11
+101
+SYNGR2
+151
+TIMP1
+201
+ZNF90
+2
+IGLL5
+52
+P4HB
+102
+PPP1CA
+152
+H1-10
+202
+C12orf57
+3
+RPLP1
+53
+RPS6
+103
+HLA-E
+153
+RPS23
+203
+TLE5
+4
+TFF3
+54
+CST3
+104
+TAGLN
+154
+COX8A
+204
+SEC61A1
+5
+RPS18
+55
+FTH1
+105
+RPL9
+155
+KRT8
+205
+SDC1
+6
+GAPDH
+56
+RPS4X
+106
+CD63
+156
+LY6E
+206
+PLD3
+7
+TMSB10
+57
+SSR4
+107
+RPS3A
+157
+ENO1
+207
+SPDEF
+8
+RPLP2
+58
+RPL30
+108
+LGALS3BP
+158
+GRN
+208
+ARHGDIA
+9
+RPS14
+59
+ERBB2
+109
+IGFBP2
+159
+PTPRF
+209
+IFI6
+10
+RPL37A
+60
+APOE
+110
+BST2
+160
+RPL7
+210
+LAPTM5
+11
+RPS19
+61
+AZGP1
+111
+TPT1
+161
+UBB
+211
+RPL41
+12
+RPL28
+62
+RPL3
+112
+EDF1
+162
+BSG
+212
+CLU
+13
+KRT19
+63
+COX6C
+113
+RPS25
+163
+ELOB
+213
+GNAI2
+14
+RPL8
+64
+HLA-C
+114
+ATP6V0B
+164
+COX6B1
+214
+PFDN5
+15
+RPL13
+65
+FAU
+115
+TAPBP
+165
+TMSB4X
+215
+RPL39
+16
+RPL19
+66
+RPS9
+116
+GRINA
+166
+C1QA
+216
+SSR2
+17
+ACTB
+67
+EEF2
+117
+XBP1
+167
+PRSS8
+217
+COX4I1
+18
+RPL36
+68
+B2M
+118
+S100A11
+168
+RPL5
+218
+RHOC
+19
+RPL18A
+69
+RPS5
+119
+NBEAL1
+169
+UQCR11
+219
+JUP
+20
+RPL35
+70
+RPL12
+120
+AEBP1
+170
+RPS7
+220
+EIF4G1
+21
+RPL18
+71
+ACTG1
+121
+CCND1
+171
+A2M
+221
+FXYD3
+22
+RPS2
+72
+RPS27A
+122
+OAZ1
+172
+RPS15A
+222
+TSPO
+23
+RPS12
+73
+RPL37
+123
+RPL14
+173
+VIM
+223
+UQCRQ
+24
+RPS21
+74
+RPL23
+124
+TAGLN2
+174
+S100A6
+224
+COL1A2
+25
+RACK1
+75
+HLA-A
+125
+FN1
+175
+NDUFA11
+225
+RPL10A
+26
+RPL13A
+76
+RPL31
+126
+PPDPF
+176
+PSMD3
+226
+S100A8
+27
+CTSD
+77
+RPL29
+127
+BCAP31
+177
+EVL
+227
+SELENOW
+28
+FTL
+78
+RPL7A
+128
+IFITM3
+178
+APOC1
+228
+TPI1
+29
+PFN1
+79
+IFI27
+129
+PRDX1
+179
+H3-3B
+229
+ATP5MC2
+30
+MGP
+80
+PABPC1
+130
+BGN
+180
+ATP5F1E
+230
+PTMS
+31
+RPS15
+81
+CD74
+131
+GNAS
+181
+PLXNB2
+231
+IGFBP5
+32
+RPS11
+82
+BEST1
+132
+PTMA
+182
+MYL9
+232
+LGALS1
+33
+RPS16
+83
+RPL32
+133
+UBC
+183
+TUBA1B
+233
+SPINT2
+34
+HLA-B
+84
+FASN
+134
+MZT2A
+184
+CTSB
+234
+RPSA
+35
+UBA52
+85
+S100A9
+135
+SLC25A6
+185
+ISG15
+235
+GSTP1
+36
+NHERF1
+86
+GPX4
+136
+RPS20
+186
+FLNA
+236
+CHCHD2
+37
+RPS17
+87
+RPL15
+137
+HSP90AB1
+187
+RPS13
+237
+EIF5A
+38
+PSAP
+88
+RPL27
+138
+RPS10
+188
+NDUFB9
+238
+COX5B
+39
+RPLP0
+89
+MZT2B
+139
+MYL6
+189
+EIF4A1
+239
+ATG10
+40
+SERF2
+90
+RPL23A
+140
+CLDN3
+190
+POLR2L
+240
+RPL6
+41
+RPS27
+91
+HSPB1
+141
+ATP6AP1
+191
+CYBA
+241
+EEF1A1
+42
+RPS8
+92
+MALAT1
+142
+PRDX2
+192
+CRIP2
+242
+CAPNS1
+43
+RPL27A
+93
+RPS24
+143
+RPL24
+193
+EEF1D
+243
+LMAN2
+44
+MUC1
+94
+COL1A1
+144
+GNB2
+194
+ATP1A1
+244
+UBE2M
+45
+RPS28
+95
+C4B
+145
+RPL34
+195
+ELF3
+245
+SPARC
+46
+H2AJ
+96
+KRT18
+146
+RPL4
+196
+TUFM
+246
+EIF3C
+47
+RPL10
+97
+CFL1
+147
+LMNA
+197
+SH3BGRL3
+247
+GAS5
+48
+CALR
+98
+CD81
+148
+NDUFA13
+198
+STARD10
+248
+TUBB
+49
+RPS29
+99
+ALDOA
+149
+HLA-DRA
+199
+C3
+249
+ACTN4
+50
+RPL38
+100
+RPL35A
+150
+SNHG25
+200
+GUK1
+250
+IGFBP4
+25
+
+
+Table S15. The 250 target genes for HER2ST, listed in the column order of the processed expression targets used in our experiments.
+Index
+Gene
+Index
+Gene
+Index
+Gene
+Index
+Gene
+Index
+Gene
+1
+IGKC
+51
+COL1A2
+101
+PLD3
+151
+LASP1
+201
+PEBP1
+2
+TMSB10
+52
+PHB
+102
+ADAM15
+152
+CD99
+202
+COPS9
+3
+ERBB2
+53
+TAGLN2
+103
+C1QA
+153
+COL6A2
+203
+ATP5G2
+4
+IGHG3
+54
+HLA-E
+104
+AES
+154
+H1FX
+204
+ATP6AP1
+5
+IGLC2
+55
+HLA-C
+105
+TSPO
+155
+RALY
+205
+MYH9
+6
+IGHA1
+56
+KRT7
+106
+MLLT6
+156
+UBE2M
+206
+LSM4
+7
+GAPDH
+57
+CD63
+107
+TAPBP
+157
+SPARC
+207
+COX8A
+8
+ACTB
+58
+SYNGR2
+108
+SCAND1
+158
+ATG10
+208
+UQCR11
+9
+IGLC3
+59
+STARD3
+109
+ATP1A1
+159
+HSP90AB1
+209
+ATP5B
+10
+IGHM
+60
+PABPC1
+110
+CD81
+160
+ORMDL3
+210
+DHCR24
+11
+SERF2
+61
+GPX4
+111
+SEC61A1
+161
+LMAN2
+211
+PTBP1
+12
+PSMB3
+62
+GRB7
+112
+CLDN3
+162
+CHCHD2
+212
+EIF3B
+13
+PFN1
+63
+SLC25A6
+113
+PPDPF
+163
+COX7C
+213
+NDUFA3
+14
+ACTG1
+64
+AEBP1
+114
+S100A14
+164
+ARHGDIA
+214
+FKBP2
+15
+KRT19
+65
+GNAS
+115
+BGN
+165
+VMP1
+215
+MMACHC
+16
+RACK1
+66
+NDUFB9
+116
+C3
+166
+UBC
+216
+RABAC1
+17
+MUCL1
+67
+EDF1
+117
+MZT2B
+167
+IGFBP2
+217
+ISG15
+18
+CISD3
+68
+CRIP2
+118
+S100A8
+168
+COPE
+218
+PTMA
+19
+APOE
+69
+DDX5
+119
+MDK
+169
+NUPR1
+219
+RRBP1
+20
+MIEN1
+70
+OAZ1
+120
+PFDN5
+170
+PERP
+220
+POSTN
+21
+SSR4
+71
+EIF4G1
+121
+H2AFJ
+171
+KRT81
+221
+C1QB
+22
+CALR
+72
+LMNA
+122
+SH3BGRL3
+172
+PPP1R1B
+222
+BCAP31
+23
+PSAP
+73
+GNB2
+123
+ENO1
+173
+LGALS3BP
+223
+PSMB4
+24
+CTSD
+74
+CST3
+124
+XBP1
+174
+SSR2
+224
+LAPTM4A
+25
+FTL
+75
+PCGF2
+125
+CYBA
+175
+KIAA0100
+225
+INTS1
+26
+FTH1
+76
+SDC1
+126
+COX6B1
+176
+MYL9
+226
+FNBP1L
+27
+TPT1
+77
+S100A11
+127
+TRAF4
+177
+CIB1
+227
+JTB
+28
+PTPRF
+78
+PRDX1
+128
+CD24
+178
+IDH2
+228
+NBL1
+29
+UBA52
+79
+GRINA
+129
+PRSS8
+179
+STARD10
+229
+HM13
+30
+P4HB
+80
+ATP6V0B
+130
+MMP14
+180
+LGALS1
+230
+SLC2A4RG
+31
+BEST1
+81
+TFF3
+131
+MUC1
+181
+COX6C
+231
+ROMO1
+32
+HLA-B
+82
+HLA-DRA
+132
+VIM
+182
+GRN
+232
+SERINC2
+33
+FAU
+83
+EEF1D
+133
+MIDN
+183
+MAPKAPK2
+233
+NDUFA11
+34
+SLC9A3R1
+84
+AZGP1
+134
+SPINT2
+184
+GNAI2
+234
+RHOC
+35
+FN1
+85
+PPP1CA
+135
+BST2
+185
+KDELR1
+235
+TXNIP
+36
+COL1A1
+86
+FLNA
+136
+TIMP1
+186
+COL18A1
+236
+TYMP
+37
+EEF2
+87
+COL3A1
+137
+GUK1
+187
+UQCRQ
+237
+NACA
+38
+IGHG4
+88
+ATP5E
+138
+ACTN4
+188
+COX5B
+238
+HSP90B1
+39
+CALML5
+89
+SPDEF
+139
+CTSB
+189
+ELOVL1
+239
+SNRPB
+40
+CD74
+90
+AP000769.1
+140
+COX4I1
+190
+CHPF
+240
+PFKL
+41
+B2M
+91
+ALDOA
+141
+CCT3
+191
+CLDN4
+241
+VCP
+42
+FASN
+92
+PLXNB2
+142
+HNRNPA2B1
+192
+C12orf57
+242
+ERGIC1
+43
+S100A9
+93
+TAGLN
+143
+SEPW1
+193
+LGALS3
+243
+NUCKS1
+44
+MGP
+94
+TUBA1B
+144
+LY6E
+194
+HSP90AA1
+244
+PSMD8
+45
+CFL1
+95
+APOC1
+145
+SCD
+195
+JUP
+245
+CALM2
+46
+PSMD3
+96
+PRRC2A
+146
+HSPB1
+196
+A2M
+246
+AP2S1
+47
+IGHG1
+97
+LAPTM5
+147
+EIF4G2
+197
+NDUFB7
+247
+DBI
+48
+HLA-A
+98
+PTMS
+148
+BSG
+198
+PGAP3
+248
+C4orf48
+49
+S100A6
+99
+KRT18
+149
+ZYX
+199
+HSPA8
+249
+SDF4
+50
+MYL6
+100
+IFI27
+150
+TUBB
+200
+TCEB2
+250
+TPI1
+26
+
+
+Table S16. The 250 target genes for SCC, listed in the column order of the processed expression targets used in our experiments.
+Index
+Gene
+Index
+Gene
+Index
+Gene
+Index
+Gene
+Index
+Gene
+1
+S100A8
+51
+MT-CYB
+101
+CALML5
+151
+RPL14
+201
+KLK7
+2
+KRT6A
+52
+RPL11
+102
+YWHAZ
+152
+UBC
+202
+CALM1
+3
+KRT14
+53
+RPL27A
+103
+RPL6
+153
+RPL5
+203
+GNAS
+4
+S100A9
+54
+RPL28
+104
+TMSB4X
+154
+CD44
+204
+DYNLL1
+5
+KRT5
+55
+MT-ND1
+105
+RPS23
+155
+AHNAK
+205
+FLG
+6
+KRT6B
+56
+RPS27
+106
+RPL12
+156
+RPL21
+206
+FLNA
+7
+KRT16
+57
+RPL32
+107
+S100A14
+157
+DSC3
+207
+DST
+8
+KRT6C
+58
+CSTA
+108
+RPS4X
+158
+CNFN
+208
+SLC2A1
+9
+KRT17
+59
+RPL34
+109
+UBA52
+159
+CD24
+209
+PSAP
+10
+MT-CO3
+60
+RPL31
+110
+SLPI
+160
+CFL1
+210
+EIF4G2
+11
+S100A7
+61
+COL1A2
+111
+PKP1
+161
+COL17A1
+211
+EEF1B2
+12
+MT-CO2
+62
+RPL8
+112
+RPL38
+162
+HSP90AA1
+212
+FGFBP1
+13
+SFN
+63
+SBSN
+113
+HLA-A
+163
+RPS16
+213
+LGALS1
+14
+S100A2
+64
+TMSB10
+114
+RPS13
+164
+PKM
+214
+ITGA6
+15
+MT-CO1
+65
+ENO1
+115
+LY6D
+165
+NACA
+215
+MYL12B
+16
+ACTB
+66
+RPS14
+116
+RPL24
+166
+RPS5
+216
+TPI1
+17
+PERP
+67
+RPL36
+117
+ATP1B3
+167
+ALDOA
+217
+RPL10A
+18
+SPRR1B
+68
+SPRR2A
+118
+MYL6
+168
+H3F3B
+218
+TMEM45A
+19
+KRT10
+69
+RPL39
+119
+GJB6
+169
+S100A16
+219
+BTF3
+20
+KRT1
+70
+GSTP1
+120
+S100A6
+170
+TAGLN2
+220
+DSTN
+21
+EEF1A1
+71
+RPS27A
+121
+HSPB1
+171
+HLA-C
+221
+RTN4
+22
+RPLP1
+72
+JUP
+122
+RPL18
+172
+TRIM29
+222
+HNRNPA2B1
+23
+LGALS7B
+73
+RPS19
+123
+MT-ND2
+173
+LYPD3
+223
+LAD1
+24
+LGALS7
+74
+RPL37
+124
+SDC1
+174
+FAU
+224
+ATP1A1
+25
+COL1A1
+75
+RPL27
+125
+IVL
+175
+LMNA
+225
+SERPINB3
+26
+FABP5
+76
+RPL3
+126
+FTL
+176
+SPINK5
+226
+PRDX1
+27
+RPS12
+77
+RPS29
+127
+RPS3A
+177
+SPRR2E
+227
+COL6A1
+28
+HLA-B
+78
+COL3A1
+128
+RPL10
+178
+RPL22
+228
+ATP5E
+29
+MT-ND4
+79
+RPS11
+129
+RPS15A
+179
+KRT2
+229
+PPDPF
+30
+RPLP2
+80
+CSTB
+130
+PI3
+180
+CST3
+230
+TYMP
+31
+ACTG1
+81
+RPL9
+131
+RPL18A
+181
+DSG3
+231
+CD63
+32
+GJB2
+82
+RACK1
+132
+S100A10
+182
+CLCA2
+232
+EIF5A
+33
+B2M
+83
+ANXA2
+133
+RPS7
+183
+RPSA
+233
+YWHAQ
+34
+TPT1
+84
+RPL7A
+134
+S100A7A
+184
+DSG1
+234
+PGK1
+35
+RPL13
+85
+RPL23
+135
+RPL29
+185
+RPS9
+235
+HLA-E
+36
+MT-ATP6
+86
+RPL19
+136
+RPL26
+186
+NDRG1
+236
+IFITM3
+37
+RPS24
+87
+S100A11
+137
+RPL41
+187
+AC090498.1
+237
+RPS26
+38
+PFN1
+88
+RPS2
+138
+RPL4
+188
+GRN
+238
+IGFBP4
+39
+KRTDAP
+89
+RPS28
+139
+RPL7
+189
+TXN
+239
+OAZ1
+40
+RPS6
+90
+EEF2
+140
+SPARC
+190
+HSPA8
+240
+NPM1
+41
+DMKN
+91
+ANXA1
+141
+VIM
+191
+TGFBI
+241
+LCE3D
+42
+RPLP0
+92
+CD74
+142
+PTMA
+192
+CTSB
+242
+FXYD3
+43
+MT-ND3
+93
+PABPC1
+143
+RPS20
+193
+SPRR2D
+243
+MT2A
+44
+RPL37A
+94
+LDHA
+144
+MMP1
+194
+HLA-DRA
+244
+COL6A2
+45
+DSP
+95
+RPS3
+145
+SH3BGRL3
+195
+ACTN4
+245
+POLR2L
+46
+CXCL14
+96
+RPL35A
+146
+RPL15
+196
+RPS21
+246
+CD59
+47
+RPS18
+97
+DSC2
+147
+MYH9
+197
+EIF1
+247
+HNRNPK
+48
+RPS17
+98
+AQP3
+148
+GJA1
+198
+CTSD
+248
+RPL35
+49
+RPS8
+99
+RPS25
+149
+ITM2B
+199
+ARPC2
+249
+TMBIM6
+50
+RPL13A
+100
+IFI27
+150
+PPIA
+200
+CALML3
+250
+HSP90AB1
+27

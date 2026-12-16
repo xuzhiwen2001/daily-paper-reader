@@ -1,0 +1,2481 @@
+Title: Using multi-agent reinforcement learning to infer virtual cell models representing cell dynamics and interactions with CellTRIP
+
+URL Source: https://www.biorxiv.org/content/10.1101/2025.11.21.689815v2.full.pdf
+
+Number of Pages: 25
+
+Markdown Content:
+Using Multi-Agent Reinforcement Learning to Infer Virtual Cell Models Representing Cell 1
+
+Dynamics and Interactions with CellTRIP 2
+
+Noah Cohen Kalafut 1,2, , Chenfeng He 1,3, , Jie Sheng 1,3, , Pramod Bharadwaj Chandrashekar 1,3, , Jerome 3
+
+Choi 1,4, , and Daifeng Wang 1,2,3,*, 4
+
+> 1
+
+Waisman Center, University of Wisconsin-Madison, Madison, WI, USA 5
+
+> 2
+
+Department of Computer Sciences, University of Wisconsin-Madison, Madison, WI, USA 6
+
+> 3
+
+Department of Biostatistics and Medical Informatics, University of Wisconsin-Madison, Madison, WI, USA 7
+
+> 4
+
+Department of Population Health Sciences, University of Wisconsin-Madison, Madison, WI, USA 8
+
+> *
+
+Corresponding Author, daifeng.wang@wisc.edu 9
+
+1 Abstract 10 
+
+Cells and cell environments are highly dynamic. Recent single-cell-scale gene expression data capture changes 11 
+
+across conditions, temporally or spatially. Emerging approaches like virtual cells use these datasets to learn 12 
+
+useful representations of individual cells, but their representations are typically static and overlook underlying 13 
+
+cell dynamics. To address this, we developed CellTRIP, a multi-agent reinforcement learning method that infers 14 
+
+a virtual cell model to simulate the cell dynamics underlying single-cell data. It models cells as individual agents 15 
+
+in a reinforcement learning environment, optimized through self-attention and targeted rewards. We applied 16 
+
+and benchmarked CellTRIP on simulated and real gene expression datasets, including predicting developmental 17 
+
+gene expression changes after drug treatment in cancer cells and performing spatiotemporal reconstruction 18 
+
+of Drosophila embryonic development, demonstrating its outperformance and broad applicability. Interactive 19 
+
+manipulation of CellTRIP environments, including in-silico perturbation, can also be used to prioritize genes 20 
+
+relevant to spatial and temporal dynamics at the single-cell level. 21 
+
+2 Main Text 22 
+
+2.1 Introduction 23 
+
+Single cells continually interact and establish a cell environment to coordinate many key biological processes, 24 
+
+such as development and disease progression. For example, within tissue microenvironments, cells develop 25 
+
+along different lineages and migrate to specific regions during maturation of cell types, such as T cell lin- 26 
+
+eages 1. Furthermore, gene expression, a key single-cell-level mechanism to determine cellular function, can 27 
+
+be controlled by intracellular gene regulation and through intercellular molecular interactions with neighboring 28 
+
+cells 2,3 . These interactions are dynamic, developing the cell environment to drive specific biological processes. 29 
+
+These environments are sensitive to small perturbations. Varying conditions can lead to heterogeneous func- 30 
+
+tional outcomes. For example, inter-individual variance in tumor immune microenvironments can dictate 31 
+
+responsiveness to chemo-immunotherapy 4. Characterizing these environments is critical to understanding a 32 
+
+wide range of developmental, pathological, and embryonic processes, among others. 33 
+
+Next-generation sequencing techniques enable measurement of genome-wide molecular activities, includ- 34 
+
+ing gene expression, especially at the single-cell level 5. Many of those datasets can also provide dynamic 35 
+
+information, including spatial positioning 6 and temporal annotation 7,8 . Typically, these sequencing-based 36 
+
+measurements are limited to one or a few time points over the course of a particular biological process. 37 
+
+This temporal scarcity challenges a deeper understanding of dynamic interactions within the cell environ- 38 
+
+ment governing many biological processes, including developmental trajectories and perturbation outcomes. 39 
+
+Some recent single-cell datasets can contain time-dependent information, such as for cell maturity and dis- 40 
+
+ease progression. Thus, many trajectory inference methods have been developed to computationally learn 41 
+
+dynamic patterns of single cells using these datasets. For example, moscot 9 uses optimal transport across 42 
+
+multimodalities to recover cell developmental trajectories from time-series and spatial data. Other methods 43 
+
+like URD 10 and STREAM 11 recover gene expression changes along cell developmental timepoints. None of 44 
+
+these methods, however, focus on modeling underlying dynamic cell-cell interactions and cellular behaviors, 45 
+
+and are therefore unable to characterize the cell environment. 46 
+
+Reinforcement learning (RL) 12 , a machine learning approach for modeling agent-environment interactions 47 
+
+and discovering optimal strategies through interaction, has been widely applied across many fields, including 48 
+
+robotics 13,14 , DNA and protein sequence design 15 , and manufacturing 16 . Broadly speaking, RL seeks to 49 
+
+train decision-making agents to optimize a reward function through interaction with a given environment. 50 
+
+This optimization is performed through repeated trial-and-error, reinforcing behaviors that lead to positive 51 
+
+outcomes. One of the most prevalent and flexible RL approaches is Proximal Policy Optimization (PPO). 52 
+
+1
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+PPO was developed as an efficient objective function and training procedure that uses several user-adjustable 53 
+
+parameters to efficiently reinforce model behaviors that increase a reward value 17 . A typical cellular process 54 
+
+may have effects across long time horizons, which lends itself perfectly to RL. In particular, cells can be 55 
+
+represented as agents that interact in an unseen cell environment. For example, reinforcement learning 56 
+
+has been applied to modeling cell movement and division and validated related pathways during embryonic 57 
+
+development of C elegans 18 . Some RL-based methods have started to analyze single-cell data, including 58 
+
+scRL 19 , which uses an actor-critic architecture to predict cell fate under disease, development, and gene- 59 
+
+knockdown conditions. CNRein 20 also uses single-cell data to infer realistic copy number aberrations by 60 
+
+inferring a cancer evolutionary model for individual patients. However, neither method models the underlying 61 
+
+cell environment or incorporates dynamic information. Existing alternatives often work best with smooth 62 
+
+trajectories, such as Neural ODEs 21 , or require additional formulation unnecessary for smaller state spaces, as 63 
+
+in energy-based methods 22 . RL iterates simulations in a stepwise manner, allowing for highly nonlinear state 64 
+
+transitions while maintaining continuity. Despite its potential, RL has not been widely applied to general 65 
+
+analysis of emerging large-scale single-cell data, which is readily available and can provide useful dynamic 66 
+
+information from the cell environment under many temporal and spatial conditions. 67 
+
+To address this, we developed CellTRIP (Figure 1), a multi-agent reinforcement learning method to 68 
+
+infer a scalable and interactive environment of virtual cell models that can be manipulated at the gene or 69 
+
+cell level. In particular, CellTRIP operates in fixed time intervals, allowing users to perturb simulations 70 
+
+at any point. This interactivity can be used to perform spatial or temporal imputation, predict in-silico 71 
+
+perturbation using single-cell data in both time and space domains, and recover missing cell developmental 72 
+
+stages. We additionally provide a mapping methodology to estimate biological timepoints over the course of 73 
+
+simulation. Particularly, CellTRIP utilizes PPO combined with generalized advantage estimation 23 , PopArt 24 , 74 
+
+and well-known optimizations 25,26 . We show that CellTRIP (1) outperforms existing methods for recovering 75 
+
+developmental trajectories on simulation data 27 , (2) imputes spatial transcriptomics data from the mouse 76 
+
+cortex 28,29 , (3) predicts the effects of gene knockdown on drug perturbation datasets from cancer cell lines 7, 77 
+
+and (4) recovers spatiotemporal cell organization of developmental stages and infers development and tissue- 78 
+
+specific genes during Drosophila embryonic and larval development 8. CellTRIP is open source as a general 79 
+
+tool and available at github.com/daifengwanglab/CellTRIP . 80 
+
+Figure 1: CellTRIP model overview. CellTRIP uses multi-agent reinforcement learning techniques to infer environments of virtual cell models from static biological data for spatiotemporal imputation and perturbation prediction. The model learns to optimally construct environment spaces to maximize data retention from source modalities. Retention quality and reliability are communicated to the model through environmental rewards, while the model can interact with the environment by imparting forces on each cell, independently. A residual self-attention module is utilized cell and neighbor embeddings to determine the velocity changes of each cell from one timestep to another. After training, the model can be used in various environments for spatiotemporal imputation, to simulate cell development, or for perturbation prediction. 2
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+2.2 Results 81 
+
+2.2.1 Recapitulating cellular dynamic processes simulated by gene regulatory networks and stochas- 82 
+
+tic models 83 
+
+To showcase the ability of CellTRIP to recover cell state developmental genes and trajectories, we generated 84 
+
+1,500 simulation cells with 2,400 gene and protein expression features each using Dyngen 27 . The data consists 85 
+
+of cells at seven distinct stages in development (Figure 2a). Possible developmental paths bifurcate twice, 86 
+
+ending at one of three terminal cell states. More details can be found in Section 3.6.1. 87 
+
+We began by examining the per-modality reconstructions from CellTRIP, which were predicted from a 88 
+
+common environment space after it reached steady state. Comparing CellTRIP reconstructions to a baseline 89 
+
+autoencoder, principal component analysis (PCA), JAMIE 30 , and scScope 31 , we observed that CellTRIP 90 
+
+has the best gene expression pairwise mean squared error (MSE) of 244 .083 ± 31 .148 , closely followed by 91 
+
+scScope at 251 .946 ± 20 .350 , and the highest label-transfer accuracy ( 0.208 ± 0.028 , Figure 2b). We note 92 
+
+that CellTRIP is generally consistent across all five trained models, reflected by small confidence intervals, 93 
+
+suggesting that CellTRIP is able to learn consistent representations from varying training seeds. We see that 94 
+
+cell trajectories are distinct in the CellTRIP-reconstructed UMAPs and match the ground-truth simulation 95 
+
+data closely (Figure 2c). In particular, cell state lineages match the ground-truth developmental tree. 96 
+
+After accurately reconstructing gene and protein expression modalities, we performed in-silico knockdown 97 
+
+of individual transcription factors (TFs) per module, finding that we were able to accurately match expected 98 
+
+gene effect size trends from the ground truth data (Figure 2d). Specifically, we chose one module from each 99 
+
+cell state and used the mean environment space gene effect sizes from the TF knockdowns to generate a 100 
+
+heatmap of module downstream effects across trajectories and cell states. We observed greater gene effect 101 
+
+sizes in cells at later stages of development. Moreover, the magnitude of the gene effect sizes tended to 102 
+
+increase with the lineage distance between cell states. The resultant gene effect size patterns also matched 103 
+
+the expected trends from the ground-truth data, meaning that child cell states were the most affected. Similar 104 
+
+patterns are also seen across all modules (Supplementary Figure 1). 105 
+
+Looking into module C8 in particular, performing knockdown of all TFs simultaneously caused large 106 
+
+expression changes in differentiated cell states (Figure 2e). Interestingly, some terminal cell states were less 107 
+
+affected towards the end of their development. Namely, terminal cell states originating from cell state D 108 
+
+(meaning, cell states E and F), itself a child of cell state C, seemingly exhibit gene expression changes of lower 109 
+
+magnitude than those with closer lineage to cell state C (meaning, cell state G). Looking at individual TF 110 
+
+knockdowns for module C8 , we observe the gene effect size increasing as the cells developed further from cell 111 
+
+state C, indicating a deviating developmental trajectory caused by TF knockdown. Knockdown of modules 112 
+
+corresponding to a terminal state results in the expected isolated effect, as can be seen from the knockdown 113 
+
+of modules G2 or F1 , consisting of only one TF each (Figure 2f, Supplementary Figure 2). 114 
+
+2.2.2 Imputing spatial organization of mouse cortical cells 115 
+
+To demonstrate the ability of CellTRIP to impute single-cell spatial coordinates from gene expression, we 116 
+
+trained a CellTRIP model on Visium gene expression data from 1,075 spatially-resolved cells from the adult 117 
+
+mouse frontal cortex across six cortical layers 28,32 . As independent validation, we imputed the spatial coor- 118 
+
+dinates of 4,785 cells from an independent scRNA-seq dataset in the adult mouse frontal cortex 29 . We also 119 
+
+used smFISH data, consisting of 2,360 cells, from the primary visual cortex 33,34 to provide additional per-layer 120 
+
+reference cell type proportions. More details can be found in Section 3.6.2. 121 
+
+We compared several mapping-based spot assignment methods with CellTRIP. We note that CellTRIP has 122 
+
+several key distinctions from these methods, including being a regression model which computes spatial coor- 123 
+
+dinates directly from gene expression, rather than choosing from a list of known spot positions. CellTREK 32 124 
+
+and Cytospace 35 also have additional cell filtering methodologies, with CellTREK predicting 3,899 possible 125 
+
+coordinates for 2,347 validation cells and Cytospace predicting assigning exactly 1,075 unique validation cells 126 
+
+to the 1,075 spatially-resolved training cells. CellTRIP imputed spatial coordinates match the shape of the 127 
+
+observed training data, overcoming the main challenge of imputing spatial coordinates directly (Figure 3a). 128 
+
+When evaluating cell type distributions by cortical layer, we observe that CellTRIP has comparable perfor- 129 
+
+mance to all other methods and mimics cell type enrichments (Section 3.6.2) from the reference dataset 130 
+
+closely (Figure 3b, Supplementary Figure 3). CellTRIP outperforms other methods when classifying L5 PT 131 
+
+and L6b cell types as layers 5 and 6b, respectively. In particular, CellTRIP achieves the highest area under 132 
+
+the receiver operating characteristic curve (AUROC) on single-layer classifiers for layers L5 and L6b (Supple- 133 
+
+mentary Figure 4). Layer L6b has traditionally been difficult to identify and analyze given its relatively thin 134 
+
+width, heterogeneous cell distributions, and lack of agreed-upon marker genes 36 . We define a layer score for 135 
+
+3
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+Figure 2: Gene prioritization and knockdown on simulation data generated from gene regulatory networks and stochastic models. a. Ground-truth developmental module progression (Left) and cell state developmental tree (Right) from data generated using Dyngen 27 , shaded by cell state. Red and blue arrows indicate positive and negative regulatory effects, respectively. b. Label transfer accuracy (x-axis) and pairwise MSE (y-axis) for CellTRIP and comparable method reconstructions of gene expression, limited to 32 dimensions (See Section 3.6.1). Lines on each axis indicate 95% confidence intervals over 5 runs with varying random seeds. 
+
+c. UMAP of CellTRIP-reconstructed (Top) and ground-truth simulated (bottom) gene expression (Left) and protein expression (Right), colored by cell trajectory. d. Heatmap of mean CellTRIP-predicted gene effect sizes in environment space by cell trajectory (x-axis) and module (y-axis). Dots and lines indicate ground-truth developmental paths from (a), while red outlines indicate expected regions of effect for module knockdown. 
+
+e. CellTRIP-predicted gene expression trajectory (Left) and gene effect size (Bottom) under module C8 
+
+knockdown and knockdown of constituent transcription factors, respectively (See Section 3.5.3). f. Panel (e), repeated for module G2 .each reference and imputed single-cell (Section 3.6.2) and observed that CellTRIP has significantly different 136 
+
+(p < 10 −4, Mann-Whitney U test) distributions between most excitatory cell types, as well as astrocytes and 137 
+
+L2/3, which was only identified by CellTRIP and Tangram (Figure 3c, Supplementary Table 1, Supplemen- 138 
+
+tary Figure 5). We ran CellTRIP four additional times, observing similar performance, which speaks to the 139 
+
+consistency and robustness of CellTRIP (Supplementary Figure 6). 140 
+
+We then used CellTRIP for in-silico perturbation prediction of gene knockdown and calculated spatial gene 141 
+
+effect sizes (Section 3.6.2) on validation data across all genes (Figure 3d). The distribution of gene effect 142 
+
+sizes is heavily right skewed, indicating that many genes have little to no effect on the spatial imputation 143 
+
+(Supplementary Figure 7). We then checked cell movement across layers under knockdown for the top 1,000 144 
+
+genes by effect size (Section 3.6.2). We examine the layer transitions of two such genes with high numbers, 145 
+
+Camk2n1 and Tuba1a , as well as one gene with an average number of transitioning cells, Srp9 (Figure 3e). 146 
+
+Under CellTRIP-predicted perturbation, both Camk2n1 and Tuba1a cause catastrophic layer migration to- 147 
+
+wards L6b and L1, respectively. Knockdown of Camk2n1 impairs maintenance of long-term memory by 148 
+
+preventing typical post-retrieval autophosphorylation 37 . Tuba1a also plays a critical, noncompensated role in 149 
+
+neuronal saltatory migration 38 . Performing functional enrichment on the top 100 genes by gene effect size, 150 
+
+we obtain the significant term neuron projection morphogenesis, which is interrelated with neuronal spatial 151 
+
+organization 39 (Figure 3f). Interestingly, we see an additional enriched term for long-term memory, which 152 
+
+aligns with the prioritization of Camk2n1 . 153 
+
+4
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+Figure 3: Single-cell spatial imputation and gene prioritization in the adult mouse frontal cortex. For computational details, see Section 3.6.2. a. Reference spatial transcriptomics training data 28 from Wei et al. 32 and imputed spatial coordinates of single cells from independent mouse cortical scRNA-seq data 29 .We compared CellTRIP with mapping-based spot assignment methods including CellTREK 32 , Tangram 69 ,and Cytospace 35 . b. Cell type enrichment ( log 2 transformed) of inferred reference subclasses (left) compared with imputed coordinates from (a) across cortical layers. c. Single-cell layer score distributions per cell type for methods shown in (a) to assess separability of subclasses by cortical layer, particularly for excitatory neurons. CellTREK can output variable numbers of predictions per cell while Cytospace filters cells with unreliable assignments. Significances of distribution differences between adjacent cortical layers are computed using a two-tailed Mann-Whitney U test and annotated as *: p < 5 × 10 −2, **: p < 1 × 10 −2, ***: p < 1 × 10 −3,****: p < 1×10 −4. Trend significance is computed for each method using a Kendall’s tau test and annotated similarly in the top left of each plot. Boxplot lower and upper limits indicate the lower and upper quartiles, respectively, while whiskers extend to 1.5 times the interquartile range. The center line indicates the median. 
+
+d. Imputed spatial coordinates from CellTRIP, colored by gene effect sizes after short (.5s) in-silico gene knockdown by CellTRIP. 60 random genes were chosen for visualization. Plots were sorted using hierarchical clustering of genes by single-cell effect sizes. e. Number of cells transitioning to (x-axis) and from (y-axis) cortical layers under gene knockdown by CellTRIP for the two top genes with the highest number of layer transitions, along with one representative gene for average layer transitions. Knockdown was fully simulated for the top 1,000 genes by effect size. f. Gene set enrichment of top 100 genes by number of transitioning cells. Computed using a Benjamini-Hochberg-corrected one-tailed hypergeometric test on Metascape 70 .
+
+2.2.3 Predicting developmental gene expression changes after drug treatment in cancer cells 154 
+
+Next, we sought to evaluate the accuracy of CellTRIP perturbation trajectories, particularly for intermediate 155 
+
+timepoints. To do so, we used a dataset consisting of 13 ,713 cells, 5,992 of which have been treated with 156 
+
+5
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+trametinib and subsequently measured for gene expression at 3, 6, 12 , 24 , and 48 hour timepoints 7. During 157 
+
+training, we held out the 24 hour timepoint completely for both control and trametinib. More details can be 158 
+
+found in Section 3.6.3. 159 
+
+CellTRIP demonstrated comparable prediction performance from dimethyl sulfoxide (DMSO) control to 160 
+
+matching trametinib timepoints for all cell lines, with particularly good performance at later timepoints. Before 161 
+
+benchmarking, we verified that the cell line distributions were similar across observed DMSO and trametinib 162 
+
+cells (Supplementary Figure 8a). We used two main strategies to simulate knockdown using varying levels of 163 
+
+post-perturbation knowledge, those being blind prediction and endpoint prediction . Blind prediction involves 164 
+
+setting the two main trametinib targets, MAP2K1 and MAP2K2 , to zero on the control steady state. We 165 
+
+note that these targets appeared to decrease monotonically over the course of treatment (Supplementary 166 
+
+Figure 8b). Endpoint prediction follows the same methodology, using the mean of all post-perturbation 167 
+
+genes to set the target knockdown values. Comparing endpoint prediction to comparison methods CPA 40 , 168 
+
+GEARS 41 , scGen 42 , scVI 43,44 , and State 65 , we saw that CellTRIP (Mean MSE 0.014 ± 0.004 , Pearson Delta 169 
+
+0.533 ± 0.071 , Wasserstein Distance 185 .865 ± 0.370 ) outperforms CPA (Mean MSE 0.008 ± 0.000 , Pearson 170 
+
+Delta 0.138 ± 0.053 , Wasserstein Distance 161 .707 ± 1.773 ), GEARS (Mean MSE 0.018 ± 0.004 , Pearson 171 
+
+Delta 0.547 ±0.023 ), and State (Mean MSE 0.043 ±0.002 , Pearson Delta 0.434 ±0.021 , Wasserstein Distance 172 
+
+219 .864 ± 2.491 ), across most comparisons, while remaining comparable to scVI (Mean MSE 0.008 ± 0.000 , 173 
+
+Pearson Delta 0.678 ± 0.018 , Wasserstein Distance 187 .339 ± 1.189 ) and scGen (Mean MSE 0.007 ± 0.000 , 174 
+
+Pearson Delta 0.703 ± 0.020 , Wasserstein Distance 183 .296 ± 1.372 ), particularly toward later timepoints 175 
+
+(Figure 4a). Due to computational limitations, we were only able to run CellOT 64 and State for 1,000 176 
+
+iterations each. Neither CellOT nor state converged within these iterations. Judging by performance, we 177 
+
+elected to report results only for State. Additionally, GEARS predicts only mean perturbed expression by 178 
+
+default, so we do not compute the corresponding Wasserstein distance. We note the particularly small 179 
+
+confidence intervals from CellTRIP on these metrics, suggesting that results from CellTRIP are consistent 180 
+
+across multiple trained models. 181 
+
+Using the continuous and interactive environment from CellTRIP, we can predict perturbation trajectories 182 
+
+over long periods of time, and thereby predict multiple timepoints simultaneously. To do so, we ran the 183 
+
+environment to steady state on untreated cells followed by endpoint prediction. The knockdown perturbation 184 
+
+provided a trajectory from 0 to 48 hours, which we then compared to our expectations. Specifically, we 185 
+
+computed the Pearson delta between all timepoints of trametinib perturbation and our predicted perturbation 186 
+
+with mapped simulation timepoints (Figure 4b). We note that the latter four timepoints ( 6 hours onward) are 187 
+
+more similar to each other than to the 3 hour timepoint. Importantly, peaks of the computed Pearson deltas 188 
+
+appear in each ground truth perturbation timepoint sequentially, suggesting that the CellTRIP trajectory is 189 
+
+nearing each perturbation timepoint in the correct order. We performed similar analyses on blind prediction 190 
+
+(Supplementary Figure 9), finding mostly preserved timepoint ordinality, but with less timepoint distinction 191 
+
+than when utilizing post-perturbation information. 192 
+
+To showcase the continuous perturbation trajectory from CellTRIP, we imputed trametinib-perturbed 193 
+
+gene expression at 24 hours, using 12 and 48 hour measurements as reference. Following the methodology 194 
+
+in Supplementary Figure 10, we generated 948 pseudocells for the 12 and 48 hour timepoints, 948 being 195 
+
+the minimum cell count between the two, and estimated pseudocell correspondence between the timepoints 196 
+
+using discrete optimal transport. We then ran the environment to steady state on the 12 hour pseudocells 197 
+
+before replacing cell expression with the corresponding 48 hour cells, giving us a trajectory between the two 198 
+
+timepoints. We observed that the distribution of pseudocells began closest to that of the 12 hour timepoint, 199 
+
+approached the held out 24 hour timepoint at the midpoint of the simulation, then finally converged to the 48 200 
+
+hour timepoint, as expected (Figure 4c). We picked the closest simulation timestep to 24 hour biological time 201 
+
+using our biological timepoint mapping strategy. We then compared CellTRIP-predicted and ground-truth 202 
+
+gene expression at the beginning, 24 hour, and ending timepoints (Figure 4d). Median CellTRIP expressions 203 
+
+across all timepoints were significantly correlated for four of the top eight genes by change from 12 to 48 204 
+
+hours, and positively correlated with the others. 205 
+
+2.2.4 Spatiotemporal reconstruction of Drosophila embryonic development 206 
+
+We further trained a single CellTRIP model on a single-cell spatiotemporal gene expression dataset in 207 
+
+Drosophila larvae, demonstrating its capability for imputation in both temporal and spatial domains, as well as 208 
+
+for perturbation prediction. Drosophila , in particular, has a wide range of cross-species applications 45 , mak- 209 
+
+ing it an ideal candidate for CellTRIP inference. This dataset measures both gene expression and the spatial 210 
+
+coordinates of 155 ,684 single cells across five developmental stages (two embryonic and three larval). Note 211 
+
+that we held out the intermediate developmental stage E16-18h_a from training for imputation evaluation. 212 
+
+6
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+Figure 4: Gene knockdown perturbation prediction and missing timepoint recovery for trametinib in cancer cells. a. Comparison of trametinib perturbation prediction performance between CellTRIP and other state-of-the-art methods on McFarland et al. 7 (See Section 3.6.3). Performance is evaluated using MSE, Pearson Delta, and Wasserstein Distance over n = 5 independent runs with different random seeds. Results are shown across 3, 6, 12 , 24 , and 48 hour time points. Error bars represent 95 percent confidence intervals. Since scVI produced nearly identical results across all runs, no error bars are shown. Wasserstein distance is not reported for GEARS, as GEARS only predicts the mean population expression by default. Two outlier points were omitted for GEARS MSE at 48 hours ( 0.071 and 0.085 ) for visualization purposes. b. Per-timepoint normalized Pearson delta after knockdown of all genes to the same values as trametinib (denoted Tram) perturbation at 48 hours, using the unperturbed control (DMSO) at 48 hours as a baseline. Dashed lines indicate predicted mapped 3, 6, 12 , 24 , and 48 hour timepoints. c. Wasserstein distance (EMD) between observed 12 , 24 , and 48 hour timepoints after trametinib perturbation and CellTRIP transition states between 
+
+12 and 48 hours. Observed data was limited to the top 512 principal components. Expected closest timesteps are outlined for each series, as well as a projected timestep for 24 hours to be used in (d). d. Observed (n = 948 , 1,602 , 1,439 cells for 12 , 24 , 48 hours, respectively) and predicted ( n = 948 pseudocells) gene expression for 12 , 24 , and 48 hour timepoints. Boxplot lower and upper limits indicate the lower and upper quartiles, respectively, while whiskers extend to 1.5 times the interquartile range. The center line indicates the median. Per-gene Pearson correlation between observed and predicted gene expression is indicated above, where * is marked for p < 5 × 10 −2.More details can be found in Section 3.6.4. 213 
+
+We applied CellTRIP to the task of imputing spatial coordinates from measured gene expression (Sec- 214 
+
+tion 3.5.1). CellTRIP spatial imputation outperformed multi-layer perceptron (MLP) and K-nearest neighbor 215 
+
+(KNN) based methods (Section 3.6.4). In methods other than CellTRIP, we observed overfitting to later larval 216 
+
+stages, evidenced by the stretched distribution of cell spatial coordinates in embryonic and early larval stages 217 
+
+(Figure 5a). CellTRIP spatial imputation performance was comparable to other methods on most training 218 
+
+stages, but had the lowest prediction MSE (CellTRIP 90 .41 , MLP 333 .86 , KNN 360 .33 ) and highest classifi- 219 
+
+cation accuracy of 10 tissue types (CellTRIP 0.237 , MLP 0.231 , KNN 0.207 , Baseline 0.100 ) on the heldout 220 
+
+developmental stage E16-18h_a and in a majority of constituent tissue types (Figure 5b and Supplementary 221 
+
+Figure 11). 222 
+
+We then performed temporal imputation to infer the spatial trajectory of cells between known develop- 223 
+
+mental timepoints, and subsequently recover the cellular spatial distribution of our held out intermediate 224 
+
+developmental stage (Section 3.5.2, Supplementary Figure 10). First, we used optimal transport to match 225 
+
+pseudocells between the stages immediately preceding and following E16-18h_a , namely, E14-16h_a and 226 
+
+L1_a . We then used CellTRIP to compute a spatial trajectory between the two timepoints, selecting the 227 
+
+closest timepoint to E16-18h_a hours, assuming the trajectory was from 14 to 44 hours and targeting 16, 228 
+
+7
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+based on the data annotations, to recover the cell spatial distribution of E16-18h_a (Figure 5c). CellTRIP 229 
+
+outperformed linear interpolation (LERP) and DeST-OT-assisted 46 LERP (DeST-OT) using the Wasserstein 230 
+
+distance (otherwise known as earth mover’s distance, EMD) between preprocessed observed and imputed spa- 231 
+
+tial coordinates (CellTRIP 0.488 , LERP 0.506 , DeST-OT 0.500 , Section 3.6.4). The small confidence interval 232 
+
+of CellTRIP EMD suggests similar temporal imputation performance across multiple runs of the model, which 233 
+
+is very important for replicable results and biological usefulness. 234 
+
+We further utilized CellTRIP to make in-silico gene perturbation predictions to prioritize tissue type devel- 235 
+
+opmental genes. In particular, we calculated gene effect sizes (Section 3.5.3) for the top 2,000 highly-variable 236 
+
+genes by tissue type and developmental stage. We then computed Pearson correlations of our gene effect 237 
+
+sizes with developmental stages to prioritize developmental genes (Section 3.6.4, Figure 5d). 238 
+
+We focused on tissue types where developmental progression is morphologically well-characterized and 239 
+
+mechanistically linked to stage remodeling. Based on this criterion, we selected central nervous system (CNS), 240 
+
+muscle, and tracheal tissue types, representing neuronal maturation 47 , skeletal muscle development 48 , and 241 
+
+respiratory tube branching 49 , respectively (Figure 5e). In CNS, the top 10% developmental genes by correlation 242 
+
+had a top enrichment of innate immune response ( p < 5.52 × 10 −4, padj < 6.48 × 10 −2), a key aspect of 243 
+
+the Drosophila CNS, which plays an important role in preventing harmful effects from injury, infection, and 244 
+
+neurodegenerative diseases 50 . Performing a similar analysis in muscle tissue, we obtain a top enrichment of 245 
+
+proteolysis ( p < 2.12 × 10 −5, padj < 1.07 × 10 −2). Muscle proteolysis is critical for maintaining glucose 246 
+
+supply under starvation conditions and may share pathways responsible for muscle atrophy 51 . Lastly, many 247 
+
+metabolic processes are prioritized for tracheal tissue (small molecule metabolic process, p < 1.05 × 10 −4, 248 
+
+padj < 8.39 ×10 −2), and metabolic depression under starvation prompts the use of insulin to stimulate tracheal 249 
+
+progenitor cells for regeneration or remodeling 52 . 250 
+
+Figure 5: Spatiotemporal developmental stage imputation, recovery, and knockdown in developing 
+
+Drosophila . a. Visualization of observed and predicted spatial coordinates for fly embryonic development 8
+
+across developmental timesteps (columns) and methods (rows), colored by cell annotations. Stage E16-18h_a 
+
+(red) was not included in training. b. Mean squared error for select annotations compared across methods. 
+
+c. Heldout developmental stage recovery using CellTRIP. Wasserstein distance (EMD) is computed between preprocessed predicted and observed cell distributions, including baseline linear interpolation (LERP) and DeST-OT-assisted 46 LERP at a few transitional fractions. Further methodological details can be found in Section 3.5.1, Section 3.5.2, and Figure 10. CellTRIP results had a 95% confidence interval of 0.041 over five runs. d. Heatmap of genes (x-axis) with developmentally-correlating gene effect sizes as predicted by CellTRIP, segmented by annotation (y-axis). Stronger two-tailed Pearson correlation significance is indicated by higher opacity while positive and negative correlation is indicated by red and blue coloration, respectively. 
+
+e. Gene set enrichment of top 200 CellTRIP developmental genes from select cell annotations, computed using a one-tailed hypergeometric test with Benjamini-Hochberg correction. 8
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+2.3 Discussion 251 
+
+We applied reinforcement learning to simulate an environment of virtual cell models based on single-cell omics 252 
+
+data, and contribute to existing reinforcement learning literature by extending PopArt 24 to support input layer 253 
+
+normalization and weight rescaling. 254 
+
+In Section 2.2.2, we note that imputation of the uncorrected validation data yields spatial coordinate 255 
+
+predictions shifted from the observed data. We chose to apply batch correction to the validation dataset. 256 
+
+Additionally, the CellTRIP prediction on corrected data in Figure 3a is unable to capture cells below y = 1 ,000 , 257 
+
+primarily consisting of layers L1 and L2/3. This appears to be caused by astrocyte, endothelial, and Lamp5 258 
+
+cells being localized in the higher-y regions of the prediction space. This mirrors the previous data-shifting 259 
+
+trend. Further sensitivity analysis of batch distributional differences would be needed, however, to determine 260 
+
+how much of these shifts were caused by batch effects or were driven by true spatial expression variance. 261 
+
+Alternatively, being a reinforcement learning method, CellTRIP typically requires many samples to generalize. 262 
+
+However, this application only uses 1,075 cells as training data. Future CellTRIP applications involving spatial 263 
+
+data may need to ensure that per-gene distributions are matched across batches, especially with low sample 264 
+
+sizes. 265 
+
+We note that stage L3_b from Section 2.2.4 displayed a tendency of CellTRIP to distribute cells only 266 
+
+across the primary spatial axis, likely due to the focus of CellTRIP on generality across time points. If sufficient 267 
+
+information exists in gene expression alone, then this could likely be solved by running more simulations in 268 
+
+parallel during training, allowing for a more representative training set for each backward pass. We also 269 
+
+typically ran CellTRIP with a low-dimensional environment space because the training time for a continuous 270 
+
+reinforcement learning model scales rapidly. This is a well-known side effect of continuous output in PPO 271 
+
+models and can be solved with either greater memory size or discretization of the model outputs. We did 272 
+
+implement the discrete model in the CellTRIP library, but found that the steady state convergence was 273 
+
+negatively affected. Relatedly, future iterations of CellTRIP may define stricter measures of convergence, 274 
+
+rather than the empirical determination within this manuscript. In a continuous space, we also found that 275 
+
+the environment space performs better when diagonal action vectors remain unnormalized. This has the 276 
+
+consequence that cells in the environment can move faster diagonally, which is unideal. 277 
+
+It is possible that the pinning modules are compensating for lackluster performance of the main model, 278 
+
+thereby leading the cell environment to be weakly constrained. During our ablation testing, however, we saw 279 
+
+that removal of the pinning reward resulted in around 10 times the MSE for imputing simulation modalities 280 
+
+when compared to the original model (Supplementary Figure 12). We noted that the MSE was still low, 281 
+
+suggesting that the pinning modules are still capable of overfitting. Additionally, upon removing the velocity 282 
+
+and action penalties, CellTRIP was unable to effectively lower the velocity of cells in the environment space, 283 
+
+which expanded the scale of virtual cell positions and increased volatility in the model output. We performed 284 
+
+additional CellTRIP runs with altered hyperparameters, finding that the CellTRIP defaults provide a general 285 
+
+balance between performance and training time (Supplementary Table 2). We additionally ran each application 286 
+
+five times, achieving consistent results and small confidence intervals. This suggested that CellTRIP is able 287 
+
+to learn consistent representations across varying random seeds. 288 
+
+The runtime of CellTRIP also typically scales with the number of simulated and sampled neighbor cells, 289 
+
+as expected. However, distributed computing for inference and backpropagation, as well as user-adjustable 290 
+
+inference settings mitigate this runtime limitation substantially. As a reinforcement learning model with a 291 
+
+large state space, CellTRIP needs to employ additional strategies to ensure minimal usage of both memory 292 
+
+and video memory throughout the running process. We have developed a thorough compression procedure 293 
+
+to condense memory states by eliminating key sources of redundancy, resulting in a 600 k fold decrease in 294 
+
+required allocated bytes, but this comes at the cost of increased training time. Fine-grained temporal data 295 
+
+or experimental data would allow for further in-depth validation of the CellTRIP environment. Additionally, 296 
+
+CellTRIP can be extended to predict cell death, proliferation, or the spread of disease in tissue samples through 297 
+
+modifications to the environment space and policy actions 53–55 . 298 
+
+3 Methods 299 
+
+CellTRIP infers an environment of virtual cell models from the single-cell data (for instance, gene expression) 300 
+
+for spatiotemporal imputation and perturbation prediction. Given a single-cell dataset, each Cell i has |K| 301 
+
+types of measurements, such as gene expression and spatial location, where K is a set of indices representing 302 
+
+each type of measurement. Let ⃗m (k) 
+
+> i
+
+∈ Rnmk represent measured data for Cell i in modality k ∈ K with nmk 303 
+
+features. We also define the matrix M (k) ∈ Rnc×nmk , where each row is ⃗m (k) 
+
+> i
+
+over all nc cells in the dataset. 304 
+
+CellTRIP consists of three interconnected components that are iteratively updated during learning and 305 
+
+9
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+inference: The environment space, environmental reward, and residual self-attention policy. In CellTRIP 306 
+
+(Figure 1), single cells are represented as independent agents within an environment space . The environment 307 
+
+space is a coordinate space of reduced dimensionality, defining cell positions and velocities. Cell positions, 308 
+
+velocities, and single-cell data are supplied to the residual self-attention policy , which computes cell actions 309 
+
+(meaning, changes in velocity) for all cells simultaneously. Cells use such actions to interact with and navigate 310 
+
+through the environment space. CellTRIP agents try to maximize the environmental reward , which increases 311 
+
+as the imputation loss inferred from the environment space (cell positions and velocities) decreases. An 312 
+
+additional pinning module is utilized to impute or align single-cell modalities, including spatial coordinates. 313 
+
+Based on the optimized virtual cell model, we can perform spatiotemporal imputation and predict perturbation 314 
+
+outcomes. A list of commonly-used mathematical symbols can be found in Supplementary Table 3. 315 
+
+3.1 Environment space 316 
+
+The environment space calculates cell positions and velocities, simulating cell state changes over time. Each 317 
+
+simulation runs for a user-specified amount of time, 128 time units by default, with each timestep t representing 318 
+
+∆t time units of simulation time, defaulting to 0.1s (totaling 1,280 timesteps). Notably, simulation time may 319 
+
+not have a linear relationship with time in experimental data, as this is not explicitly modeled while generating 320 
+
+the policy. During training, the total simulation time is uniformly sampled between 64 and 128 time units (See 321 
+
+Supplementary Note 3). At a particular timestep t, each Cell i has a cell position ⃗x ti ∈ Rnd and cell velocity 322 ⃗v ti ∈ Rnd , where nd is the user-specified dimensionality of the environment space ( 32 by default). Cell positions 323 
+
+and velocities of all given cells may also be represented as matrices Xt, V t ∈ Rnc×nd , where row i corresponds 324 
+
+to ⃗x ti or ⃗v ti , respectively. Elements of X0 and V 0 are initialized using a normal distribution. Aggregating cell 325 
+
+positions, velocities, and single-cell data, we get the cell states St = {Xt, V t} + {M (k) for k ∈ Ksources }. 326 
+
+The environment also stores a list of source and target modalities, Ksources , K targets ⊆ K, which determine 327 
+
+the policy input and predicted modalities, respectively (Supplementary Note 2.1). For instance, we can use 328 
+
+single-cell gene expression data (source modality) to predict spatial locations (target modality). 329 
+
+At each timestep t, the environment space gives a state matrix St to the policy (Section 3.3), which returns 330 
+
+a cell action matrix ∆V t. The cell velocities and positions are then updated according to the following rules: 331 
+
+V t+1 = V t + ∆ t × ∆V t, Xt+1 = Xt + ∆ t × V t, (1) If needed, each element of V t+1 is clamped at a maximal magnitude of 1. We found that this clamping 332 
+
+improved training stability. If trained correctly, the cell positions typically converge after approximately 20 333 
+
+simulation time units, meaning, ∥⃗v ti ∥2 is small. We refer to the converged cell positions as the steady state . 334 
+
+For a visual representation of this process, see Supplementary Figure 13. 335 
+
+3.2 Environmental reward 336 
+
+The goal of the environmental reward is to maximize the ability of the policy to impute target modalities 337 
+
+from the environment space (Supplementary Figure 14). This is accomplished through the combination of 338 
+
+three rewards: the pinning reward, velocity penalty, and action penalty. We provide minimal guidance during 339 
+
+training to allow the model to infer the inter-cell relationships of the input data, rather than relying on 340 
+
+modality-specific prior knowledge. 341 ⃗r t = (2 × ∆t)−1⃗r t 
+
+> pinning
+
++ (10 × ∆t)−1⃗r t 
+
+> velocity
+
++ 10 −3⃗r t
+
+> action
+
+. (2) The default coefficients for each reward and penalty are shown in Equation 2, but can be tuned by users. Note 342 
+
+that the scales of ⃗r pinning and ⃗r velocity are dependent on ∆t. So, their coefficients are divided by ∆t to remove 343 
+
+this dependence. Ablation analyses reveal the effects of each reward on the final output (Supplementary 344 
+
+Figure 12). 345 
+
+The central objective is the pinning reward, which increases as the policy-imputed modalities approach 346 
+
+the target modalities. 347 ⃗r t+1  
+
+> pinning
+
+=⃗ δ t+1 −⃗ δ t, (3) 
+
+δti = |Ktargets |−1 X
+
+> k∈Ktargets
+
+1 + 10 ×
+
+ρ(k) (⃗x ti) −⃗m (k),t i
+
+> 22
+
+var (M (k))
+
+
+
+> −1
+
+, (4) where ρ(k) is the pinning module (Section 3.5.1) for modality k, var (M (k)) is the mean feature variance for 348 
+
+modality M (k), and δti is the element of ⃗ δ t+1 corresponding to Cell i. The result is then a weighted sum 349 
+
+10 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+of the inverted mean squared error (MSE) between the imputed and target modalities. Observe that, as the 350 
+
+MSE rises or drops, δti approaches 0 or 1, respectively. Also note that the result is invariant to the number of 351 
+
+features, ensuring equitable weighting of multiple modalities. 352 
+
+The velocity penalty is added for stability. This penalty increases with velocity in the environment space, 353 
+
+incentivizing slower movement and disincentivizing unbounded exploration. 354 
+
+r t+1  
+
+> velocity ,i
+
+= ∥⃗v ti ∥1 −⃗ v t+1  
+
+> i1
+
+nd
+
+. (5) The pinning reward and velocity penalty reflect changes in the pinning MSE and velocity, respectively. 355 
+
+This leads to the properties ⃗ δ 0 −⃗r t 
+
+> pinning
+
+=⃗ δ t and ⃗ v 0  
+
+> i1
+
+− nd × r t 
+
+> velocity ,i
+
+= ∥v ti ∥1. The cumulative reward 356 
+
+across a whole simulation then reflects the corresponding cumulative change in pinning accuracy and velocity 357 
+
+and, crucially, is not dependent on the number of timesteps. 358 
+
+Finally, the action penalty is used to incentivize smooth changes in velocity. Erratic movements are more 359 
+
+difficult to predict and coordinate between agents. 360 ⃗r t 
+
+> action ,i
+
+= −n−1 
+
+> d
+
+∆⃗v ti 
+
+> 22
+
+. (6) 
+
+3.3 Residual self-attention policy 361 
+
+The residual self-attention policy is the decision-making component of CellTRIP, responsible for evaluating cell 362 
+
+states from the environment space and predicting optimal cell actions to iteratively maximize the resultant 363 
+
+environmental reward. Policy inference consists of several steps, including cell and neighbor embedding, 364 
+
+cell summary embedding, and action sampling. The cell and neighbor embeddings encode cell positions, 365 
+
+velocities, and single-cell modalities in one unified representation. The cell summary embeddings add further 366 
+
+environmental context to each cell embedding by computing residual self-attentions between the cell and 367 
+
+neighbor embeddings. Finally, cell actions are sampled from the cell summary embeddings to be given to the 368 
+
+environment space. 369 
+
+During forward computation, for each Cell i, cell positions and velocities (meaning, ⃗x ti ,⃗ v ti totaling 2nd 370 
+
+features) are concatenated with the corresponding cell information for modalities k ∈ Ksources , resulting in a 371 
+
+vector of size nconcat = 2 nd + PKsources  
+
+> k
+
+nmk . Cell and neighbor embeddings ⃗a ti ,⃗ b ti ∈ Rne are then computed 372 
+
+using multilayer perceptrons (MLPs) of dimension nconcat × nhidden × nhidden with a Parametric ReLU (PReLU) 373 
+
+activation function between each layer, where nhidden is a user-defined parameter. We call these MLPs Ea 374 
+
+and Eb for cell and neighbor encoders, respectively. 375 ⃗a ti = Ea
+
+⃗x ti ,⃗ v ti
+
+ || Ksources 
+
+> k
+
+⃗ m (k)
+
+> i
+
+
+
+,⃗ b ti = Eb
+
+⃗x ti ,⃗ v ti
+
+ || Ksources 
+
+> k
+
+⃗ m (k)
+
+> i
+
+
+
+, (7) where || denotes vector concatenation. CellTRIP contains an additional parameter to generate neighbor 376 
+
+embeddings relative to each cell by concatenating ⃗a ti to each neighbor input vector, as in Baker et al. 56 . 377 
+
+However, this increases the complexity of the forward computation by a factor of nc. 378 
+
+Sets of cell and neighbor embeddings are then run through a residual self-attention model individually. In 379 
+
+particular, the cell embeddings (queries) and neighbor embeddings (keys and values) are layer-normalized and 380 
+
+fed through a multiheaded attention layer. The number of neighbors per cell is user-adjustable and defaults 381 
+
+to 1k. The unnormalized cell embeddings are added to the attention output, implementing the residual 382 
+
+component. The layer-normalized intermediate output is then fed through an additional residual two-layer 383 
+
+MLP of hidden layer sizes 4nhidden × nhidden × 4nhidden with PReLU activation and added to the unnormalized 384 
+
+input to the MLP, generating the cell summary embeddings, ⃗s ti ∈ Rnhidden . The cell summary embeddings 385 
+
+may also be represented as a matrix St ∈ Rnc×nhidden . CellTRIP contains an option to stack multiple of these 386 
+
+blocks in sequence, similar to Braaten 57 , but the default model only uses one. 387 
+
+The cell summary embeddings are fed through PReLU activation and the decider module, an MLP Es, 388 
+
+with layer sizes nd × 2nd × nd with intermediate PReLU activations followed by Tanh. The output, Es(St), 389 
+
+determines the final cell actions. The outputs are used as means in normal distributions with trainable variance 390 
+
+σ2 for each dimension in the environment space. This is equivalent to the multivariate normal distribution, 391 
+
+∆⃗v ti ∼ N (Es(⃗s ti ), diag (σ2)) , (8) where ∼ indicates that ∆⃗v ti is sampled from the corresponding normal distribution and diag (σ2) ∈ Rnd×nd 392 
+
+is a diagonal covariance matrix with all nonzero entries σ2. Note that, internally, σ is stored in log-form as 393 
+
+a trainable parameter to prevent negative values for σ from backpropagation. The computed cell actions are 394 
+
+then applied to the environment space according to Equation 1 to iterate the cell positions and velocities. 395 
+
+11 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+3.4 Model training 396 
+
+CellTRIP training is an iterative process consisting of the aforementioned simulation and backpropagation. 397 
+
+To train a CellTRIP model for a given single-cell dataset, new environment spaces are randomly initialized 398 
+
+in cell position and velocity, then simulated to completion. The cell states of the environment, as well as 399 
+
+the actions and corresponding rewards for each simulation timestep, are recorded per-cell for later use in 400 
+
+backpropagation. These computations are referred to as a memory for each cell, so for each timestep, nc 401 
+
+memories will be stored. Each completed simulation is referred to as an episode. On average, around 300 402 
+
+episodes, consisting of 512 to 2,048 randomly sampled cells each, are simulated to train each CellTRIP model 403 
+
+for our applications in this study. The simulations can also be filtered such that each environment space trains 404 
+
+only cells from a particular cell group (for instance, specific developmental stage or disease state). 405 
+
+After a user-defined number of memories are generated, by default 1,000 ,000 , the model performs a policy 406 
+
+update (Section 3.4.1). The update itself is split into 80 epochs, by default, within each of which the model 407 
+
+iterates over all stored memories. Each epoch is divided into batches which update policy weights using a 408 
+
+subset of the data in each epoch, typically 10 ,000 memories each. For the applications in this paper, we use the 409 
+
+models after 800 policy updates. To lower memory and computational requirements during training, CellTRIP 410 
+
+employs additional strategies such as agent vision limitation, batch computation, and Monte Carlo sampling, 411 
+
+which are user-adjustable (Supplementary Note 5.3). Additionally, several memory storage optimizations are 412 
+
+utilized by default (Supplementary Note 5.1). Training times for each model can be seen in Supplementary 413 
+
+Table 4. 414 
+
+3.4.1 Policy PPO, entropy, and critic losses 415 
+
+The CellTRIP policy considers three main losses to optimize cell action prediction: Proximal policy optimiza- 416 
+
+tion (PPO) loss 17 , entropy loss, and critic loss. The PPO loss reinforces cell actions which lead to higher 417 
+
+environmental rewards, the entropy loss encourages exploration of the environment space, and the critic loss 418 
+
+improves the ability of the policy to predict future environmental rewards. We denote the policy weights θ, 419 
+
+with a corresponding actor network πθ , which predicts cell actions πθ (St). An additional critic network ωθ , 420 
+
+is trained concurrently but separately from the actor network with nearly identical structure, predicting the 421 
+
+per-cell reward for each state, ωθ (St). The actor and critic networks share weights for all but the decider 422 
+
+module, which is replaced with a simple fully connected layer with a single-feature output for the critic. The 423 
+
+full loss function is denoted 424 
+
+ℓpolicy = ℓppo + 10 −3 ℓentropy + ℓcritic . (9) The default loss coefficients are shown, but can be adjusted by users. 425 
+
+To calculate the PPO loss, we first define a maximal change parameter ϵ, defaulted to 0.2. We iterate 426 
+
+the policy using Equation 10 on cell actions ∆V t and states St for each timestep t. 427 
+
+ℓppo = − 1
+
+nc
+
+× min 
+
+ πθ (∆ V t|S t)
+
+πθold (∆ V t|S t) · ˆat, clip 
+
+ πθ (∆ V t|S t)
+
+πθold (∆ V t|S t) , 1 − ϵ, 1 + ϵ
+
+
+
+· ˆat
+
+
+
+. (10) where πθ (∆ V t|S t) is the vector of probabilities of policy πθ taking actions ∆V t given state St, vector fractions 428 
+
+indicate element-wise division, · indicates the inner vector product, and πθold is the policy at the beginning of 429 
+
+backpropagation. ˆat denotes the advantage over all cells, which is typically the difference between the actual 430 
+
+discounted environmental reward, ⃗ d t, and expected discounted reward, ωθold (St), as predicted by the critic 431 
+
+network before backpropagation. In CellTRIP, however, we use generalized advantage estimation (GAE) 23 to 432 
+
+compute the advantage directly (Section 3.4.2). 433 
+
+The actor network has an additional loss to incentivize raising σ, thereby encouraging policy exploration 434 
+
+of the environment space. This loss is inversely proportional to the entropy from Equation 8, 435 
+
+ℓentropy = − nd
+
+2 log(2 πeσ 2). (11) We choose the weight 10 −3 for the ℓentropy term based on empirical tuning, targeting convergence of σ to 0 436 
+
+after 400 policy updates. 437 
+
+The loss function for the critic network is the Smooth L1 Loss from PyTorch 58 . This loss behaves similarly 438 
+
+to MSE for smaller errors, but more linearly as the error increases. Given the inferred discounted rewards 439 
+
+˜dt = ˆ at + ωθold (St), the loss takes on the following form: 440 
+
+ℓcritic = 1
+
+ncncX
+
+> i=1
+
+(
+
+.5( ˜dti − ωθ (Sti )) 2 if | ˜dti − ωθ (Sti )| < 1,
+
+| ˜dti − ωθ (Sti )| − 0.5 otherwise , (12) 12 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+where ωθ (St) is the predicted discounted reward from the updated critic network. 441 
+
+All losses are aggregated according to Equation 9. ℓpolicy is then used to optimize θ, the policy parameters, 442 
+
+using typical gradient descent. CellTRIP has an additional option to limit Kullback-Leibler divergence of 443 
+
+actions from πθ to πθold , but this is not utilized in the base model. We refer to the optimized weights as ˆθ, 444 
+
+and the trained actor and critic as πˆθ and ωˆθ , respectively. 445 
+
+3.4.2 Generalized advantage estimation and reward propagation 446 
+
+We use generalized advantage estimation, or GAE 23 , to reduce variance in reward during policy training 447 
+
+at the expense of additional bias. This is performed through estimation of ˆat rather than predicting ⃗ d t 448 
+
+directly. Allowing temporary losses to realize future rewards is a key component of successful reinforcement 449 
+
+learning approaches. Without GAE, we might compute the reward of a state using the sum of the reward and 450 
+
+discounted future rewards. 451 ⃗d t =⃗r t + γ⃗d t+1 =⃗r t + γ⃗ r t+1 + γ2⃗r t+2 + . . . , (13) where γ is a user-defined discount rate for future rewards, defaulting to 0.99 . Rewards are propagated per 452 
+
+cell, per episode. 453 
+
+However, ⃗ d t is highly variant with respect to future actions, making cause-and-effect associations harder 454 
+
+to pinpoint. To reduce this variance in favor of bias, we utilize GAE. Rather than computing the discounted 455 
+
+reward directly, we instead compute the advantage. GAE is defined as the weighted average of a k-step 456 
+
+advantage estimator ˆa(k),t , 457 ⃗ζ t =⃗r t + γω θ (St+1 ) − ωθ (St), (14) 
+
+ˆa(k),t =
+
+> k−1
+
+X
+
+> l=0
+
+γl⃗ ζ t+l =⃗r t + γ⃗ r t+1 + · · · + γk−1⃗r t+k−1 + γkωθ (St+k). (15) Note that Equation 15 approaches Equation 13 as k → ∞ . The exponentially-weighted average of these 458 
+
+k-step advantage estimators is the following, 459 
+
+ˆat = (1 − λ)(ˆ a(1) ,t + λˆa(2) ,t + λ2ˆa(3) ,t + . . . ) = 
+
+> ∞
+
+X
+
+> l=0
+
+(γλ )l⃗ ζ t+l, (16) where λ is a user-defined discount rate for higher-order k-step estimators, defaulting to 0.95 . 460 
+
+In practice, Equation 16 is computed until the end of each simulation. Note that rt is 0 for t > T , where 461 
+
+T is the last simulation timestep. This means that both ⃗ d t and ˆa(k),t will generally decrease as t increases 462 
+
+where t + k − 1 > T . To remedy this, we employ a unique form of bootstrapping, which computes ωθ (ST +1 ) 463 
+
+for use in computing ⃗ ζ T . In other words, we use only use the 1-step advantage estimator, ˆa(1) ,T to compute 464 
+
+ˆaT . Although this introduces bias, our rewards tend to decrease over time, so the effect is minimized. These 465 
+
+ˆat estimations are utilized in Equation 10 to produce the optimal actor, πˆθ . The advantage is also used to 466 
+
+calculate ˜dt, which is then used to train the optimal critic, ωˆθ , as well. 467 
+
+3.4.3 Adaptive input and output rescaling 468 
+
+Reinforcement learning, and particularly PPO, is generally sensitive to changes in input and reward distribu- 469 
+
+tions. Intuitively, rewards from the environment and the critic model will increase with training as the actor 470 
+
+improves. In certain applications, the distribution of inputs will change as well. For CellTRIP, we observed 471 
+
+that mean absolute distance from the origin, and thereby the overall magnitude of the environment space 472 
+
+coordinates for each cell, decrease as training continues and the model becomes more refined. This also 473 
+
+results in shrinkage of the distribution of cells in the environment space. These distributional changes consti- 474 
+
+tute additional challenges for model convergence, so much so that CellTRIP models would often experience 475 
+
+performance collapse or a lack of convergence without intervention. 476 
+
+PopArt 24 proposes a solution to the reward distribution shift. First, while performing a policy update, we 477 
+
+estimate the first and second moments, ⃗μ t and ⃗ν t, of the reward distribution online, represented as vectors 478 
+
+for generalizability to inputs, 479 ⃗μ t = (1 − β)⃗μ t−1 + β⃗ η t, 1,⃗ ν t = (1 − β)⃗ν t−1 + β⃗ η t, 2, (17) where ⃗η t, 1 and ⃗η t, 2 are the mean and mean of squares of the critic network estimations, ωθ (St), across a batch 480 
+
+and β is a tunable weight parameter, 3 × 10 −3 by default. The standard deviation can then be estimated 481 
+
+13 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+with ⃗σ t = p⃗ν t − (⃗μ t)2. We allow the critic network to compute a normalized output, and replace ˜dt in 482 
+
+Equation 12 with 483 
+
+dt 
+
+> norm
+
+= ˜dt −⃗μ t⃗σ t , (18) where fractions indicate element-wise division. This is referred to as adaptively rescaling targets (Art). Note 484 
+
+that we can also unnormalize critic outputs using ⃗σ tωθ (St) + ⃗μ t. 485 
+
+However, this technique shifts ℓcritic , making reward or advantage estimation more difficult. So, we add a 486 
+
+component for preserving outputs precisely (Pop). Specifically, using our estimated mean and variance, for 487 
+
+each update of ⃗μ t and ⃗ν t, we also update the weights and bias of the final critic layer, Woutput ∈ Rnhidden ×noutput 488 
+
+and ⃗ boutput ∈ Rnoutput , 489 
+
+W t 
+
+> output
+
+=⃗σ t−1⃗σ t ⊙ W t−1
+
+> output
+
+,⃗ bt 
+
+> output
+
+=⃗σ t−1⃗ bt−1 
+
+> output
+
++⃗μ t−1 −⃗μ t⃗σ t , (19) where division occurs element-wise and ⊙ indicates element-wise multiplication where vectors are broadcast 490 
+
+over the first dimension. Note that this update cancels out that from Equation 18. In other words, for the 491 
+
+same input, the updated model will produce the same output. In practice, we apply PopArt to the output 492 
+
+layers of our pinning modules (Section 3.5.1) in addition to the output layer of the critic, which requires 493 
+
+adapting PopArt for multiple features, as we did above. 494 
+
+We extend the concepts from PopArt to input layers, specifically those of the actor/critic and pinning 495 
+
+modules. To do so, we need only replace Equation 19 with 496 
+
+(W t
+
+> input
+
+)T =⃗ σ t⃗σ t−1 ⊙ (W t−1
+
+> input
+
+)T ,⃗ bt 
+
+> input
+
+=⃗ bt−1 
+
+> input
+
++ μt − μt−1
+
+σt−1 (W t−1
+
+> input
+
+)T (20) where Winput ∈ Rninput ×nhidden and ⃗ binput ∈ Rnhidden are the weights and biases of the input layer, respectively. 497 
+
+We arrived at this formulation by first inverting the change to W t 
+
+> output
+
+in Equation 19, then solving for 498 ⃗x−⃗μ t−1 
+
+> σt−1
+
+W t−1 
+
+> input
+
++⃗ bt−1 
+
+> input
+
+=⃗x−⃗μ t 
+
+> σt
+
+W t 
+
+> input
+
++⃗ bt
+
+> input
+
+, where ⃗x is the layer input. 499 
+
+3.5 Cell spatiotemporal imputation and perturbation prediction 500 
+
+With the trained CellTRIP model, specifically πˆθ and ρ(k), we can perform spatiotemporal imputation and 501 
+
+perturbation prediction. Spatiotemporal imputation can be viewed as two major components, those being 502 
+
+spatial and temporal imputation. CellTRIP uses pinning modules, ρ(k), to estimate target modalities from 503 
+
+the environment space, Xt (Section 3.5.1). These pinning modules also enable imputation of single-cell 504 
+
+spatial coordinates from gene expression data. Temporal imputation can recover intermediate timepoints or 505 
+
+stages from developmental data through interpolation in the environment space using the CellTRIP model, 506 
+
+with optimal generation of pseudocells. This enables imputation of intermediate developmental stages from 507 
+
+embryonic development time-series data. Perturbation prediction can also use the predictive capabilities of 508 
+
+CellTRIP to predict perturbation outcomes, including gene expression, and to prioritize genes across dataset 509 
+
+conditions. For example, if we define a perturbation function ϕ to replace the expression of gene g with 0, 510 
+
+we can prioritize larval developmental genes by anatomical region using time-series Drosophila data. 511 
+
+3.5.1 Spatial imputation 512 
+
+CellTRIP relies on pinning modules, ρ(k) to impute from the environment space to M (k) space, for k ∈ Ktargets . 513 
+
+Each pinning module is an MLP with dimension nd ×2nd ×nmk with PReLU activations between layers, trained 514 
+
+concurrently with the policy. Each pinning module uses MSE between the imputed and target modalities as 515 
+
+its loss function. 516 
+
+ℓpinning ,k = ∥ ˆM (k) − M (k)∥2 
+
+> F
+
+. (21) In non-spatial modalities, ˆM (k) := ρ(k)(Xe), where Xe is the matrix of environment cell positions at a 517 
+
+user-defined timestep (typically 14 through training) in each simulation. Taking a sample at or after timepoint 518 
+
+e balances allowing CellTRIP to coordinate cells while also discouraging substantial positional changes late 519 
+
+in the simulation. When working with spatial data, or any data whose primary information relies on inter-cell 520 
+
+measurements, we instead solve for a rotation matrix R and translation vector ⃗τ minimizing the MSE between 521 
+
+ρ(k)(Xe) and M (k), Pnc 
+
+> i
+
+∥R × ρ(k)(⃗x ei ) + ⃗τ −⃗m (k) 
+
+> i
+
+∥2. Correspondingly, we set ˆM (k) := R × ρ(k)(Xe) + ⃗τ . 522 
+
+14 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+To determine our matrix R and vector ⃗τ , we begin by computing centroids, 523 
+
+> −→
+
+cent ρk = 1
+
+N
+
+> nc
+
+X
+
+> i=1
+
+ρ(k)(⃗x ei ), −→ 
+
+cent M k = 1
+
+N
+
+> nc
+
+X
+
+> i=1
+
+⃗m (k) 
+
+> i
+
+. (22) where −→ 
+
+cent ρk and −→ 
+
+cent M k are row vectors. We then use singular value decomposition on the covariance 524 
+
+matrix, which is a product of the centered matrices, to determine the optimal rotation 59 . 525 
+
+U ΣV T = ( ρ(k)(Xe) − −→ 
+
+cent ρk )T (M (k) − −→ 
+
+cent M k ). (23) After solving for ⃗τ in Rρ (k)(Xe) + ⃗τ = M (k), we finally have 526 
+
+R = U V T ,⃗ τ = −→ 
+
+cent M k − −→ 
+
+cent ρk R. (24) This technique allows CellTRIP to impute modalities using absolute or relative features/coordinates. The- 527 
+
+oretically, this can introduce noise in the training process, as changes to individual cell predictions can affect 528 
+
+the accuracy of others. However, in practice, we observed no such degradation. 529 
+
+3.5.2 Temporal imputation 530 
+
+We can also use CellTRIP to impute intermediate time points and cell types, even with unmatched cells. If 531 
+
+dataset timepoints do not contain matched cells, we can use optimal transport 60,61 to estimate correspondence 532 
+
+between the observed initial and terminal stages in the environment or imputed space. Specifically, we solve 533 
+
+Q = arg min 
+
+> Q
+
+⟨Q, C ⟩F , (25) 
+
+s.t. Q ∈ Rnc1×nc2 
+
+> +
+
+, ∀i : ( Q⃗ 1) i = 1
+
+nc1
+
+, (QT⃗ 1) i = 1
+
+nc2
+
+, (26) where nc1 and nc2 are the numbers of cells in the initial and terminal stages, respectively, and C ∈ Rnc1×nc2 534 
+
+is the euclidean distance matrix between the (properly rotated) cells in the two stages. Once we have the 535 
+
+transition matrix Q, we compute pseudocells by taking the mean of cells with nonzero entries in each row of 536 
+
+Q. Then, we have a 1 : 1 mapping of cells in the initial and terminal stages. In practice, we preempted this 537 
+
+process by generating pseudocells using K-means in each stage both for optimization and to more uniformly 538 
+
+evaluate cells within the output modalities. Typically, we set the number of clusters equal to the number of 539 
+
+cells in the minority temporal stage. 540 
+
+We then begin simulation of the initial stage pseudocells. Once the steady state is reached, we replace 541 
+
+the input modalities M (k) for k ∈ Ksource with those of the terminal stage pseudocells. Simulating to steady 542 
+
+state provides a transition tensor of dimension [timesteps × pseudocells × positions ]. We can then manually 543 
+
+choose a timestep as an intermediate timepoint. This process is outlined in Supplementary Figure 10. 544 
+
+3.5.3 Perturbation prediction 545 
+
+In general, CellTRIP feature perturbation revolves around modification of M (k), k ∈ Ksources . We denote this 546 
+
+modification through a perturbation function ϕ({M (k) for k ∈ Ksources }). Any number of feature perturbation 547 
+
+techniques can be applied to CellTRIP, but we primarily focus on feature knockdown. In particular, we define 548 
+
+ϕ1, ϕ 2, . . . , ϕ nmk , each replacing the corresponding modal feature in a chosen modality k with 0. In the case 549 
+
+of gene expression features, starting from a steady state position and velocity, X0 
+
+> g
+
+, V 0 
+
+> g
+
+, calculated without 550 
+
+perturbation, we can simulate each perturbation function ϕg , 551 
+
+∆V tg = πˆθ ({Xtg , V tg } + ϕg ({M (k) for k ∈ Ksources })) . (27) The ending positions at time T are denoted XTg . CellTRIP also contains additional knockdown strategies, 552 
+
+which can be found in Supplementary Note 4.1. The transition states between X0 
+
+> g
+
+and XTg are then computed 553 
+
+to quantify the gene effect size and gene trajectory length for each Cell i, 554 
+
+gene effect size i = n−1 
+
+> c
+
+|| ⃗x 0 
+
+> g,i
+
+−⃗x Tg,i || , gene trajectory length i = n−1 
+
+> cT−1
+
+X
+
+> t=0
+
+|| ⃗x tg,i −⃗x t+1  
+
+> g,i
+
+|| . (28) 15 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+We may also compute the gene effect size and gene trajectory length after imputation using the pinning 555 
+
+module, if desired. For example, we can calculate gene effect size in environment or gene expression space. 556 
+
+This analysis may be repeated across all modalities k ∈ Ksources . We posit that the effect size of a feature’s 557 
+
+perturbation is proportional to its influence in inter-cell organization and thereby its importance according to 558 
+
+CellTRIP. These effect sizes and trajectory lengths may then be used to compare feature importance across 559 
+
+one or multiple modalities for integration or imputation. The influence of feature knockdown on individual 560 
+
+cells may also be examined by observing the trajectories of each cell from time 0 to time T . 561 
+
+3.5.4 Biological Timepoint Mapping 562 
+
+To establish correspondence between biological timepoints (for instance, hours after perturbation, larval 563 
+
+stages) and our simulation timesteps, we employ a linearization strategy based on environment velocity, 564 
+
+requiring two known simulation-biological timepoint pairs. 565 
+
+Given a simulated trajectory X, V of simulation length T , we first compute the mean environment velocity 566 
+
+for each discrete simulation timestep t, denoted μt 567 
+
+μt = n−1
+
+> cnc
+
+X
+
+> i=0
+
+|| V ti || 2. (29) Then, we define our curve estimation function f using a gamma probability density function p, defined as 568 
+
+f (t, α, ξ, λ t, λ y ) = λy × p( tλt
+
+− ξ, α ), p(t, α ) = tα−1e−t
+
+Γ( α) . (30) where α, ξ, λt, and λy characterize the curve. We note that p has a corresponding cumulative density 569 
+
+function, c, and replacing p with c in f results in f ′. 570 
+
+Continuing, we optimize parameters α, ξ, λt, and λy to minimize the squared residuals between f (t) and 571 
+
+μt for all t ∈ [0 , T ] using Trust Region Reflective algorithm on scipy.optimize.curve_fit 62 , 572 
+
+min 
+
+> α,ξ,λ t,λ y
+> T
+
+X
+
+> t=0
+
+ f (t, α, ξ, λ t, λ y ) − μt2 , (31) with initial parameters (α, ξ, λ t, λ y ) := (1 , 0, 30 , 0.1) and lower bounds at 0. 573 
+
+With knowledge of two distinct simulation and biological timepoint pairings (t1, b 1), (t2, b 2), where t1̸ = t2 574 
+
+and b denotes biological timepoints, we can construct our final mapping function, Υ, 575 
+
+Υ( t) = ( b2 − b1) × f ′(t, α, ξ, λ t, 1) − f ′(t1, α, ξ, λ t, 1) 
+
+f ′(t2, α, ξ, λ t, 1) − f ′(t1, α, ξ, λ t, 1) + b1. (32) Note that we set λy := 1 to ensure f ′ ∈ [0 , 1] for arbitrary scaling. Alternatively, in the case we only know 576 
+
+the start and targets of the simulation, for instance, t1 = 0 and t2 = ∞, Υ( t) reduces to 577 
+
+Υ( t) = ( b2 − b1) × f ′(t, α, ξ, λ t, 1) + b1. (33) which is the most common application for perturbation and interpolation. This formulation accounts for the 578 
+
+case that the environment asymptotically approaches optimality during simulations. However, this can intro- 579 
+
+duce a certain amount of instability with varying simulation lengths. Empirically, we found most estimations 580 
+
+converge beyond 128 seconds of simulation time (Supplementary Figure 15). 581 
+
+If we need an inverse mapping from biological time to simulation time, we use an unbounded binary search 582 
+
+to find t such that f ′(t) = b for some target biological time b. 583 
+
+3.6 Datasets, evaluation, and analysis 584 
+
+3.6.1 Simulated cell development and knockdown 585 
+
+We train a CellTRIP model on 1,500 single cells generated using Dyngen 27 , withholding 20% of the data 586 
+
+as validation. The data consists of seven cell states labeled A through G which develop according to a 587 
+
+predetermined lineage, illustrated by Figure 2a. This lineage contains two major bifurcations, one at cell 588 
+
+state C, which allows for differentiation to terminal cell state G or another bifurcation at cell state D, which 589 
+
+can differentiate to terminal cell states E or F. Cells are annotated based on their trajectory in the format 590 
+
+sX{mid/end}_sY{mid/end} , where X and Y are cell states and {mid/end} indicate bifurcations and terminal 591 
+
+16 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+cell types, respectively. Each cell state has anywhere between 5 and 14 modules, where a single module 592 
+
+contains up to nine transcription factors (TFs). In total, there are 4,800 cell features split evenly across gene 593 
+
+and protein expression, making two modalities with 2,400 features each. Before training with CellTRIP, we 594 
+
+apply log-normalization to the gene expression modality. 595 
+
+To assess the quality of the CellTRIP-reconstructed modalities, we compare to several methods with 596 
+
+similar dimensionality reduction strategies. Namely, PCA, autoencoders, JAMIE 30 , and scScope 31 . PCA, 597 
+
+autoencoder, and scScope methods were run only on gene expression data, while JAMIE was trained on both 598 
+
+gene expression and protein counts. For performance, we rely on two metrics, pairwise mean square error 599 
+
+(Pairwise MSE) and label transfer accuracy (LTA). The former is the MSE between the inter-cell distance 600 
+
+matrices for the simulated and reconstructed gene expression. The latter is equivalent to the accuracy of a 601 
+
+k-nearest neighbors classifier (n =10) trained on labels from the simulated gene expression when applied to 602 
+
+the reconstructions from each method. We additionally compute reconstruction MSE for evaluation. 603 
+
+To perform module knockdown, the CellTRIP environment is first simulated to steady state on the full 604 
+
+simulation dataset. Then, we simultaneously knock down the expression of all transcription factors within 605 
+
+the module to zero. The resultant trajectories can then be visualized or quantified by gene effect size, as in 606 
+
+Section 3.5.3. We also simulate knockdown of individual TFs, taking the mean across gene modules to assess 607 
+
+predicted versus expected gene effect sizes across trajectories. Note that we compute gene effect sizes in the 608 
+
+environment space, rather than expression space. 609 
+
+3.6.2 Spatial transcriptomics in the adult mouse cortex 610 
+
+All models are trained on 1,075 spatially-resolved cells from the adult mouse brain across six cortical layers 28 , 611 
+
+subset to the frontal cortex 32 . For validation, we impute 4,785 cells from an adult mouse cortical cell 612 
+
+taxonomy, annotated by cell type 29 . Both datasets are adjusted to have per-cell gene counts of 10 ,000 before 613 
+
+being log normalized. Before being processed by CellTRIP, the datasets are further standardized and reduced 614 
+
+to 512 principal components. We apply additional batch correction to the validation dataset, matching the 615 
+
+means of each gene with those in the training data. 616 
+
+We use all comparison spot assignment methods to assign the validation expression to spots from the 617 
+
+training data, and thereby associate cell types from the validation expression with cortical layers from the 618 
+
+training spatial coordinates. After association, we calculate enrichment scores by dividing the fraction of each 619 
+
+cell type within a layer by the overall fraction of cells belonging to said cell type. Before visualization, we 620 
+
+apply a log 2 transform to these enrichments. 621 
+
+For evaluation, we generated a cell type reference dataset by transferring cell type labels from the validation 622 
+
+to the training data using only gene expression with Scanpy 63 . We also used an smFISH reference dataset 623 
+
+consisting of 2,360 cells from the primary visual cortex 33,34 to establish ground truth cell type distributions 624 
+
+per cortical layer. However, given the potential domain mismatch between the transfer and primary visual 625 
+
+cortex datasets, we rely heavily on the transfer dataset for subsequent analyses. 626 
+
+We additionally computed layer scores for each validation cell per method by computing the mean ordinally- 627 
+
+arranged cortical layer of the nearest 1,000 cells, weighted by the inverse of their Euclidean distances from the 628 
+
+cell. We used a two-tailed Mann-Whitney U test to determine significant differences between cell type layer 629 
+
+score distributions in adjacent layers, empirically determined based on layer score ordering across all methods. 630 
+
+This empirical ordering was also used for ordering of the cell type enrichment heatmap subclasses. 631 
+
+After computing per-cell gene effect sizes for single-gene knockdown, we visualized randomly-sampled 632 
+
+perturbation results. These results are sorted by hierarchical clustering from SciPy 62 , using per-cell gene 633 
+
+effect sizes for the feature dimension. Using these gene effect sizes, we prioritized 1,000 genes for extended 634 
+
+simulation (from 1s to 128 s). With these extended simulations, we further counted cells transitioning across 635 
+
+layers under knockdown to identify spatially-relevant genes. When performing gene set enrichment on any 636 
+
+extracted gene lists, we refer to the false discovery rate (FDR) adjusted (Benjamini-Hochberg) p-value as 637 
+
+padj . 638 
+
+3.6.3 Trametinib treatment of cancer cell lines 639 
+
+The dataset from McFarland et al. 7 contains gene expression for 13 drugs at 3, 6, 12 , 24 , and 48 hours 640 
+
+after treatment, as well as the untreated cells at 48 hours. We construct a dataset from the untreated cells, 641 
+
+dimethyl sulfoxide (DMSO), and trametinib. Our dataset consists of 13 ,713 cells, 5,992 of which have been 642 
+
+treated with trametinib. DMSO is a common organic solvent used in medical applications. Trametinib itself 643 
+
+is typically administered as a DMSO solvate, and targets MEK1 and MEK2 enzymes. Before training the 644 
+
+CellTRIP model, we apply sample count ( 10 ,000 samples) and log-normalization. 645 
+
+17 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+We begin by benchmarking CellTRIP against existing perturbation methods CPA 40 , GEARS 41 , CellOT 64 , 646 
+
+scGen 42 , scVI (contrastiveVI) 43,44 , and State 65 . We run each method, including CellTRIP, five times to 647 
+
+get mean performance and a 95% confidence interval. The perturbation was performed by computing a 648 
+
+perturbation from DMSO to trametinib-perturbed cells for each timepoint. To evaluate the perturbations from 649 
+
+each method, we use mean expression MSE, Pearson delta, and Wasserstein distance. Pearson delta measures 650 
+
+the correlation between gene expression changes under predicted and true perturbations while Wasserstein 651 
+
+distance tests if models preserve cell distributions or just tend toward the perturbation mean. 652 
+
+We then evaluate the CellTRIP perturbation trajectory from untreated to trametinib at 48 hours. To 653 
+
+perform evaluation for CellTRIP, we compute Pearson delta between all perturbation timepoints (y-axis) and 654 
+
+the CellTRIP-predicted timesteps (x-axis). For visualization, we normalize per-perturbation-timepoint. Ideally, 655 
+
+the ordinality of peaks in each row will match biological time, meaning, a peak for Pearson delta with 3 hour 656 
+
+perturbed ground truth, then 6, 12 , and so on. 657 
+
+Further, we follow the interpolation procedure described in Supplementary Figure 10 to obtain a trajectory 658 
+
+between 12 and 48 hour expressions. Specifically, we generate pseudocells equal to the minimal number of 659 
+
+cells in either timepoint, 948 , and establish correspondence using optimal transport. We then simulate the 12 660 
+
+hour cells to steady state and replace their expression profiles with those of the 48 hour pseudocells, giving 661 
+
+us a trajectory which can be evaluated for distance from the observed 12 , 24 , and 48 hour timepoints. To 662 
+
+evaluate the trajectory, we compute MSE at each simulation timestep. To evaluate CellTRIP perturbation in 663 
+
+individual genes, we take the genes with the 8 greatest median differences in expression between 12 and 48 hour 664 
+
+timepoints, plotting their expression for 12 , 24 , and 48 hour timepoints alongside CellTRIP predictions. We 665 
+
+additionally compute Pearson correlation between the observed and CellTRIP-predicted median expressions 666 
+
+for each timepoint. 667 
+
+3.6.4 Spatial transcriptomics for Drosophila development 668 
+
+The data from Wang et al. 8 consists of 155 ,684 single-cells spanning across five developmental stages, two 669 
+
+embryonic and three larval, of Drosophila . The dataset contains 11 ,703 common genes across developmental 670 
+
+stages with accompanying spatial coordinates. Before being input to CellTRIP, both the gene expression 671 
+
+data and spatial coordinates were normalized. The gene expression data was then reduced to 512 principal 672 
+
+components using PCA. To evaluate spatial imputation (Section 3.5.1) from gene expression, we generally 673 
+
+used MSE and tissue type classification accuracy as performance measures. Tissue type classification accuracy 674 
+
+is the accuracy with which a K-nearest neighbors (KNN) classifier trained on the spatial coordinates of the 675 
+
+observed developmental stages can classify tissue types of imputed single-cells. We compare to an MLP with 676 
+
+layers 11 ,703 × 100 × 3 and ReLU activation and a KNN regression model with 10 neighbors using Scikit- 677 
+
+Learn 66 . To compare the performance of our spatiotemporal imputation (Section 3.5.1 and Section 3.5.2), 678 
+
+we use linear interpolation, which is a weighted mean between spatial coordinates of our observed initial and 679 
+
+terminal pseudocells. We perform this estimation at several transition fractions (0.01 , 0.05 , 0.10 ) which serve 680 
+
+as the weights for the initial stage spatial coordinates. We additionally utilize a cell-alignment matrix from 681 
+
+DeST-OT 46 to provide a guided interpolation baseline. Specifically, we take a weighted mean of the start 682 
+
+coordinates and the product of the row-normalized alignment matrix and the ending raw spatial coordinates. 683 
+
+To evaluate the interpolated stages, we use the Wasserstein distance (EMD) 67 between the preprocessed 684 
+
+ground truth and interpolated cells. Briefly, the Wasserstein distance documents the cost, or total movement, 685 
+
+of an optimal transport plan. For all methods, we fixed the initial timepoints of each trajectory to the ground 686 
+
+truth starting coordinates. For visualization, we classify tissue types of the interpolated stage using a KNN 687 
+
+classifier with 10 neighbors trained on the original intermediate stage. 688 
+
+In computing the developmental gene prioritizations, we first measure the spatial gene effect size (Sec- 689 
+
+tion 3.5.3) for all developmental stages. The knockdown simulation is performed on all cells simultaneously, 690 
+
+but recorded for each annotated region separately. This allows for per-region gene importance estimations. 691 
+
+After normalizing all samples across cell annotation and developmental stage, we can compute Pearson cor- 692 
+
+relations revealing prioritized genes with monotonic developmentally-variant gene effect sizes. 693 
+
+4 Data availability 694 
+
+Data generated for this manuscript is available at https://github.com/daifengwanglab/CellTRIP . Sim- 695 
+
+ulation data was generated using Dyngen 27 . Expression and spatial data for the adult mouse cortex can be 696 
+
+found as the stxBrain dataset in Seurat 28 . Validation data from an adult mouse cortical cell taxonomy is 697 
+
+available on the Gene Expression Omnibus, under accession GSE71585 at https://ncbi.nlm.nih.gov/ 698 
+
+geo/query/acc.cgi?acc=GSE71585 . Additional smFISH validation data from the visual cortex is available 699 
+
+18 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+at https://spacetx.github.io/data.html 33,34 . Raw perturbation data for cancer cell lines is avail- 700 
+
+able at https://figshare.com/s/139f64b495dea9d88c70 7. Fly embryonic and larval data is available at 701 
+
+https://db.cngb.org/stomics/flysta3d/download/ 8. Source data for Figures 2-5 is available within 702 
+
+this manuscript and the Zenodo repository 68 . 703 
+
+5 Code availability statement 704 
+
+The code and pre-trained models for CellTRIP are open-source and available at https://github.com/ 705 
+
+daifengwanglab/CellTRIP and Zenodo 68 . 706 
+
+6 Acknowledgements 707 
+
+We would like to thank Dr. Kalpana Hanthanan Arachchilage for his advice and data procurement for 708 
+
+experimental validation. 709 
+
+7 Funding Statement 710 
+
+D.W. discloses support for the research of this work from National Institutes of Health grants RF1MH128695, 711 
+
+R01AG067025, and R01MH144829, and National Science Foundation Career Award 2144475. J.S. discloses 712 
+
+support for the research of this work from the Wisconsin Distinguished Graduate Fellowship. 713 
+
+8 Competing interests 714 
+
+No competing interest is declared. 715 
+
+9 Author contributions statement 716 
+
+D.W. oversaw the project as principal investigator. N.C.K. conceived of the method and coded the Python 717 
+
+library. D.W. guided development and provided feedback for writing and analysis. N.C.K. formatted figures 718 
+
+and ran CellTRIP. J.S. generated simulation data. J.S. and N.C.K. analyzed the simulation dataset. C.H. 719 
+
+and N.C.K. analyzed mouse spatial data. P.B.C. formatted trametinib perturbation data. P.B.C. and N.C.K. 720 
+
+analyzed the trametinib perturbation data. N.C.K. analyzed fly embryonic and larval data. J.C. performed 721 
+
+gene set enrichment on CellTRIP genes for fly data. All authors contributed to study design. 722 
+
+19 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+References 723 
+
+1. Yayon, N., Kedlian, V. R., Boehme, L., Suo, C., Wachter, B. T., Beuschel, R. T., Amsalem, O., 724 
+
+Polanski, K., Koplev, S., Tuck, E., Dann, E., Van Hulle, J., Perera, S., Putteman, T., Predeus, A. V., 725 
+
+Dabrowska, M., Richardson, L., Tudor, C., Kreins, A. Y., Engelbert, J., Stephenson, E., Kleshchevnikov, 726 
+
+V., De Rita, F., Crossland, D., Bosticardo, M., Pala, F., Prigmore, E., Chipampe, N.-J., Prete, M., Fei, 727 
+
+L., To, K., Barker, R. A., He, X., Van Nieuwerburgh, F., Bayraktar, O. A., Patel, M., Davies, E. G., 728 
+
+Haniffa, M. A., Uhlmann, V., Notarangelo, L. D., Germain, R. N., Radtke, A. J., Marioni, J. C., Taghon, 729 
+
+T., and Teichmann, S. A. (2024). A spatial human thymus cell atlas mapped to a continuous tissue 730 
+
+axis. Nature 635 , 708–718. URL: https://doi.org/10.1038/s41586-024-07944-6 . doi: 10.1038/ 731 
+
+s41586-024-07944-6 . 732 
+
+2. Binan, L., Jiang, A., Danquah, S. A., Valakh, V., Simonton, B., Bezney, J., Manguso, R. T., Yates, K. B., 733 
+
+Nehme, R., Cleary, B., and Farhi, S. L. (2025). Simultaneous crispr screening and spatial transcriptomics 734 
+
+reveal intracellular, intercellular, and functional transcriptional circuits. Cell 188 , 2141–2158.e18. URL: 735 
+
+https://doi.org/10.1016/j.cell.2025.02.012 . doi: 10.1016/j.cell.2025.02.012 . 736 
+
+3. Kim, J., Rothová, M. M., Madan, E., Rhee, S., Weng, G., Palma, A. M., Liao, L., David, E., Amit, I., 737 
+
+Hajkarim, M. C., Vudatha, V., Gutiérrez-García, A., Moreno, E., Winn, R., Trevino, J., Fisher, P. B., 738 
+
+Brickman, J. M., Gogna, R., and Won, K. J. (2023). Neighbor-specific gene expression revealed from 739 
+
+physically interacting cells during mouse embryonic development. Proceedings of the National Academy 740 
+
+of Sciences 120 , e2205371120. URL: https://www.pnas.org/doi/abs/10.1073/pnas.2205371120 . 741 
+
+doi: 10.1073/pnas.2205371120 . arXiv:https://www.pnas.org/doi/pdf/10.1073/pnas.2205371120. 742 
+
+4. Liu, Z., Yang, Z., Wu, J., Zhang, W., Sun, Y., Zhang, C., Bai, G., Yang, L., Fan, H., Chen, Y., Zhang, 743 
+
+L., Jiang, B., Liu, X., Ma, X., Tang, W., Liu, C., Qu, Y., Yan, L., Zhao, D., Wu, Y., He, S., Xu, L., Peng, 744 
+
+L., Chen, X., Zhou, B., Zhao, L., Zhao, Z., Tan, F., Zhang, W., Yi, D., Li, X., Gao, Q., Zhang, G., Wang, 745 
+
+Y., Yang, M., Fu, H., Guo, Y., Hu, X., Cai, Q., Qi, L., Bo, Y., Peng, H., Tian, Z., She, Y., Zou, C., 746 
+
+Zhu, L., Cheng, S., Zhang, Y., Zhong, W., Chen, C., Gao, S., and Zhang, Z. (2025). A single-cell atlas 747 
+
+reveals immune heterogeneity in anti-pd-1-treated non-small cell lung cancer. Cell 188 , 3081–3096.e19. 748 
+
+URL: https://doi.org/10.1016/j.cell.2025.03.018 . doi: 10.1016/j.cell.2025.03.018 . 749 
+
+5. Hu, T., Chitnis, N., Monos, D., and Dinh, A. (2021). Next-generation sequencing technologies: An 750 
+
+overview. Human Immunology 82 , 801–811. URL: https://www.sciencedirect.com/science/ 751 
+
+article/pii/S0198885921000628 . doi: https://doi.org/10.1016/j.humimm.2021.02.012 . Next 752 
+
+Generation Sequencing and its Application to Medical Laboratory Immunology. 753 
+
+6. Jiang, F., Zhou, X., Qian, Y., Zhu, M., Wang, L., Li, Z., Shen, Q., Wang, M., Qu, F., Cui, G., Chen, 754 
+
+K., and Peng, G. (2023). Simultaneous profiling of spatial gene expression and chromatin accessibility 755 
+
+during mouse brain development. Nature Methods 20 , 1048–1057. URL: https://doi.org/10.1038/ 756 
+
+s41592-023-01884-1 . doi: 10.1038/s41592-023-01884-1 . 757 
+
+7. McFarland, J. M., Paolella, B. R., Warren, A., Geiger-Schuller, K., Shibue, T., Rothberg, M., Kuksenko, 758 
+
+O., Colgan, W. N., Jones, A., Chambers, E., Dionne, D., Bender, S., Wolpin, B. M., Ghandi, M., Tirosh, 759 
+
+I., Rozenblatt-Rosen, O., Roth, J. A., Golub, T. R., Regev, A., Aguirre, A. J., Vazquez, F., and Tsherniak, 760 
+
+A. (2020). Multiplexed single-cell transcriptional response profiling to define cancer vulnerabilities and 761 
+
+therapeutic mechanism of action. Nature Communications 11 , 4296. URL: https://doi.org/10.1038/ 762 
+
+s41467-020-17440-w . doi: 10.1038/s41467-020-17440-w . 763 
+
+8. Wang, M., Hu, Q., Lv, T., Wang, Y., Lan, Q., Xiang, R., Tu, Z., Wei, Y., Han, K., Shi, C., Guo, 764 
+
+J., Liu, C., Yang, T., Du, W., An, Y., Cheng, M., Xu, J., Lu, H., Li, W., Zhang, S., Chen, A., 765 
+
+Chen, W., Li, Y., Wang, X., Xu, X., Hu, Y., and Liu, L. (2022). High-resolution 3d spatiotemporal 766 
+
+transcriptomic maps of developing Drosophila embryos and larvae. Developmental Cell 57 , 1271–1283.e4. 767 
+
+URL: https://doi.org/10.1016/j.devcel.2022.04.006 . doi: 10.1016/j.devcel.2022.04.006 . 768 
+
+9. Klein, D., Palla, G., Lange, M., Klein, M., Piran, Z., Gander, M., Meng-Papaxanthos, L., Sterr, M., 769 
+
+Saber, L., Jing, C., Bastidas-Ponce, A., Cota, P., Tarquis-Medina, M., Parikh, S., Gold, I., Lickert, 770 
+
+H., Bakhti, M., Nitzan, M., Cuturi, M., and Theis, F. J. (2025). Mapping cells through time and 771 
+
+space with moscot. Nature 638 , 1065–1075. URL: https://doi.org/10.1038/s41586-024-08453-2 . 772 
+
+doi: 10.1038/s41586-024-08453-2 . 773 
+
+20 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+10. Farrell, J. A., Wang, Y., Riesenfeld, S. J., Shekhar, K., Regev, A., and Schier, A. F. (2018). Single-cell 774 
+
+reconstruction of developmental trajectories during zebrafish embryogenesis. Science 360 . 775 
+
+11. Chen, H., Albergante, L., Hsu, J. Y., Lareau, C. A., Lo Bosco, G., Guan, J., Zhou, S., Gorban, A. N., 776 
+
+Bauer, D. E., Aryee, M. J., Langenau, D. M., Zinovyev, A., Buenrostro, J. D., Yuan, G.-C., and 777 
+
+Pinello, L. (2019). Single-cell trajectories reconstruction, exploration and mapping of omics data with 778 
+
+stream. Nature Communications 10 , 1903. URL: https://doi.org/10.1038/s41467-019-09670-4 . 779 
+
+doi: 10.1038/s41467-019-09670-4 . 780 
+
+12. Sutton, R. S., Barto, A. G. et al. Reinforcement learning: An introduction vol. 1. MIT press Cambridge 781 
+
+(1998). 782 
+
+13. Haarnoja, T., Moran, B., Lever, G., Huang, S. H., Tirumala, D., Humplik, J., Wulfmeier, M., Tun- 783 
+
+yasuvunakool, S., Siegel, N. Y., Hafner, R., Bloesch, M., Hartikainen, K., Byravan, A., Hasen- 784 
+
+clever, L., Tassa, Y., Sadeghi, F., Batchelor, N., Casarini, F., Saliceti, S., Game, C., Sreendra, 785 
+
+N., Patel, K., Gwira, M., Huber, A., Hurley, N., Nori, F., Hadsell, R., and Heess, N. (2024). 786 
+
+Learning agile soccer skills for a bipedal robot with deep reinforcement learning. Science Robotics 787 
+
+9, eadi8022. URL: https://www.science.org/doi/abs/10.1126/scirobotics.adi8022 . doi: 10. 788 
+
+1126/scirobotics.adi8022 . arXiv:https://www.science.org/doi/pdf/10.1126/scirobotics.adi8022. 789 
+
+14. Abeyruwan, S. W., Graesser, L., D’Ambrosio, D. B., Singh, A., Shankar, A., Bewley, A., Jain, D., 790 
+
+Choromanski, K. M., and Sanketi, P. R. (2023). i-sim2real: Reinforcement learning of robotic policies 791 
+
+in tight human-robot interaction loops. In: Liu, K., Kulic, D., and Ichnowski, J., eds. Proceedings of 792 
+
+The 6th Conference on Robot Learning vol. 205 of Proceedings of Machine Learning Research . PMLR ( 793 
+
+212–224). URL: https://proceedings.mlr.press/v205/abeyruwan23a.html . 794 
+
+15. Angermueller, C., Dohan, D., Belanger, D., Deshpande, R., Murphy, K., and Colwell, L. (2020). Model- 795 
+
+based reinforcement learning for biological sequence design. In: International Conference on Learning 796 
+
+Representations. URL: https://openreview.net/forum?id=HklxbgBKvr . 797 
+
+16. Li, C., Zheng, P., Yin, Y., Wang, B., and Wang, L. (2023). Deep reinforcement learning in smart 798 
+
+manufacturing: A review and prospects. CIRP Journal of Manufacturing Science and Technology 799 
+
+40 , 75–101. URL: https://www.sciencedirect.com/science/article/pii/S1755581722001717 . 800 
+
+doi: https://doi.org/10.1016/j.cirpj.2022.11.003 . 801 
+
+17. Schulman, J., Wolski, F., Dhariwal, P., Radford, A., and Klimov, O. (2017). Proximal policy optimization 802 
+
+algorithms. CoRR abs/1707.06347 . URL: http://arxiv.org/abs/1707.06347 . arXiv:1707.06347. 803 
+
+18. Wang, Z., Wang, D., Li, C., Xu, Y., Li, H., and Bao, Z. (2018). Deep reinforce- 804 
+
+ment learning of cell movement in the early stage of c.elegans embryogenesis. Bioin- 805 
+
+formatics 34 , 3169–3177. URL: https://doi.org/10.1093/bioinformatics/bty323 . 806 
+
+doi: 10.1093/bioinformatics/bty323 . arXiv:https://academic.oup.com/bioinformatics/article- 807 
+
+pdf/34/18/3169/48919468/bioinformatics_34_18_3169.pdf. 808 
+
+19. Fu, Z., Chen, C., Wang, S., Wang, J., and Chen, S. (2025). scrl: Utilizing reinforcement learning to 809 
+
+evaluate fate decisions in single-cell data. Biology 14 . URL: https://www.mdpi.com/2079-7737/14/ 810 
+
+6/679 . doi: 10.3390/biology14060679 . 811 
+
+20. Ivanovic, S., and El-Kebir, M. (2025). Cnrein: an evolution-aware deep reinforcement learning algorithm 812 
+
+for single-cell dna copy number calling. Genome Biology 26 , 87. URL: https://doi.org/10.1186/ 813 
+
+s13059-025-03553-2 . doi: 10.1186/s13059-025-03553-2 . 814 
+
+21. Chen, R. T., Rubanova, Y., Bettencourt, J., and Duvenaud, D. K. (2018). Neural ordinary differential 815 
+
+equations. Advances in neural information processing systems 31 . 816 
+
+22. Li, J., Beaudoin, C., and Ghosh, S. (2023). Energy-based generative models for target-specific drug 817 
+
+discovery. Frontiers in molecular medicine 3, 1160877. doi: 10.3389/fmmed.2023.1160877 . 818 
+
+23. Schulman, J., Moritz, P., Levine, S., Jordan, M., and Abbeel, P. (2015). High-dimensional continuous 819 
+
+control using generalized advantage estimation. doi: 10.48550/arXiv.1506.02438 . 820 
+
+24. van Hasselt, H., Guez, A., Hessel, M., Mnih, V., and Silver, D. (2016). Learning values across many orders 821 
+
+of magnitude. In: Proceedings of the 30th International Conference on Neural Information Processing 822 
+
+Systems. NIPS’16 Red Hook, NY, USA: Curran Associates Inc. ISBN 9781510838819 ( 4294–4302). 823 
+
+21 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+25. Engstrom, L., Ilyas, A., Santurkar, S., Tsipras, D., Janoos, F., Rudolph, L., and Madry, A. (2020). 824 
+
+Implementation matters in deep rl: A case study on ppo and trpo. In: International Conference on 825 
+
+Learning Representations. URL: https://openreview.net/forum?id=r1etN1rtPB . 826 
+
+26. Andrychowicz, M., Raichuk, A., Stańczyk, P., Orsini, M., Girgin, S., Marinier, R., Hussenot, L., Geist, 827 
+
+M., Pietquin, O., Michalski, M., Gelly, S., and Bachem, O. (2020). What matters in on-policy re- 828 
+
+inforcement learning? a large-scale empirical study. URL: https://arxiv.org/abs/2006.05990 . 829 
+
+arXiv:2006.05990. 830 
+
+27. Cannoodt, R., Saelens, W., Deconinck, L., and Saeys, Y. (2021). Spearheading future omics analyses 831 
+
+using dyngen, a multi-modal simulator of single cells. Nature Communications 12 , 3942. URL: https: 832 
+
+//doi.org/10.1038/s41467-021-24152-2 . doi: 10.1038/s41467-021-24152-2 . 833 
+
+28. Hao, Y., Stuart, T., Kowalski, M. H., Choudhary, S., Hoffman, P., Hartman, A., Srivastava, A., Molla, 834 
+
+G., Madad, S., Fernandez-Granda, C., and Satija, R. (2023). Dictionary learning for integrative, mul- 835 
+
+timodal and scalable single-cell analysis. Nature Biotechnology. URL: https://doi.org/10.1038/ 836 
+
+s41587-023-01767-y . doi: 10.1038/s41587-023-01767-y . 837 
+
+29. Tasic, B., Menon, V., Nguyen, T. N., Kim, T. K., Jarsky, T., Yao, Z., Levi, B., Gray, L. T., Sorensen, 838 
+
+S. A., Dolbeare, T., Bertagnolli, D., Goldy, J., Shapovalova, N., Parry, S., Lee, C., Smith, K., Bernard, 839 
+
+A., Madisen, L., Sunkin, S. M., Hawrylycz, M., Koch, C., and Zeng, H. (2016). Adult mouse cortical 840 
+
+cell taxonomy revealed by single cell transcriptomics. Nature Neuroscience 19 , 335–346. URL: https: 841 
+
+//doi.org/10.1038/nn.4216 . doi: 10.1038/nn.4216 . 842 
+
+30. Cohen Kalafut, N., Huang, X., and Wang, D. (2023). Joint variational autoencoders for multimodal 843 
+
+imputation and embedding. Nature machine intelligence 5, 631–642. 844 
+
+31. Deng, Y., Bao, F., Dai, Q., Wu, L. F., and Altschuler, S. J. (2019). Scalable analysis of cell-type 845 
+
+composition from single-cell transcriptomics using deep recurrent learning. Nature methods 16 , 311– 846 
+
+314. 847 
+
+32. Wei, R., He, S., Bai, S., Sei, E., Hu, M., Thompson, A., Chen, K., Krishnamurthy, S., and Navin, N. E. 848 
+
+(2022). Spatial charting of single-cell transcriptomes in tissues. Nature Biotechnology 40 , 1190–1199. 849 
+
+URL: https://doi.org/10.1038/s41587-022-01233-1 . doi: 10.1038/s41587-022-01233-1 . 850 
+
+33. Zhang, Y., Miller, J. A., Park, J., Lelieveldt, B. P., Long, B., Abdelaal, T., Aevermann, B. D., Biancalani, 851 
+
+T., Comiter, C., Dzyubachyk, O., Eggermont, J., Langseth, C. M., Petukhov, V., Scalia, G., Vaishnav, 852 
+
+E. D., Zhao, Y., Lein, E. S., and Scheuermann, R. H. (2023). Reference-based cell type matching of in situ 853 
+
+image-based spatial transcriptomics data on primary visual cortex of mouse brain. Scientific Reports 13 , 854 
+
+9567. URL: https://doi.org/10.1038/s41598-023-36638-8 . doi: 10.1038/s41598-023-36638-8 . 855 
+
+34. Ke, J., Xu, J., Liu, J., Yang, Y., Guo, C., Xie, B., Cui, G., Peng, G., and Suo, S. (2025). High- 856 
+
+resolution mapping of single cells in spatial context. Nature Communications 16 , 6533. URL: https: 857 
+
+//doi.org/10.1038/s41467-025-61667-4 . doi: 10.1038/s41467-025-61667-4 . 858 
+
+35. Vahid, M. R., Brown, E. L., Steen, C. B., Zhang, W., Jeon, H. S., Kang, M., Gentles, A. J., and Newman, 859 
+
+A. M. (2023). High-resolution alignment of single-cell and spatial transcriptomes with cytospace. Na- 860 
+
+ture Biotechnology 41 , 1543–1548. URL: https://doi.org/10.1038/s41587-023-01697-9 . doi: 10. 861 
+
+1038/s41587-023-01697-9 . 862 
+
+36. Yoneda, T., Hayashi, K., and Yoshimura, Y. (2023). Experience-dependent functional plasticity and visual 863 
+
+response selectivity of surviving subplate neurons in the mouse visual cortex. Proceedings of the National 864 
+
+Academy of Sciences 120 , e2217011120. 865 
+
+37. Vigil, F. A., Mizuno, K., Lucchesi, W., Valls-Comamala, V., and Giese, K. P. (2017). Prevention of 866 
+
+long-term memory loss after retrieval by an endogenous camkii inhibitor. Scientific Reports 7, 4040. 867 
+
+URL: https://doi.org/10.1038/s41598-017-04355-8 . doi: 10.1038/s41598-017-04355-8 . 868 
+
+38. Belvindrah, R., Natarajan, K., Shabajee, P., Bruel-Jungerman, E., Bernard, J., Goutierre, M., Moutkine, 869 
+
+I., Jaglin, X. H., Savariradjane, M., Irinopoulou, T., Poncer, J.-C., Janke, C., and Francis, F. (2017). 870 
+
+Mutation of the α-tubulin tuba1a leads to straighter microtubules and perturbs neuronal migration. J 871 
+
+Cell Biol 216 , 2443–2461. 872 
+
+22 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+39. Chen, X., Sun, Y.-C., Zhan, H., Kebschull, J. M., Fischer, S., Matho, K., Huang, Z. J., Gillis, J., 873 
+
+and Zador, A. M. (2019). High-throughput mapping of long-range neuronal projection using in situ 874 
+
+sequencing. Cell 179 , 772–786.e19. URL: https://www.sciencedirect.com/science/article/pii/ 875 
+
+S0092867419310748 . doi: https://doi.org/10.1016/j.cell.2019.09.023 . 876 
+
+40. Lotfollahi, M., Klimovskaia Susmelj, A., De Donno, C., Hetzel, L., Ji, Y., Ibarra, I. L., Srivatsan, S. R., 877 
+
+Naghipourfar, M., Daza, R. M., Martin, B. et al. (2023). Predicting cellular responses to complex 878 
+
+perturbations in high-throughput screens. Molecular systems biology 19 , e11517. 879 
+
+41. Roohani, Y., Huang, K., and Leskovec, J. (2024). Predicting transcriptional outcomes of novel multigene 880 
+
+perturbations with gears. Nature Biotechnology 42 , 927–935. 881 
+
+42. Lotfollahi, M., Wolf, F. A., and Theis, F. J. (2019). scgen predicts single-cell perturbation responses. 882 
+
+Nature Methods 16 , 715–721. URL: https://doi.org/10.1038/s41592-019-0494-8 . doi: 10.1038/ 883 
+
+s41592-019-0494-8 . 884 
+
+43. Weinberger, E., Lin, C., and Lee, S.-I. (2023). Isolating salient variations of interest in single- 885 
+
+cell data with contrastivevi. Nature Methods 20 , 1336–1345. URL: https://doi.org/10.1038/ 886 
+
+s41592-023-01955-3 . doi: 10.1038/s41592-023-01955-3 . 887 
+
+44. Lopez, R., Regier, J., Cole, M. B., Jordan, M. I., and Yosef, N. (2018). Deep generative modeling 888 
+
+for single-cell transcriptomics. Nature Methods 15 , 1053–1058. URL: https://doi.org/10.1038/ 889 
+
+s41592-018-0229-2 . doi: 10.1038/s41592-018-0229-2 . 890 
+
+45. Jennings, B. H. (2011). Drosophila – a versatile model in biology & medicine. Materials Today 14 , 891 
+
+190–195. URL: https://www.sciencedirect.com/science/article/pii/S1369702111701134 . 892 
+
+doi: https://doi.org/10.1016/S1369-7021(11)70113-4 . 893 
+
+46. Halmos, P., Liu, X., Gold, J., Chen, F., Ding, L., and Raphael, B. J. (2025). Dest-ot: Alignment 894 
+
+of spatiotemporal transcriptomics data. Cell Systems 16 . URL: https://doi.org/10.1016/j.cels. 895 
+
+2024.12.001 . doi: 10.1016/j.cels.2024.12.001 . 896 
+
+47. Doe, C. Q. (2008). Neural stem cells: balancing self-renewal with differentiation. Develop- 897 
+
+ment 135 , 1575–1587. URL: https://doi.org/10.1242/dev.014977 . doi: 10.1242/dev.014977 . 898 
+
+arXiv:https://journals.biologists.com/dev/article-pdf/135/9/1575/1538974/1575.pdf. 899 
+
+48. Taylor, M. V. Comparison of Muscle Development in Drosophila and Vertebrates ( 169–203). New York, 900 
+
+NY: Springer New York. ISBN 978-0-387-32963-5 (2006):( 169–203). URL: https://doi.org/10. 901 
+
+1007/0-387-32963-3_14 . doi: 10.1007/0-387-32963-3_14 . 902 
+
+49. Ghabrial, A., Luschnig, S., Metzstein, M. M., and Krasnow, M. A. (2003). Branching morphogene- 903 
+
+sis of the drosophila tracheal system. Annual Review of Cell and Developmental Biology 19 , 623– 904 
+
+647. URL: https://www.annualreviews.org/content/journals/10.1146/annurev.cellbio.19. 905 
+
+031403.160043 . doi: https://doi.org/10.1146/annurev.cellbio.19.031403.160043 . 906 
+
+50. Lye, S. H., and Chtarbanova, S. (2018). Drosophila as a model to study brain innate immunity in health 907 
+
+and disease. Int J Mol Sci 19 . 908 
+
+51. Piccirillo, R., Demontis, F., Perrimon, N., and Goldberg, A. L. (2013). Mechanisms of muscle growth 909 
+
+and atrophy in mammals and drosophila. Dev Dyn 243 , 201–215. 910 
+
+52. Li, Y., Dong, P., Yang, Y., Guo, T., Zhao, Q., Miao, D., Li, H., Lu, T., Xia, F., Lyu, J., Ma, J., 911 
+
+Kornberg, T. B., Zhang, Q., and Huang, H. (2022). Metabolic control of progenitor cell propagation 912 
+
+during drosophila tracheal remodeling. Nature Communications 13 , 2817. URL: https://doi.org/10. 913 
+
+1038/s41467-022-30492-4 . doi: 10.1038/s41467-022-30492-4 . 914 
+
+53. Alatkar, S. A., and Wang, D. (2025). ARTEMIS integrates autoencoders and schrödinger bridges to 915 
+
+predict continuous dynamics of gene expression, cell population, and perturbation from time-series single- 916 
+
+cell data. Bioinformatics 41 , i189–i197. 917 
+
+54. Chandrashekar, P. B., Alatkar, S. A., Cohen Kalafut, N., Jin, T., Gupta, C., Burczak, R. C., Huang, 918 
+
+X., Liu, S., Li, A. Z., Hong, A., Zeng, B., He, C., Dillard, C., Porras, C., Casey, C., McClung, C. A., 919 
+
+Spencer, C., Bennett, D. A., Burstein, D., Mathur, D., Tsetsos, F., Ryan, G., Yang, H., Monteiro Fortes, 920 
+
+23 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+J., Choi, J. J., Hanthanan Arachchilage, K., Therrien, K., Jensen, L. J., Barnes, L. L., Dumitrescu, L. C., 921 
+
+Sheu, L., Scott, M. R., Alvia, M., Anyfantakis, M., Signaevsky, M., Koutrouli, M., Pjanic, M., Ahirwar, 922 
+
+M., Masse, N. Y., Auluck, P. K., Katsel, P., Dong, P., Chandrashekar, P. B., N. M., P., Bercovitch, R., 923 
+
+Kosoy, R., Venkatesh, S., Khullar, S., Murphy, S. R., Alatkar, S. A., Kinrot, S., Argyriou, S., Marenco, 924 
+
+S., Finkbeiner, S., Kleopoulos, S. P., Clarence, T., Hohman, T. J., Haroutunian, V., Ramaswamy, V. G., 925 
+
+Wang, X., Wu, Z., Shao, Z., Girdhar, K., Voloudakis, G., Hoffman, G. E., Bendl, J., Fullard, J. F., Lee, 926 
+
+D., Roussos, P., Wang, D., and PsychAD Consortium (2026). Personalized single-cell transcriptomics 927 
+
+reveals molecular diversity in alzheimer’s disease. Nature Communications 17 , 9596. 928 
+
+55. He, C., Li, A. Z., Hanthanan Arachchilage, K., Gupta, C., Huang, X., Zhao, X., Sirois, C. L., Hong, A., 929 
+
+Zeng, B., Dillard, C., Porras, C., Casey, C., McClung, C. A., Spencer, C., Wang, D., Bennett, D. A., 930 
+
+Burstein, D., Mathur, D., Lee, D., Tsetsos, F., Hoffman, G. E., Ryan, G., Voloudakis, G., Yang, H., 931 
+
+Bendl, J., Fortes, J. M., Choi, J. J., Fullard, J. F., Hanthanan Arachchilage, K., Therrien, K., Girdhar, 932 
+
+K., Jensen, L. J., Barnes, L. L., Dumitrescu, L. C., Sheu, L., Scott, M. R., Alvia, M., Anyfantakis, 933 
+
+M., Signaevsky, M., Koutrouli, M., Pjanic, M., Ahirwar, M., Masse, N. Y., Kalafut, N. C., Roussos, 934 
+
+P., Auluck, P. K., Katsel, P., Dong, P., Chandrashekar, P. B., M, Prashant N., Bercovitch, R., Kosoy, 935 
+
+R., Venkatesh, S., Khullar, S., Murphy, S. R., Alatkar, S. A., Kinrot, S., Argyriou, S., Marenco, S., 936 
+
+Finkbeiner, S., Kleopoulos, S. P., Clarence, T., Hohman, T. J., Jin, T., Haroutunian, V., Ramaswamy, 937 
+
+V. G., Wang, X., Wu, Z., Shao, Z., Girdhar, K., Voloudakis, G., Hoffman, G. E., Bendl, J., Fullard, 938 
+
+J. F., Lee, D., Roussos, P., Wang, D., and PsychAD Consortium (2026). AI-based characterization of 939 
+
+alzheimer’s disease phenotypes from population-scale single-cell data. Nature Medicine 32 , 3682–3694. 940 
+
+56. Baker, B., Kanitscheider, I., Markov, T., Wu, Y., Powell, G., McGrew, B., and Mordatch, I. (2020). 941 
+
+Emergent tool use from multi-agent autocurricula. In: International Conference on Learning Represen- 942 
+
+tations. URL: https://openreview.net/forum?id=SkxpxJBKwS . 943 
+
+57. Braaten, R.-A. (2025). Earlperciever. urlhttps://github.com/Rolv-Arild/EARL-pytorch GitHub. 944 
+
+58. Ansel, J., Yang, E., He, H., Gimelshein, N., Jain, A., Voznesensky, M., Bao, B., Bell, P., Berard, D., 945 
+
+Burovski, E., Chauhan, G., Chourdia, A., Constable, W., Desmaison, A., DeVito, Z., Ellison, E., Feng, 946 
+
+W., Gong, J., Gschwind, M., Hirsh, B., Huang, S., Kalambarkar, K., Kirsch, L., Lazos, M., Lezcano, 947 
+
+M., Liang, Y., Liang, J., Lu, Y., Luk, C., Maher, B., Pan, Y., Puhrsch, C., Reso, M., Saroufim, M., 948 
+
+Siraichi, M. Y., Suk, H., Suo, M., Tillet, P., Wang, E., Wang, X., Wen, W., Zhang, S., Zhao, X., 949 
+
+Zhou, K., Zou, R., Mathews, A., Chanan, G., Wu, P., and Chintala, S. (2024). PyTorch 2: Faster 950 
+
+Machine Learning Through Dynamic Python Bytecode Transformation and Graph Compilation. In: 29th 951 
+
+ACM International Conference on Architectural Support for Programming Languages and Operating 952 
+
+Systems, Volume 2 (ASPLOS ’24). ACM. URL: https://docs.pytorch.org/assets/pytorch2-2. 953 
+
+pdf . doi: 10.1145/3620665.3640366 . 954 
+
+59. Arun, K. S., Huang, T. S., and Blostein, S. D. (1987). Least-squares fitting of two 3-d point sets. 955 
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence PAMI-9 , 698–700. doi: 10.1109/TPAMI. 956 
+
+1987.4767965 . 957 
+
+60. Bonneel, N., Panne, M., Paris, S., and Heidrich, W. (2011). Displacement interpolation using lagrangian 958 
+
+mass transport. ACM Trans. Graph. 30 , 158. doi: 10.1145/2024156.2024192 . 959 
+
+61. Flamary, R., Courty, N., Gramfort, A., Alaya, M. Z., Boisbunon, A., Chambon, S., Chapel, L., Corenflos, 960 
+
+A., Fatras, K., Fournier, N., Gautheron, L., Gayraud, N. T., Janati, H., Rakotomamonjy, A., Redko, I., 961 
+
+Rolet, A., Schutz, A., Seguy, V., Sutherland, D. J., Tavenard, R., Tong, A., and Vayer, T. (2021). Pot: 962 
+
+Python optimal transport. Journal of Machine Learning Research 22 , 1–8. URL: http://jmlr.org/ 963 
+
+papers/v22/20-451.html . 964 
+
+62. Virtanen, P., Gommers, R., Oliphant, T. E., Haberland, M., Reddy, T., Cournapeau, D., Burovski, E., 965 
+
+Peterson, P., Weckesser, W., Bright, J., van der Walt, S. J., Brett, M., Wilson, J., Millman, K. J., 966 
+
+Mayorov, N., Nelson, A. R. J., Jones, E., Kern, R., Larson, E., Carey, C. J., Polat, İ., Feng, Y., Moore, 967 
+
+E. W., VanderPlas, J., Laxalde, D., Perktold, J., Cimrman, R., Henriksen, I., Quintero, E. A., Harris, 968 
+
+C. R., Archibald, A. M., Ribeiro, A. H., Pedregosa, F., van Mulbregt, P., and SciPy 1.0 Contributors 969 
+
+(2020). SciPy 1.0: Fundamental Algorithms for Scientific Computing in Python. Nature Methods 17 , 970 
+
+261–272. doi: 10.1038/s41592-019-0686-2 . 971 
+
+24 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 15, 2026. ;https://doi.org/10.1101/2025.11.21.689815 doi: bioRxiv preprint
+
+63. Wolf, F. A., Angerer, P., and Theis, F. J. (2018). Scanpy: large-scale single-cell gene expression data 972 
+
+analysis. Genome Biology 19 , 15. URL: https://doi.org/10.1186/s13059-017-1382-0 . doi: 10. 973 
+
+1186/s13059-017-1382-0 . 974 
+
+64. Bunne, C., Stark, S. G., Gut, G., del Castillo, J. S., Levesque, M., Lehmann, K.-V., Pelkmans, L., 975 
+
+Krause, A., and Rätsch, G. (2023). Learning single-cell perturbation responses using neural optimal 976 
+
+transport. Nature Methods 20 , 1759–1768. URL: https://doi.org/10.1038/s41592-023-01969-x . 977 
+
+doi: 10.1038/s41592-023-01969-x . 978 
+
+65. Adduri, A. K., Gautam, D., Bevilacqua, B., Naghipourfar, M., Imran, A., Shah, R., Teyssier, N., Verma, 979 
+
+R., Carpenter, C., Eraslan, B., Chalissery, F., Ilango, R., Subramanyam, V., Ricci-Tam, C., Nagaraj, S., 980 
+
+Winters, A., Dong, M., Fellinger, S., Krejci, A., Burckstummer, T., Tirukkovular, S., Sullivan, J., Plosky, 981 
+
+B. S., Youngblut, N. D., Leskovec, J., Gilbert, L. A., Konermann, S., Hsu, P. D., Dobin, A., Burke, D. P., 982 
+
+Goodarzi, H., and Roohani, Y. H. (2026). Predicting cellular responses to perturbation across diverse 983 
+
+contexts with state. Cell 189 , 5914–5931.e20. URL: https://doi.org/10.1016/j.cell.2026.07. 984 
+
+052 . doi: 10.1016/j.cell.2026.07.052 . 985 
+
+66. Pedregosa, F., Varoquaux, G., Gramfort, A., Michel, V., Thirion, B., Grisel, O., Blondel, M., Pretten- 986 
+
+hofer, P., Weiss, R., Dubourg, V., Vanderplas, J., Passos, A., Cournapeau, D., Brucher, M., Perrot, 987 
+
+M., and Duchesnay, E. (2011). Scikit-learn: Machine learning in Python. Journal of Machine Learning 988 
+
+Research 12 , 2825–2830. 989 
+
+67. Vaserstein, L. N. (1969). Markov processes over denumerable products of spaces, describing large systems 990 
+
+of automata. Problemy Peredachi Informatsii 5, 64–72. 991 
+
+68. Cohen Kalafut, N., He, C., Sheng, J., Chandrashekar, P. B., Choi, J., and Wang, D. (2026). daifeng- 992 
+
+wanglab/celltrip: Publication release. Zenodo. URL: https://doi.org/10.5281/zenodo.23878893 . 993 
+
+doi: 10.5281/zenodo.23878893 . 994 
+
+69. Biancalani, T., Scalia, G., Buffoni, L., Avasthi, R., Lu, Z., Sanger, A., Tokcan, N., Vanderburg, 995 
+
+C. R., Segerstolpe, Å., Zhang, M., Avraham-Davidi, I., Vickovic, S., Nitzan, M., Ma, S., Subrama- 996 
+
+nian, A., Lipinski, M., Buenrostro, J., Brown, N. B., Fanelli, D., Zhuang, X., Macosko, E. Z., and 997 
+
+Regev, A. (2021). Deep learning and alignment of spatially resolved single-cell transcriptomes with 998 
+
+tangram. Nature Methods 18 , 1352–1362. URL: https://doi.org/10.1038/s41592-021-01264-7 . 999 
+
+doi: 10.1038/s41592-021-01264-7 . 1000 
+
+70. Zhou, Y., Zhou, B., Pache, L., Chang, M., Khodabakhshi, A. H., Tanaseichuk, O., Benner, C., and 1001 
+
+Chanda, S. K. (2019). Metascape provides a biologist-oriented resource for the analysis of systems-level 1002 
+
+datasets. Nature Communications 10 , 1523. URL: https://doi.org/10.1038/s41467-019-09234-6 . 1003 
+
+doi: 10.1038/s41467-019-09234-6 . 1004 
+
+25

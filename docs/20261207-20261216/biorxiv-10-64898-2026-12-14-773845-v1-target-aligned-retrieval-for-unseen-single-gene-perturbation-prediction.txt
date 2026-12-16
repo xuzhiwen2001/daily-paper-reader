@@ -1,0 +1,3593 @@
+Target-aligned retrieval for unseen single-gene perturbation prediction
+Sairam Babu & P K Vinod
+Centre for Computational Natural Sciences and Bioinformatics
+IIIT Hyderabad, Gachibowli, Hyderabad 500032
+sairam.babu@research.iiit.ac.in
+vinod.pk@iiit.ac.in
+Abstract
+A central problem in virtual cell modelling is predicting how gene expression changes in response to a
+previously unseen perturbation.
+We ask whether measured responses to single-gene perturbations can be
+combined to predict the response to a new target in the same cellular context. We present Target-Aligned
+Retrieval (TAR), which uses multiple sources of gene similarity to weight and combine observed perturbation
+responses. Before retrieval, TAR replaces each perturbation’s direct target effect with the mean change in that
+gene across other perturbations, retaining the original effect for a separate estimate of the query gene’s response.
+With seven similarity sources, TAR fits ten parameters. On each dataset, TAR achieved a higher mean Pearson
+delta correlation for differentially expressed genes than the uniform mean baseline and was always better than
+or comparable to every other evaluated method, including GEARS, TxPert, scLAMBDA, State, PT-RAG and
+OTGenePert. In RPE1, the mean Pearson correlation between predicted and observed changes across the top
+20 differentially expressed genes was 0.7910 for TAR, compared with 0.6316 for the uniform mean.
+1
+Introduction
+Virtual cell modelling refers to a set of problems in which single-cell RNA sequencing measurements are available
+for cells under different conditions, and the goal is to predict expression for a cell type and condition pair that has
+not been measured. Here we study one version of that problem: given control cells and the responses to a set of
+single-gene perturbations, we predict the response to a previously unseen perturbation in the same dataset. The
+target gene is unseen as a perturbation, although its expression in the control cells and its embedding representations
+are available.
+Let G be the set of measured genes and let Ptrain = {Pg1, Pg2, . . . } be the training perturbations, where Pgi is
+the population of cells in which the ith gene is perturbed. For each Pgi ∈Ptrain we observe the perturbed cells. For
+a perturbation Pgi /∈Ptrain, the goal is to generate a population bPgi that matches Pgi in distribution, and whose
+pseudobulk bxgi matches the true pseudobulk xgi, including its change relative to the control pseudobulk. This
+is an unseen-class generation problem: the class is the perturbed gene, and each observed perturbed expression
+carries information about how the expression under unseen perturbations may look.
+We present Target-Aligned Retrieval (TAR). For an unseen query perturbation, it:
+ Scores training perturbations using several gene-similarity sources.
+ Combines their measured response vectors to predict the change in the query’s pseudobulk expression.
+ Generates cells from that predicted mean and control-cell deviations.
+In datasets with all seven similarity sources, this gives a retrieval model with ten fitted parameters (Figure 1).
+We ask whether retrieval of measured perturbation deltas can serve as the main prediction mechanism for unseen
+single-gene perturbations.
+Across Adamson, Replogle K562, Replogle RPE1 and Norman, TAR achieves the
+highest mean DE ∆PCC of all compared models (0.921, 0.759, 0.791 and 0.600, respectively) while fitting at most
+ten parameters. Because each prediction is a weighted combination of measured training deltas, the retrieval
+weights also show which training perturbations inform each prediction.
+2
+Related Work
+Early work on perturbation transfer asked whether a response measured in one group of cells could be used in
+another. scGen learns a mean latent shift between control and perturbed cells of a particular cell line and then
+predicts the gene expression of the same perturbed genes in different cellular contexts [1].
+One way to predict an unseen perturbation is to learn how a gene representation maps to an expression
+response. GEARS uses a graph of gene relationships to share information across genes [2]. scLAMBDA uses gene
+1
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+AA53
+AA53
+Perturbed
+Perturbed
+gene AA53
+gene AA53
+N sources
+N sources
+q₁q₁
+q₂
+q₂
+qₙ
+qₛ · K
+ · Kᵦ,ₛ
+Source
+Source
+similarities
+similarities
+Learned
+Learned
+source weights
+source weights
+θ₁
+θ₂
+⋯
+θₙ
+Entmax 1.5
+Entmax 1.5
+wᵦ
+Sparse retrieval
+Sparse retrieval
+Training response bank
+Training response bank
+Key K
+Key Kᵦ
+Self effect 
+Self effect ρᵦ
+Value 
+Value Δᵦ cleaned
+ cleaned
+ρᵦ₁
+ρᵦ₂
+ρᵦₘ
+⋯
+⋯
+⋯
+×
+γ
+Shared
+Shared
+response
+response
+Selected self effects 
+Selected self effects ρᵦ
+ρᵦ₁
+ρᵦₘ
+same w
+same wᵦ
+×
+Retrieved
+Retrieved
+self effect
+self effect
+Control
+Control
+mean at
+mean at
+AA53
+AA53
+Self
+Self
+scale
+scale
+×
+Set AA53
+Set AA53
+entry
+entry
+Predicted
+Predicted
+delta
+delta
+Control cells
+Control cells
++
+Predicted
+Predicted
+perturbed
+perturbed
+cells
+cells
+Figure 1: TAR retrieval schematic. Gene representations and measured perturbation responses supply information
+about an unseen target gene. The query is compared with bank perturbations using multiple similarity sources;
+the selected response vectors are combined to predict a change from the control mean. The schematic allows
+an arbitrary number of sources. With seven sources, TAR fits ten parameters in total: seven source logits, a
+temperature, a response scale and a target scale. Target alignment and the separate query-target correction are
+defined in Methods. Artwork: Servier Medical Art (CC BY 4.0); Health Icons and Bioicons (CC0); NIH BioArt
+Source (public domain); OpenMoji (CC BY-SA 4.0).
+embeddings in a generative model that separates variation due to biological heterogeneity from variation due to
+perturbation [3]. The two methods use different models of the resulting cells, but both depend on information
+about the query gene beyond its observed perturbation response, since that response is unavailable at test time.
+Other models put more emphasis on context or on the distribution of treated cells. TxPert combines biological
+knowledge graphs to predict perturbation effects across several out-of-distribution settings [4].
+State predicts
+responses across sets of cells and was developed for transfer across cellular contexts [5]. OTGenePert uses prior
+gene representations and an optimal-transport objective to align predicted and observed treated-cell populations
+without paired control and treated cells [6]. CellOT uses neural optimal transport to predict single-cell responses
+to treatments across settings [7].
+Simple statistical baselines are strong competitors on this task. Ahlmann-Eltze and colleagues compared deep
+models with a training-mean predictor and a linear model on unseen single-gene perturbations, and found that
+these simple baselines were difficult to beat [8]. Wong and colleagues showed that predicting the mean perturbed
+expression for all cells, while suppressing the expression of the perturbed gene, can outperform several learned
+models under their evaluation [9]. These results, together with the observation that responses to different genetic
+perturbations are often similar, motivate a model that reconstructs perturbed transcriptomes from other measured
+perturbed transcriptomes.
+Retrieval offers another way to use the training perturbations themselves. PT-RAG uses differentiable retrieval
+in an embedding space to retrieve a representation for the query perturbation, which a State-Transition (ST)
+decoder then uses to generate the perturbed cell population [10]. TAR instead makes the retrieved measured
+mean responses themselves the basis of the prediction. A small fitted rule decides which measured responses to
+combine, while target alignment handles the direct effect on each perturbation’s own gene separately.
+3
+Methods
+3.1
+Constructing the response bank
+Within each training fold, expression values are log-normalised before any of the computations below. We keep
+genes detected in at least three cells and cells with at least 200 detected genes. Let the remaining training control
+cells and the treated cells of each bank condition b be
+C = {ci}N0
+i=1,
+Pb = {pbj}Nb
+j=1,
+ci, pbj ∈RG,
+b ∈B,
+|B| = M.
+(1)
+2
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+For each training condition we compute one pseudobulk mean and express it as a delta from the training-control
+mean:
+µ0 = 1
+N0
+X
+i
+ci,
+µb = 1
+Nb
+X
+j
+pbj,
+Bb,g = µb,g −µ0,g.
+(2)
+The rows of B ∈RM×G are the perturbation deltas of the training bank. Because expression is log-normalised,
+each entry Bb,g is a difference of log expression. Training and test perturbation conditions are disjoint within each
+fold, and only training conditions enter the bank.
+3.2
+Target alignment of bank responses
+In knockdown and knockout screens, each bank row carries a large direct effect at its own target gene. This direct
+target effect can be much larger than the remaining (trans) response. If it were transferred to a query, it would
+place a spurious large change at a coordinate of the prediction that is unrelated to the query target. When the
+bank target is measured, its coordinate and direct effect are
+ab ∈{1, . . . , G},
+eb = Bb,ab.
+(3)
+The target-aligned bank replaces that single entry by the mean perturbation delta of the other bank perturbations
+at the same gene, while leaving all other entries of the row intact:
+eBb,g =
+
+
+
+P
+j∈B, j̸=b Bj,ab
+max(M −1, 1) ,
+g = ab,
+Bb,g,
+g̸ = ab.
+ρb =
+eb
+max(µ0,ab, 10−3).
+(4)
+Because B and µ0 are on the log-normalised scale, ρb is the change in log expression of the target gene relative to its
+control log expression; it is not a fold change. It serves as a scale-free measure of self-knockdown strength that can
+be transferred between targets with different baseline expression, since at inference it is multiplied by the control
+mean of the query target. The original direct effect is therefore kept separately, as ρb, for the self-knockdown
+estimate at inference. Similarities derived from responses instead use the matrix R, in which the measured target
+entry of each row is set to zero:
+Rb,g =
+(
+0,
+g = ab and the target is measured,
+Bb,g,
+otherwise.
+(5)
+3.3
+Combining deltas through retrieval
+The model accepts any number of similarity sources. Each source supplies a score between a query gene and every
+bank perturbation. Sources may use prior gene representations, control-cell coexpression, or response information
+derived only from the training bank.
+The full model uses seven sources: HiG2Vec embeddings [11], GenePT
+embeddings [12], STRING [13], GO [14], control-cell coexpression, response-column correlation, and the effect of
+a bank perturbation on query-gene expression. Coexpression is computed on a subset I0 of training controls. For
+measured query and bank targets, the three data-derived scores are
+I0 ⊆{1, . . . , N0},
+(6)
+scoexp(q, b) = corri∈I0(ci,aq, ci,ab),
+(7)
+sresp(q, b) = corrj∈B(Rj,aq, Rj,ab),
+(8)
+seffect(q, b) = −Rb,aq.
+(9)
+The subset I0 is a fixed-seed sample of at most 6000 training controls. In training reconstruction, the response-
+column correlation omits the queried bank row. Target coordinates that are not measured contribute zero-valued
+columns. For each query, each source is standardized over the bank candidates:
+sk(q, b),
+k = 1, . . . , n;
+zk(q, b) = sk(q, b) −meanj∈Aq sk(q, j)
+max{sdj∈Aq sk(q, j), 10−8} .
+(10)
+The candidate set Aq includes every bank row at inference; during training reconstruction it excludes the queried
+row. A softmax over fitted source logits gives nonnegative source weights that sum to one. A positive temperature
+controls how concentrated the reference weights become, and the reference weights are computed with sparse
+entmax aggregation:
+θk =
+exp(ηk)
+Pn
+h=1 exp(ηh),
+vqb =
+Pn
+k=1 θkzk(q, b)
+τ
+,
+(11)
+wq· = entmax1.5(vq·),
+τ = exp(ℓτ),
+γ = exp(ℓγ).
+(12)
+3
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+Unlike softmax, entmax1.5 can assign exactly zero weight to weakly similar references, so each prediction is formed
+from a sparse set of measured responses. The retrieved change is the retrieval-weighted mean of aligned deltas,
+scaled by the global amplitude γ. The query-target entry is estimated separately from the retrieved relative self-
+knockdown effects, scaled by the target scale β, and overwritten at inference. The parameter count for the basic
+model is
+n
+|{z}
+source logits
++
+1
+|{z}
+temperature
++
+1
+|{z}
+amplitude
++
+1
+|{z}
+target scale
+= n + 3.
+(13)
+One source-logit degree of freedom is redundant under softmax. The parameter count grows with the number of
+sources, but the retrieval rule is unchanged. With seven sources the model has ten parameters; on K562, where
+one source is unavailable, it has nine.
+3.4
+Training phase
+Each training perturbation is used as a query in turn. Its perturbation delta is masked from the retrieval candidates,
+and response-column similarities omit that row when they are calculated for the query. The model reconstructs
+the original, unaligned training response from the other references. This leave-one-out reconstruction mirrors the
+test-time task, in which the queried perturbation is absent from the bank. Fitting therefore uses only the training
+conditions of a fold, and the conditions held out in that fold are used only for evaluation. For a training condition
+b, Db denotes the top-20 differentially expressed genes for that condition, and the losses on a gene set H are
+Db ⊆{1, . . . , G},
+MSEH(u, v) =
+1
+|H|
+X
+g∈H
+(ug −vg)2,
+PCCH(u, v) = corrg∈H(ug, vg).
+(14)
+For an eligible training query, the objective combines the error over all measured genes, the error over its top-20
+differentially expressed genes, and two response-correlation losses:
+Ab = B \ {b},
+bBb = TAR(b; Ab),
+(15)
+Lb = 50 MSEG( bBb, Bb) + MSEDb( bBb, Bb)
++
+
+1 −PCCDb( bBb, Bb)
+
++ 1
+2
+
+1 −PCCG( bBb, Bb)
+
+.
+(16)
+The loss is averaged over bank rows with valid evaluation labels. Source logits, log temperature, log amplitude and
+the target scale are fitted jointly with Adam for 300 steps at a learning rate of 0.05. The temperature is clipped
+to the interval [0.01, 5] after each update.
+3.5
+Inference phase
+For an unseen query, source scores are computed against every training-bank row, standardized over that bank
+and combined with the fitted parameters to obtain the retrieval weights wqb. The prediction is first formed from
+the aligned bank as the retrieval-weighted mean of the aligned perturbation deltas eBb, scaled by the amplitude
+γ. The query-target entry is then replaced by the target term, which is the self-knockdown estimate: the query’s
+control mean µ0,aq, scaled by β and multiplied by the retrieval-weighted mean of the relative target effects ρb of
+the bank rows:
+dq,g = γ
+X
+b∈B
+wqb eBb,g,
+(17)
+b∆q,g =
+
+
+
+βµ0,aq
+X
+b∈B
+wqbρb,
+g = aq and target measured,
+dq,g,
+otherwise,
+(18)
+bµq = µ0 + b∆q.
+(19)
+The fitted target scale β therefore affects only the target term. If the query target is not measured, no target term
+is written and every coordinate is taken from dq. The primary output is the predicted mean response bµq. When
+the evaluation requires predicted cells, an optional cell generator adds scaled control-cell deviations around that
+mean:
+bxqi = bµq + α(ci −µ0),
+α = 0.3,
+Cov(bxq) = α2 Cov(C) = 0.09 Cov(C).
+(20)
+The generator places the cell-to-cell variation of the control population, shrunk by α, around the predicted mean,
+so that the modelling in TAR is concentrated on the mean response.
+4
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+3.6
+Evaluation setup
+We analyse the Adamson CRISPR interference (CRISPRi) Perturb-seq screen [15] (GEO GSE90546), the Replogle
+K562 and RPE1 essential-gene CRISPRi screens [16] (Figshare data), and the single-gene subset of the Norman
+CRISPR activation screen [17] (GEO GSE133344). We use five held-out folds per dataset, with a separate five-fold
+split for Norman.
+The external comparators are GEARS [2], TxPert [4], scLAMBDA [3], State [5], PT-RAG [10] and OTGenePert
+[6]. We also include an entmax composed-delta model with retrieval pretraining. Methods share fold assignments
+within each benchmark.
+Coverage varies by method and dataset.
+For example, GEARS filters conditions by
+GO-graph coverage, and PT-RAG filters by GenePT coverage in Adamson and Replogle. GEARS has four scored
+folds in Adamson, and PT-RAG has three in Norman. We report means and population standard deviations over
+the available folds.
+We use standard metrics for perturbation expression prediction. Because the models generate a population
+of cells for each perturbation, we compare the generated and true cell populations with the Wasserstein-2 and
+Sinkhorn distances.
+We also evaluate the pseudobulk of each generated population: the Pearson correlation
+and mean squared error (MSE) between the true and predicted perturbed pseudobulk, and ∆PCC, the Pearson
+correlation computed on the change from the control pseudobulk. Each of these metrics also has a DE version,
+computed only on the differentially expressed genes of each condition. DE ∆PCC is the primary response metric.
+For each perturbation, we measure DEG recovery by comparing the predicted top 20 genes with the observed
+top 20 non-dropout DE genes. The mean-based scorer ranks genes by the absolute predicted change from the
+observed control mean. Entmax with retrieval pretraining uses a Welch-test ranking. For Norman, the older State
+and PT-RAG evaluator prioritises the ctrl+X DE key and ranks DEG predictions relative to predicted controls.
+The shared mean-based evaluator prioritises the X+ctrl key when both orientations are present.
+In the supplementary comparisons, the RPE1 TAR DE ∆PCC of 0.791 comes from the native evaluation in
+Table 2. The other supplementary TAR metrics for Adamson and Replogle use the TxPert evaluation convention.
+Distribution distances depend strongly on each model’s cell-generation procedure and training loss. We there-
+fore report them, together with the other detailed metrics, in the accompanying comparison tables, and rank
+models primarily by the pseudobulk response metrics.
+To measure the contribution of each part of the model, we run three ablations:
+(i) Component ablation: we remove the self-knockdown target term and, separately, the target-alignment step.
+(ii) Similarity-source ablation: we fit the model with each similarity source left out in turn, and with each source
+alone.
+(iii) Response-bank ablation: we replace the measured perturbation deltas in the training bank with random
+vectors.
+As an embedding control, we replace the gene embeddings with Gaussian gene vectors. As a mean baseline, we
+report the uniform bank mean, the unweighted mean of the training-bank perturbation deltas.
+4
+Results
+4.1
+Prediction of held-out perturbations
+Table 1 reports mean-response metrics for TAR and selected competing models on each dataset. Supplementary
+Figure S1 shows the all-gene ∆PCC benchmark scores. TAR has the highest reported mean DE ∆PCC on all four
+datasets (0.921 on Adamson, 0.759 on K562, 0.791 on RPE1 and 0.600 on Norman). The margins over the strongest
+reported competitor are 0.074 on Adamson (scLAMBDA), 0.117 on K562 (TxPert), 0.109 on RPE1 (TxPert) and
+0.140 on Norman (OTGenePert, 0.460). TAR also has the highest all-gene ∆PCC on all four datasets. Its DE
+MSE is lowest on Adamson, K562 and RPE1 (0.072, 0.077 and 0.080). On Norman, PT-RAG has the lowest DE
+MSE (0.192), compared with 0.216 for TAR. Because each prediction is a weighted average of measured responses
+from the training bank, it recovers the direction of the response more reliably than its magnitude, since averaging
+shrinks the largest effects; this favours correlation-based metrics such as DE ∆PCC over the magnitude-based
+DE MSE. These results show that retrieval of measured responses is sufficient to serve as the main prediction
+mechanism for unseen single-gene perturbations within a known cellular context.
+5
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+Table 1: Held-out mean-response metrics for TAR and selected comparators. Values are fold mean ± population
+SD over the available folds. DE ∆PCC is the primary response metric. The best displayed value for each dataset
+and metric is in bold. The RPE1 row for TAR uses native test conditions.
+Dataset
+Model
+DE ∆PCC ↑
+∆PCC ↑
+DE MSE↓
+Adamson
+TAR
+0.921±0.063
+0.837±0.052
+0.072±0.050
+scLAMBDA
+0.847±0.055
+0.731±0.049
+0.137±0.051
+GEARS
+0.800±0.102
+0.718±0.066
+0.174±0.075
+K562
+TAR
+0.759±0.021
+0.577±0.011
+0.077±0.006
+TxPert
+0.642±0.017
+0.544±0.012
+0.114±0.006
+RPE1
+TAR
+0.791±0.027
+0.682±0.009
+0.080±0.010
+TxPert
+0.682±0.026
+0.651±0.013
+0.105±0.005
+Norman
+TAR
+0.600±0.089
+0.509±0.047
+0.216±0.030
+OTGenePert
+0.460±0.109
+0.408±0.049
+0.218±0.046
+PT-RAG
+0.350±0.118
+0.272±0.070
+0.192±0.016
+The fold-level view gives a second check on these averages (Supplementary Figure S2). TAR has the highest
+DE ∆PCC in each K562 and RPE1 fold. The heatmaps also show the mean-of-bank reference and the greater
+variation of some competing models across folds.
+The fitted self-target scale of TAR is about 0.05 on Norman, compared with 0.76–0.93 on the CRISPRi
+datasets (Supplementary Figure S3).
+The small scale suppresses the contribution of the target term on this
+CRISPR activation screen. Because the target scale is fitted per fold rather than fixed, the model learns from the
+data whether the self-knockdown term is informative for a given screen.
+4.2
+Training-bank dependence
+Because TAR reconstructs each prediction from the training bank, its performance may depend on which per-
+turbations the train-test split places in that bank. We quantified this dependence in three ways, each relative to
+the other models: (i) the variation in performance across training splits; (ii) the performance on the worst split,
+compared with the other models on that split; and (iii) the variation in performance across test genes within a
+split, depending on the composition of the training bank. In all three respects, the variation of TAR is comparable
+to that of the baselined models (Supplementary Material). Although TAR has no learned gene-level parameters
+and relies on the training bank, it is not more sensitive to the train-test split than the parametric models. This
+is consistent with the fitted rule weighting several similarity sources rather than depending on a few specific
+references.
+4.3
+Fitted similarity and transfer parameters
+Supplementary Figure S3 shows the fitted source weights across folds.
+The largest mean weights are GO in
+Adamson (0.343), GenePT in K562 (0.419), STRING in RPE1 (0.547), and response-profile similarity in Norman
+(0.278). The fitted weights indicate which kind of gene relationship best predicts shared responses in each cell
+line or screen, and they can serve as a heuristic for interpreting the co-retrieval patterns of the model. Because
+the favoured similarity source differs between datasets, a single fixed similarity measure is unlikely to suit every
+screen; fitting a small number of source weights allows TAR to adapt its notion of gene similarity to each screen.
+In Norman, a CRISPRa screen, the preference for response-profile similarity is consistent with prior knowledge of
+loss-of-function relationships transferring less directly to activation.
+4.4
+Ablation study
+4.4.1
+Component ablation
+Table 2 separates bank alignment from the self-knockdown target term on the native RPE1 test sets; the aligned
+bank with the target term is the full model reported in Table 1. Without the target term, target alignment leaves
+DE ∆PCC unchanged: it is 0.6933 with either the raw bank or the aligned bank. Adding the target term to the
+aligned bank raises DE ∆PCC from 0.6933 to 0.7910 and lowers DE MSE from 0.0985 to 0.0796, while all-gene
+∆PCC changes less, from 0.6739 to 0.6815. The target term acts on a single coordinate, yet it accounts for most
+of the DE gain, because the perturbed gene is typically among the most strongly differentially expressed genes and
+the DE-restricted metric is therefore highly sensitive to its value. The small change in all-gene ∆PCC is consistent
+with this explanation. The raw bank with the target term (Table 2) isolates the contribution of alignment when
+the target term is active.
+6
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+Table 2: RPE1 component ablation on native test sets across five folds. Values are fold means ± population SD.
+“Aligned” replaces each reference’s own target entry before response retrieval; “target term” denotes the separately
+retrieved effect written at the query target. All variants use the same source set and fitting schedule.
+Variant
+DE ∆PCC ↑
+∆PCC ↑
+DE MSE↓
+Raw bank, no target term
+0.6933 ± 0.0475
+0.6737 ± 0.0093
+0.0989 ± 0.0094
+Aligned bank, no target term
+0.6933 ± 0.0475
+0.6739 ± 0.0094
+0.0985 ± 0.0097
+Raw bank, target term
+0.78412 ± 0.02789
+0.68021 ± 0.00915
+0.08123 ± 0.00952
+Aligned bank, target term
+0.7910 ± 0.0266
+0.6815 ± 0.0088
+0.0796 ± 0.0095
+4.4.2
+Embedding ablation and reference selection
+The fixed Gaussian embeddings remove the gene relationships supplied by the real similarity sources while leaving
+the measured response bank in place. Without the target term, the random-embedding model scores at the level
+of the uniform bank mean, which is the mean baseline in this study (the unweighted mean of training-bank deltas,
+with no fitted parameters and no target term): 0.6277 and 0.6316 DE ∆PCC, respectively (Table 3). The full
+real-source model reaches 0.6933 under the same no-target-term setting, so real gene representations are what
+allow reference selection to improve on the mean baseline. Random embeddings give the retrieval no basis for
+preferring one reference over another, so the retrieval weights stay close to uniform and the prediction reduces to
+the mean baseline. The gap from 0.6277 to 0.6933 therefore measures the value of gene representations for choosing
+which measured responses to transfer. With the target term enabled, random embeddings reach 0.7415, while real
+sources reach 0.7910 and give lower DE MSE (0.0796 versus 0.1109). The target term therefore contributes even
+when reference ranking is uninformative, and informative reference selection adds a further gain on top of it. On
+the other native test sets, full TAR, including its target term, also exceeds the uniform bank mean in DE ∆PCC:
+0.9212 versus 0.7858 in Adamson, 0.6018 versus 0.4424 in Norman, and 0.8094 versus 0.4345 in K562.
+Table 3: RPE1 embedding and selection controls on native test sets. Entries are means over five folds; Gaussian-
+vector entries also average five fixed random seeds. All fitted variants use the measured response bank. The
+uniform bank mean is the mean baseline: it has no fitted parameters or target term.
+Similarity information
+Target term
+DE ∆PCC ↑
+DE MSE↓
+Full real sources
+Yes
+0.7910
+0.0796
+Full real sources
+No
+0.6933
+0.0985
+Gaussian vectors only
+Yes
+0.7415
+0.1109
+Gaussian vectors only
+No
+0.6277
+0.1273
+Uniform bank mean
+No
+0.6316
+0.1277
+4.4.3
+Response-bank ablation
+The randomized-bank experiment asks whether the response vectors being combined carry useful information.
+Replacing the measured training deltas with independent standard-normal vectors before fitting reduces DE ∆PCC
+on every dataset, from 0.8718 to 0.1022 on Adamson and from 0.5178 to −0.1342 on Norman, and raises DE MSE
+on every dataset (Table 4). Both variants omit the target term, so the comparison isolates the response bank
+and the similarities derived from it. This control tests whether the predictive signal comes from the measured
+responses being retrieved, not from the fitted retrieval rule alone. Because the retrieval rule and the similarity
+sources are unchanged apart from the recomputed response-derived similarities, the collapse indicates that the
+accuracy of TAR comes from transferring measured responses, not from the fitting procedure.
+Table 4: Response-bank ablation on native test sets. TAR is fitted after substitution of the training-bank deltas
+by independent standard-normal vectors; response-derived similarities are recomputed. Both variants omit the
+target term. Values are five-fold means, additionally averaged over five Gaussian seeds for the randomized bank.
+DE ∆PCC ↑
+DE MSE↓
+Dataset
+Measured
+Random
+Measured
+Random
+Adamson
+0.8718
+0.1022
+0.0940
+0.3216
+Norman
+0.5178
+−0.1342
+0.1891
+0.2812
+RPE1
+0.6933
+0.1984
+0.0985
+0.1996
+K562
+0.6278
+0.2994
+0.1280
+0.2333
+7
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+4.4.4
+Similarity-source ablation
+Removing STRING gives the largest RPE1 decline among the seven leave-one-source-out fits: test DE ∆PCC
+falls from 0.7910 to 0.7752, and DE MSE rises from 0.0796 to 0.0882 (Table 5).
+Removing any of the other
+six sources changes test DE ∆PCC by less than 0.001.
+Among the single-source fits, STRING alone reaches
+0.7916 and matches the full seven-source model, which assigns STRING its largest mean source weight in RPE1
+(0.547; Supplementary Figure S3). The fitted rule therefore recovers the dominant source without manual source
+selection, and on RPE1 the remaining sources are largely redundant with STRING rather than harmful. On RPE1
+the similarity sources appear to carry overlapping information about which perturbations share responses, and the
+fitted source weights concentrate on the most informative one; because the largest fitted weight falls on a different
+source in each dataset, fitting over all sources matters across screens even when one source suffices within a screen.
+Table 5: RPE1 similarity-source ablation on native test sets. Each source is removed from the full seven-source
+model or used alone in a refitted model. All variants use the aligned measured bank and retrieved target term.
+Values are five-fold test means. The full model scores 0.7910 DE ∆PCC and 0.0796 DE MSE.
+DE ∆PCC ↑
+DE MSE↓
+Source
+Without
+Alone
+Without
+Alone
+HiG2Vec
+0.7913
+0.7541
+0.0793
+0.1058
+LLM
+0.7902
+0.7740
+0.0806
+0.0895
+STRING
+0.7752
+0.7916
+0.0882
+0.0800
+GO
+0.7915
+0.7571
+0.0795
+0.1026
+Coexpression
+0.7909
+0.7381
+0.0798
+0.1109
+Response similarity
+0.7911
+0.7431
+0.0797
+0.1082
+Effect on query
+0.7911
+0.7387
+0.0796
+0.1142
+4.5
+Functional relationships among retrieved references
+The two Replogle screens have enough held-out genes to test whether retrieved perturbations are related to the
+query through a curated protein-complex annotation.
+Among test genes with at least one CORUM complex
+partner [18] in the training bank, TAR places roughly half of its retrieval weight on partners, about 23–47
+times the uniform-bank share. Its top-weighted entry is a partner for 68–73% of those genes (Supplementary
+Figure S4). In K562, mean DE ∆PCC is 0.85 when the top-weighted entry is a partner and 0.69 otherwise. TAR
+is not given CORUM annotations, although STRING and GO partly encode complex membership; its recovery
+of protein-complex partners indicates that the fitted similarity rule selects references by biologically meaningful
+relationships, and predictions are most accurate when the top-weighted entry is such a functional relative.
+4.6
+Accuracy by reference-bank support
+Accuracy increases with the number of complex partners in the training bank. Part of this trend reflects per-
+turbation effect size, so we also report effect-size-adjusted contrasts. Supplementary Figure S5 shows absolute
+scores by annotation and partner-count group on a common set of conditions; the pathway-only category uses
+Reactome annotations [19]. For TAR, genes with at least ten partners have DE ∆PCC of 0.825 in K562 and 0.848
+in RPE1, compared with 0.632 and 0.699 for annotated genes with no bank partner. After adjustment for both
+DE-gene and transcriptome-wide effect size, target measurement and fold, the K562 zero-partner contrast remains
+−0.147 for DE ∆PCC; the RPE1 contrast is +0.011 (Supplementary Figure S6). The adjusted RPE1 DE MSE
+penalty remains about 51%. Because TAR predicts from measured responses, the presence of functionally related
+perturbations in the reference bank defines the regime in which it operates, which suggests that retrieval-based
+prediction may improve as perturbation atlases grow, without retraining a large model.
+Reactome groups offer another descriptive view of accuracy (Supplementary Figure S7). The heatmap shows
+raw mean DE ∆PCC by top-level category, alongside the fraction of genes with a CORUM partner in the bank;
+these categories overlap, and their means also reflect effect size and condition difficulty.
+5
+Discussion
+The results show that retrieval of measured responses can carry the main prediction for unseen single-gene per-
+turbations. With all seven similarity sources, TAR fits ten scalar parameters to score bank references and transfer
+their mean responses; on K562 it fits nine because one source is unavailable. Target alignment addresses a coordi-
+nate mismatch, because a bank perturbation’s own target entry differs from the trans-response that is transferred
+to the query. The retrieved target term then supplies a separate estimate of the self-knockdown of the query
+gene. In the RPE1 ablation, most of the gain over the no-target-term model comes from the self-knockdown target
+term, which raises DE ∆PCC from 0.6933 to 0.7910. Full TAR exceeds the uniform bank mean on every dataset,
+8
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+and randomizing the response bank causes a large loss. On RPE1, STRING alone nearly matches the full model,
+and the fitted weights also select it. These gains likely come from separating two kinds of information about a
+perturbation. The direct effect on the target gene transfers between perturbations as a relative self-knockdown
+strength, whereas the trans-response transfers between functionally related perturbations.
+The bank analysis gives a practical limit to the approach. TAR often retrieves annotated functional relatives,
+and on K562 its adjusted accuracy is lower when no annotated complex partner is in the training bank. Be-
+cause annotation is incomplete and related responses can exist outside named complexes, a direct bank-removal
+experiment would be needed to quantify the contribution of specific bank members; differences between Reactome
+categories largely follow perturbation effect size and condition difficulty (Supplementary Figure S7).
+Our main comparisons concern single-gene perturbations within a dataset. Cell generation uses scaled control
+residuals, so TAR targets the mean response rather than new cell-state heterogeneity. The linear and CRISPR-
+informed mean baselines of earlier studies [8, 9] were not evaluated on these folds. Because TAR has few parameters
+and no gene-specific weights, new measured perturbations can be added to the response bank and used for retrieval
+without retraining. Future work should test how target-aligned retrieval performs when relevant training responses
+are sparse or absent.
+6
+Conclusion
+TAR predicts unseen single-gene mean responses by retrieving measured training responses and transferring them
+to a new target through target alignment, with at most ten fitted parameters. It has the highest mean DE ∆PCC
+on all four evaluated datasets, which supports retrieval as a primary modelling strategy for this task. The bank
+analysis also shows that the availability of related perturbations is part of its operating regime.
+Author Contributions
+Conceptualization: SB and PKV; Methodology: SB; Formal analysis and investigation: SB; Writing - original
+draft preparation: SB; Writing - review and editing: SB and PKV; Funding acquisition: PKV; Supervision: PKV.
+Funding
+We acknowledge IHub-Data, IIIT Hyderabad (H1-002) for financial assistance.
+Competing interests
+The authors declare that they have no competing interests.
+References
+[1] Lotfollahi M, Wolf FA, Theis FJ. scGen predicts single-cell perturbation responses. Nature Methods. 2019;16:715–721. https:
+//doi.org/10.1038/s41592-019-0494-8.
+[2] Roohani Y, Huang K, Leskovec J. Predicting transcriptional outcomes of novel multigene perturbations with GEARS. Nature
+Biotechnology. 2024;42:927–935. https://doi.org/10.1038/s41587-023-01905-6.
+[3] Wang G, Liu T, Zhao J, et al. Modeling and predicting single-cell multi-gene perturbation responses with scLAMBDA. bioRxiv.
+2024. https://doi.org/10.1101/2024.12.04.626878.
+[4] Wenkel F, Tu W, Masschelein C, et al. TxPert: using multiple knowledge graphs for prediction of transcriptomic perturbation
+effects. Nature Biotechnology. 2026. https://doi.org/10.1038/s41587-026-03113-4.
+[5] Adduri AK, Gautam D, Bevilacqua B, et al. Predicting cellular responses to perturbation across diverse contexts with State.
+Cell. 2026;189:5914–5931.e20. https://doi.org/10.1016/j.cell.2026.07.052.
+[6] Do C, L¨ahdesm¨aki H. Predicting single-cell responses to novel genetic perturbations with optimal transport. bioRxiv. 2026.
+https://doi.org/10.64898/2026.01.08.698172.
+[7] Bunne C, Stark SG, Gut G, et al. Learning single-cell perturbation responses using neural optimal transport. Nature Methods.
+2023;20:1759–1768. https://doi.org/10.1038/s41592-023-01969-x.
+[8] Ahlmann-Eltze C, Huber W, Anders S. Deep-learning-based gene perturbation effect prediction does not yet outperform simple
+linear baselines. Nature Methods. 2025;22:1657–1661. https://doi.org/10.1038/s41592-025-02772-6.
+[9] Wong DR, Hill AS, Moccia R. Simple controls exceed best deep learning algorithms and reveal foundation model effectiveness
+for predicting genetic perturbations. Bioinformatics. 2025;41(6):btaf317. https://doi.org/10.1093/bioinformatics/btaf317.
+9
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+[10] Di Francesco AG, Rubbi A, Jain R, Li`o P. Differentiable Retrieval-Augmented Generation for Predicting Cellular Responses to
+Gene Perturbation. arXiv. 2026. https://arxiv.org/abs/2603.07233.
+[11] Kim J, Kim D, Sohn KA. HiG2Vec: hierarchical representations of Gene Ontology and genes in the Poincar´e ball. Bioinformatics.
+2021;37(18):2971–2980. https://doi.org/10.1093/bioinformatics/btab193.
+[12] Chen Y, Zou J. Simple and effective embedding model for single-cell biology built from ChatGPT. Nature Biomedical Engineering.
+2025;9(4):483–493. https://doi.org/10.1038/s41551-024-01284-6.
+[13] Szklarczyk D, Nastou K, Koutrouli M, et al. The STRING database in 2025: protein networks with directionality of regulation.
+Nucleic Acids Research. 2025;53:D730–D737. https://doi.org/10.1093/nar/gkae1113.
+[14] The Gene Ontology Consortium. The Gene Ontology knowledgebase in 2026. Nucleic Acids Research. 2026;54:D1779–D1792.
+https://doi.org/10.1093/nar/gkaf1292.
+[15] Adamson B, Norman TM, Jost M, et al. A multiplexed single-cell CRISPR screening platform enables systematic dissection of
+the unfolded protein response. Cell. 2016;167(7):1867–1882.e21. https://doi.org/10.1016/j.cell.2016.11.048.
+[16] Replogle JM, Saunders RA, Pogson AN, et al. Mapping information-rich genotype–phenotype landscapes with genome-scale
+Perturb-seq. Cell. 2022;185(14):2559–2575.e28. https://doi.org/10.1016/j.cell.2022.05.013.
+[17] Norman TM, Horlbeck MA, Replogle JM, et al. Exploring genetic interaction manifolds constructed from rich single-cell pheno-
+types. Science. 2019;365(6455):786–793. https://doi.org/10.1126/science.aax4438.
+[18] Giurgiu M, Reinhard J, Brauner B, et al. CORUM: the comprehensive resource of mammalian protein complexes—2019. Nucleic
+Acids Research. 2019;47:D559–D563. https://doi.org/10.1093/nar/gky973.
+[19] Milacic M, Beavers D, Conley P, et al. The Reactome Pathway Knowledgebase 2024. Nucleic Acids Research. 2024;52:D672–D678.
+https://doi.org/10.1093/nar/gkad1025.
+10
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+Supplementary material: Target-aligned retrieval
+TAR
+TxPert
+GEARS (4 folds)
+scLAMBDA
+State
+PT-RAG
+OTGenePert
+A  Adamson
+TAR
+TxPert
+GEARS
+scLAMBDA
+State
+PT-RAG
+OTGenePert
+B  Replogle K562
+0.00
+0.25
+0.50
+0.75
+1.00
+Delta PCC (higher is better)
+TAR
+TxPert
+GEARS
+scLAMBDA
+State
+PT-RAG
+OTGenePert
+C  Replogle RPE1
+0.00
+0.25
+0.50
+0.75
+1.00
+Delta PCC (higher is better)
+TAR
+TxPert
+GEARS
+scLAMBDA
+State
+PT-RAG (3 folds)
+OTGenePert
+D  Norman
+Figure S1: Held-out all-gene ∆PCC across the four datasets, averaged over available folds for each model.
+11
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+0
+1
+2
+3
+4
+Test fold
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+a
+0.76
+0.74
+0.80
+0.76
+0.74
+0.67
+0.64
+0.65
+0.63
+0.62
+0.55
+0.54
+0.63
+0.55
+0.53
+0.45
+0.42
+0.42
+0.46
+0.43
+0.34
+0.48
+0.51
+0.47
+0.34
+0.34
+0.30
+0.28
+0.30
+0.32
+0.45
+0.46
+0.49
+0.49
+0.43
+K562 · DE ΔPCC
+0
+1
+2
+3
+4
+Test fold
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+b
+0.59
+0.57
+0.59
+0.57
+0.57
+0.56
+0.54
+0.55
+0.52
+0.54
+0.46
+0.45
+0.50
+0.45
+0.47
+0.31
+0.33
+0.29
+0.31
+0.33
+0.21
+0.33
+0.37
+0.32
+0.25
+0.28
+0.18
+0.19
+0.15
+0.20
+0.38
+0.39
+0.39
+0.36
+0.38
+K562 · All-gene ΔPCC
+0
+1
+2
+3
+4
+Test fold
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+c
+0.08
+0.09
+0.08
+0.07
+0.07
+0.10
+0.12
+0.11
+0.11
+0.11
+0.13
+0.15
+0.12
+0.12
+0.13
+0.15
+0.16
+0.16
+0.14
+0.14
+0.18
+0.16
+0.13
+0.13
+0.17
+0.18
+0.20
+0.19
+0.18
+0.18
+0.18
+0.19
+0.18
+0.17
+0.17
+K562 · DE MSE
+0
+1
+2
+3
+4
+Test fold
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+d
+0.76
+0.74
+0.73
+0.75
+0.79
+0.68
+0.64
+0.69
+0.67
+0.72
+0.62
+0.59
+0.64
+0.64
+0.67
+0.53
+0.51
+0.52
+0.52
+0.54
+0.52
+0.54
+0.58
+0.61
+0.50
+0.29
+-0.11
+0.56
+0.47
+0.58
+0.66
+0.60
+0.65
+0.65
+0.69
+RPE1 · DE ΔPCC
+0
+1
+2
+3
+4
+Test fold
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+e
+0.69
+0.65
+0.65
+0.66
+0.68
+0.67
+0.64
+0.64
+0.65
+0.66
+0.63
+0.60
+0.58
+0.61
+0.60
+0.55
+0.51
+0.48
+0.52
+0.50
+0.45
+0.52
+0.53
+0.57
+0.36
+0.24
+-0.11
+0.49
+0.42
+0.49
+0.65
+0.61
+0.62
+0.62
+0.63
+RPE1 · All-gene ΔPCC
+0
+1
+2
+3
+4
+Test fold
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+f
+0.08
+0.08
+0.09
+0.09
+0.07
+0.11
+0.11
+0.10
+0.11
+0.10
+0.12
+0.12
+0.13
+0.12
+0.12
+0.12
+0.12
+0.13
+0.12
+0.12
+0.13
+0.13
+0.13
+0.12
+0.13
+0.17
+0.25
+0.13
+0.14
+0.11
+0.12
+0.12
+0.13
+0.13
+0.11
+RPE1 · DE MSE
+0.0
+0.2
+0.4
+0.6
+0.0
+0.2
+0.4
+0.6
+0.10
+0.15
+0.20
+Figure S2: Per-fold DE ∆PCC, all-gene ∆PCC and DE MSE in K562 (a–c) and RPE1 (d–f). The mean-
+of-bank row shows the uniform training-mean baseline.
+HiG2Vec
+LLM
+STRING
+GO
+Coexp
+Response
+Effect on query
+Adamson
+Replogle K562
+Replogle RPE1
+Norman
+0.033
+0.257
+0.040
+0.343
+0.113
+0.083
+0.130
+0.130
+0.419
+0.385
+NA
+0.029
+0.032
+0.005
+0.077
+0.271
+0.547
+0.045
+0.030
+0.025
+0.004
+0.106
+0.168
+0.125
+0.136
+0.143
+0.278
+0.045
+A  Mean source weight across five fitted folds
+0.0
+0.2
+0.4
+0.6
+Score weight
+Adamson
+K562
+RPE1
+Norman
+1
+2
+3
+B  Temperature τ
+Adamson
+K562
+RPE1
+Norman
+0.8
+0.9
+1.0
+1.1
+C  Response amplitude γ
+Adamson
+K562
+RPE1
+Norman
+0.00
+0.25
+0.50
+0.75
+1.00
+D  Target scale β
+Figure S3: Source-weights across datasets. The heatmap gives mean source weight over five folds. Points
+show individual-fold temperature, response amplitude and target scale, with fold summaries. This shows
+as to how our model is interpretable, and from where it may derive information used for perturbed gene
+expressionprediction.
+12
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+Uniform
+TAR
+0%
+20%
+40%
+60%
+Weight on complex partners
+a
+23× median enrichment
+K562
+Other
+(n=138)
+Partner
+(n=373)
+Top retrieved perturbation
+0.6
+0.7
+0.8
+0.9
+Mean DE ΔPCC
+b
+Top-1 partner: 73.0%
+K562
+0.0
+0.5
+1.0
+Weight on complex partners
+−1
+0
+1
+DE ΔPCC
+c
+Spearman ρ = 0.36
+n = 511
+K562
+Uniform
+TAR
+0%
+20%
+40%
+60%
+Weight on complex partners
+d
+47× median enrichment
+RPE1
+Other
+(n=189)
+Partner
+(n=398)
+Top retrieved perturbation
+0.6
+0.7
+0.8
+0.9
+Mean DE ΔPCC
+e
+Top-1 partner: 67.8%
+RPE1
+0.0
+0.5
+1.0
+Weight on complex partners
+−1
+0
+1
+DE ΔPCC
+f
+Spearman ρ = 0.17
+n = 587
+RPE1
+5
+10
+15
+20
+Genes
+5
+10
+15
+Genes
+Figure S4: Retrieval of CORUM complex partners in K562 (a–c) and RPE1 (d–f). The analysis includes
+test genes with at least one bank partner (511 and 587, respectively). Panels show the total weight assigned
+to partners under uniform and fitted retrieval weights, DE ∆PCC grouped by whether the top-weighted
+reference is a complex partner, and the association between partner weight and accuracy.
+Error bars
+indicate 95% condition-bootstrap confidence intervals.
+U
+R
+0
+1-3
+4-9
+≥10
+Annotation / CORUM bank support
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+a
+0.672
+0.746
+0.632
+0.772
+0.789
+0.827
+0.560
+0.611
+0.508
+0.666
+0.695
+0.719
+0.474
+0.532
+0.416
+0.512
+0.623
+0.652
+0.421
+0.431
+0.400
+0.422
+0.410
+0.465
+0.363
+0.441
+0.303
+0.388
+0.381
+0.495
+0.327
+0.319
+0.228
+0.261
+0.239
+0.336
+0.485
+0.461
+0.390
+0.416
+0.450
+0.482
+K562 · DE ΔPCC
+U
+R
+0
+1-3
+4-9
+≥10
+Annotation / CORUM bank support
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+b
+0.506
+0.563
+0.436
+0.539
+0.589
+0.657
+0.468
+0.530
+0.437
+0.510
+0.548
+0.628
+0.378
+0.457
+0.341
+0.391
+0.436
+0.574
+0.257
+0.310
+0.270
+0.304
+0.272
+0.374
+0.225
+0.300
+0.222
+0.265
+0.254
+0.370
+0.183
+0.205
+0.179
+0.202
+0.162
+0.221
+0.345
+0.377
+0.345
+0.380
+0.351
+0.416
+K562 · All-gene ΔPCC
+U
+R
+0
+1-3
+4-9
+≥10
+Annotation / CORUM bank support
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+c
+0.061
+0.086
+0.090
+0.081
+0.091
+0.067
+0.076
+0.131
+0.112
+0.104
+0.124
+0.110
+0.092
+0.144
+0.118
+0.144
+0.161
+0.118
+0.098
+0.159
+0.117
+0.152
+0.192
+0.155
+0.110
+0.174
+0.134
+0.155
+0.197
+0.154
+0.114
+0.203
+0.144
+0.176
+0.216
+0.206
+0.104
+0.194
+0.133
+0.165
+0.204
+0.195
+K562 · DE MSE
+U
+R
+0
+1-3
+4-9
+≥10
+Annotation / CORUM bank support
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+d
+0.691
+0.737
+0.699
+0.744
+0.812
+0.847
+0.637
+0.663
+0.628
+0.655
+0.747
+0.757
+0.609
+0.601
+0.537
+0.589
+0.676
+0.730
+0.503
+0.526
+0.481
+0.508
+0.516
+0.555
+0.526
+0.536
+0.476
+0.509
+0.587
+0.631
+0.391
+0.337
+0.383
+0.354
+0.334
+0.366
+0.626
+0.632
+0.612
+0.599
+0.686
+0.739
+RPE1 · DE ΔPCC
+U
+R
+0
+1-3
+4-9
+≥10
+Annotation / CORUM bank support
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+e
+0.607
+0.656
+0.548
+0.668
+0.695
+0.763
+0.602
+0.639
+0.545
+0.644
+0.679
+0.735
+0.560
+0.590
+0.497
+0.593
+0.626
+0.698
+0.475
+0.504
+0.424
+0.500
+0.512
+0.589
+0.446
+0.472
+0.384
+0.472
+0.524
+0.577
+0.308
+0.292
+0.255
+0.321
+0.304
+0.333
+0.596
+0.616
+0.541
+0.619
+0.644
+0.689
+RPE1 · All-gene ΔPCC
+U
+R
+0
+1-3
+4-9
+≥10
+Annotation / CORUM bank support
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+f
+0.098
+0.090
+0.116
+0.094
+0.068
+0.048
+0.115
+0.115
+0.140
+0.116
+0.084
+0.070
+0.119
+0.139
+0.153
+0.141
+0.107
+0.071
+0.122
+0.134
+0.133
+0.143
+0.116
+0.082
+0.131
+0.144
+0.162
+0.146
+0.113
+0.079
+0.142
+0.176
+0.178
+0.173
+0.152
+0.133
+0.116
+0.138
+0.142
+0.137
+0.111
+0.086
+RPE1 · DE MSE
+0.4
+0.6
+0.8
+Mean DE ΔPCC
+0.2
+0.4
+0.6
+Mean All-gene ΔPCC
+0.05
+0.10
+0.15
+0.20
+Mean DE MSE
+Darker blue: better performance   |   Higher ΔPCC and lower DE MSE are better
+Figure S5: Test performance by reference-bank support in K562 (a–c) and RPE1 (d–f). Cells show mean
+DE ∆PCC, all-gene ∆PCC or DE MSE on conditions scored by all displayed models. Groups include
+unannotated genes, Reactome-only genes and genes grouped by the number of CORUM partners in the
+training bank. Each metric uses a common colour scale across datasets.
+13
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+−0.15
+0.00
+0.15
+Adjusted difference
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+a
+K562 · DE ΔPCC
+−0.2
+−0.1
+0.0
+0.1
+Adjusted difference
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+b
+K562 · All-gene ΔPCC
+0
+50
+100
+150
+Adjusted change (%)
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+c
+K562 · DE MSE
+−0.15
+0.00
+0.15
+Adjusted difference
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+d
+RPE1 · DE ΔPCC
+−0.2
+−0.1
+0.0
+0.1
+Adjusted difference
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+e
+RPE1 · All-gene ΔPCC
+0
+50
+100
+150
+Adjusted change (%)
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+f
+RPE1 · DE MSE
+0 CORUM partners
+Unannotated
+Figure S6: Adjusted performance contrasts for genes with no CORUM partner in the bank and for unanno-
+tated genes, relative to genes with at least ten CORUM partners. Panels show DE ∆PCC, all-gene ∆PCC
+and percentage change in DE MSE for K562 (a–c) and RPE1 (d–f). Contrasts account for DE-gene and
+transcriptome-wide perturbation effect sizes, target measurement and fold.
+14
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+No Reactome
+Vesicle-mediated
+transport
+Organelle biogenesis
+and maintenance
+Autophagy
+Chromatin organization
+Signal Transduction
+Cell-Cell
+communication
+Metabolism of proteins
+Immune System
+Gene expression
+(Transcription)
+DNA Repair
+Cell Cycle
+Metabolism of RNA
+Cellular responses to
+stimuli
+Transport of small
+molecules
+Circadian clock
+Programmed Cell Death
+Metabolism
+Developmental Biology
+DNA Replication
+Protein localization
+a
+K562
+CORUM
+support
+158
+44
+31
+20
+60
+155
+41
+324
+232
+226
+94
+157
+403
+179
+52
+35
+41
+191
+173
+68
+20
+n
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+DNA Replication
+Cell Cycle
+Circadian clock
+DNA Repair
+Metabolism of RNA
+Cellular responses to
+stimuli
+Protein localization
+Programmed Cell Death
+Developmental Biology
+Metabolism
+Organelle biogenesis
+and maintenance
+Gene expression
+(Transcription)
+Metabolism of proteins
+Immune System
+Vesicle-mediated
+transport
+No Reactome
+Signal Transduction
+Transport of small
+molecules
+Cell-Cell
+communication
+Chromatin organization
+Autophagy
+Hemostasis
+b
+RPE1
+CORUM
+support
+80
+234
+38
+116
+415
+223
+32
+43
+210
+239
+59
+283
+397
+318
+94
+280
+257
+69
+58
+82
+31
+34
+n
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Mean DE ΔPCC
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+CORUM-supported fraction
+Figure S7: Mean DE ∆PCC by Reactome top-level category in K562 (a) and RPE1 (b).
+Categories
+can overlap and are clustered by model-score profiles. Side annotations give the fraction of genes with a
+CORUM partner in the bank.
+Adamson
+K562
+RPE1
+Norman
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+A  Expression and response
+Expression PCC
+Delta PCC
+Adamson
+K562
+RPE1
+Norman
+0
+5
+10
+15
+20
+Recovered genes (of 20)
+B  Top-20 recovery
+Adamson
+K562
+RPE1
+Norman
+15
+20
+25
+30
+Wasserstein-2 distance
+C  Optional cell generation
+Figure S8: Diagnostic endpoints across datasets. Expression agreement, perturbation-response agreement
+and top-gene recovery measure different properties of the prediction.
+The distribution panel concerns
+optional generated cells and should be read under its own evaluation protocol.
+15
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+U
+R
+0
+1-3
+4-9
+≥10
+Annotation / CORUM bank support
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+a
+-19
+-10
+-24
+-7
+-5
+0
+-22
+-15
+-29
+-7
+-3
+0
+-27
+-18
+-36
+-21
+-4
+0
+-9
+-7
+-14
+-9
+-12
+0
+-27
+-11
+-39
+-22
+-23
+0
+-3
+-5
+-32
+-22
+-29
+0
++0.7
+-4
+-19
+-14
+-7
+0
+K562 · DE ΔPCC
+U
+R
+0
+1-3
+4-9
+≥10
+Annotation / CORUM bank support
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+b
+-23
+-14
+-34
+-18
+-10
+0
+-25
+-16
+-30
+-19
+-13
+0
+-34
+-20
+-40
+-32
+-24
+0
+-31
+-17
+-28
+-19
+-27
+0
+-39
+-19
+-40
+-28
+-31
+0
+-17
+-7
+-19
+-9
+-27
+0
+-17
+-9
+-17
+-9
+-16
+0
+K562 · All-gene ΔPCC
+U
+R
+0
+1-3
+4-9
+≥10
+Annotation / CORUM bank support
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+c
++9
+-27
+-34
+-20
+-35
+0
++31
+-20
+-2
++6
+-13
+0
++22
+-22
+-0.6
+-23
+-37
+0
++36
+-3
++24
++2
+-24
+0
++29
+-12
++13
+-0.5
+-28
+0
++45
++2
++30
++15
+-5
+0
++47
++0.6
++32
++16
+-5
+0
+K562 · DE MSE
+U
+R
+0
+1-3
+4-9
+≥10
+Annotation / CORUM bank support
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+d
+-18
+-13
+-17
+-12
+-4
+0
+-16
+-12
+-17
+-14
+-1
+0
+-17
+-18
+-26
+-19
+-7
+0
+-9
+-5
+-13
+-9
+-7
+0
+-17
+-15
+-25
+-19
+-7
+0
++7
+-8
++5
+-3
+-9
+0
+-15
+-15
+-17
+-19
+-7
+0
+RPE1 · DE ΔPCC
+U
+R
+0
+1-3
+4-9
+≥10
+Annotation / CORUM bank support
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+e
+-20
+-14
+-28
+-12
+-9
+0
+-18
+-13
+-26
+-12
+-8
+0
+-20
+-15
+-29
+-15
+-10
+0
+-19
+-14
+-28
+-15
+-13
+0
+-23
+-18
+-33
+-18
+-9
+0
+-7
+-12
+-23
+-4
+-9
+0
+-14
+-11
+-21
+-10
+-7
+0
+RPE1 · All-gene ΔPCC
+U
+R
+0
+1-3
+4-9
+≥10
+Annotation / CORUM bank support
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+f
+-105
+-88
+-143
+-97
+-42
+0
+-65
+-66
+-101
+-67
+-20
+0
+-68
+-96
+-116
+-98
+-51
+0
+-49
+-64
+-63
+-75
+-42
+0
+-67
+-82
+-106
+-86
+-44
+0
+-7
+-32
+-33
+-30
+-14
+0
+-34
+-59
+-65
+-59
+-29
+0
+RPE1 · DE MSE
+−40
+−20
+0
+20
+40
+Relative performance change (%)
+−40
+−20
+0
+20
+40
+Relative performance change (%)
+−150
+−100
+−50
+0
+50
+100
+150
+Relative performance change (%)
+Positive: better   |   Negative: worse   |   Dot: pointwise 95% CI excludes zero
+Figure S9: Changes in accuracy relative to each model’s own group with at least ten CORUM partners.
+Correlation and DE MSE differences are oriented so positive values mean better performance. Markers
+indicate pointwise paired condition-bootstrap intervals excluding zero. The display measures within-model
+bank-support sensitivity, not absolute model ranking.
+0%
+20%
+40%
+60%
+80%
+100%
+Fraction of test perturbations
+a
+15%
+32%
+9% 11%
+29%
+K562 (n=1,067)
+DE ΔPCC
+All-gene ΔPCC
+DE MSE
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+b
+0.5
+0.2
+0.2
+0.2
+0.3
+0.1
+0.7
+0.6
+0.4
+0.3
+0.6
+0.3
+3.9
+7.4
+1.3
+0.4
+9.8
+0.3
+0.3
+0.3
+0.2
+K562
+0%
+20%
+40%
+60%
+80%
+100%
+Fraction of test perturbations
+c
+19%
+39%
+12%
+10%
+17%
+RPE1 (n=1,507)
+DE ΔPCC
+All-gene ΔPCC
+DE MSE
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+d
+0.4
+0.3
+0.2
+0.6
+0.2
+0.1
+0.4
+0.4
+0.0
+0.1
+0.8
+0.1
+1.0
+8.2
+0.0
+30.1
+49.6
+3.4
+0.6
+0.3
+0.0
+RPE1
+0
+10
+20
+30
+40
+50
+Variance explained by fold (%)
+0
+10
+20
+30
+40
+50
+Variance explained by fold (%)
+Unannotated
+Reactome only
+0 partners
+1-3 partners
+4-9 partners
+≥10 partners
+Figure S10: Composition of bank-support groups and variation associated with the held-out fold in K562
+and RPE1. Fold variation reflects both changes in test conditions and the fitted model.
+Adamson is
+omitted from this grouped analysis because its held-out sets are small.
+16
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+a
+1.00
+0.65
+1.00
+0.63
+0.69
+1.00
+0.50
+0.53
+0.65
+1.00
+0.52
+0.53
+0.67
+0.56
+1.00
+0.37
+0.39
+0.48
+0.58
+0.53
+1.00
+0.51
+0.56
+0.67
+0.74
+0.63
+0.73
+1.00
+K562 · DE ΔPCC
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+b
+1.00
+0.69
+1.00
+0.71
+0.73
+1.00
+0.62
+0.72
+0.81
+1.00
+0.60
+0.70
+0.82
+0.83
+1.00
+0.51
+0.68
+0.70
+0.85
+0.83
+1.00
+0.53
+0.70
+0.72
+0.86
+0.85
+0.98
+1.00
+K562 · DE MSE
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+c
+1.00
+0.79
+1.00
+0.74
+0.89
+1.00
+0.64
+0.78
+0.78
+1.00
+0.70
+0.81
+0.86
+0.78
+1.00
+0.33
+0.42
+0.44
+0.46
+0.45
+1.00
+0.76
+0.91
+0.94
+0.81
+0.86
+0.47
+1.00
+RPE1 · DE ΔPCC
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+TAR
+TxPert
+OTGenePert
+GEARS
+PT-RAG
+State
+Mean-of-bank
+d
+1.00
+0.87
+1.00
+0.87
+0.87
+1.00
+0.85
+0.86
+0.91
+1.00
+0.86
+0.86
+0.94
+0.89
+1.00
+0.72
+0.74
+0.74
+0.74
+0.77
+1.00
+0.84
+0.85
+0.88
+0.89
+0.88
+0.87
+1.00
+RPE1 · DE MSE
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Spearman ρ
+Figure S11: Spearman correlations of per-condition DE ∆PCC and DE MSE across models on shared
+conditions. Correlations show whether models order conditions similarly by difficulty; they do not imply
+similar average accuracy.
+17
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+Table 6: Adamson
+Metric
+TAR
+TxPert
+GEARS
+scLAMBDA
+State
+PT-RAG
+OTGenePert
+Folds
+5
+5
+4
+5
+5
+5
+5
+Prediction and distribution
+MSE ↓
+0.0029 ± 0.0012
+0.0100 ± 0.011 0.0053 ± 0.0017
+0.0043 ± 0.0015 0.0057 ± 0.0019 0.0041 ± 0.0013 0.0040 ± 0.0016
+DE MSE ↓
+0.072 ± 0.050
+0.310 ± 0.260
+0.174 ± 0.075
+0.137 ± 0.051
+0.185 ± 0.072
+0.125 ± 0.050
+0.133 ± 0.056
+Average p-value
+–
+0.985 ± 0.029
+–
+0.993 ± 0.0017
+–
+–
+0.996 ± 0.0006
+PCC ↑
+0.995 ± 0.0019
+0.991 ± 0.0025
+0.992 ± 0.0027
+0.993 ± 0.0025
+0.991 ± 0.0030
+0.993 ± 0.0020
+0.994 ± 0.0024
+DE PCC ↑
+0.982 ± 0.010
+0.958 ± 0.016
+0.954 ± 0.018
+0.958 ± 0.016
+0.949 ± 0.020
+0.970 ± 0.0091
+0.967 ± 0.011
+∆PCC ↑
+0.837 ± 0.052
+0.661 ± 0.180
+0.718 ± 0.066
+0.731 ± 0.049
+0.616 ± 0.068
+0.690 ± 0.068
+0.757 ± 0.101
+DE ∆PCC ↑
+0.921 ± 0.063
+0.745 ± 0.087
+0.800 ± 0.102
+0.847 ± 0.055
+0.551 ± 0.080
+0.604 ± 0.102
+0.808 ± 0.103
+Sign-flip fraction ↓
+0.250 ± 0.020
+0.339 ± 0.072
+0.293 ± 0.031
+0.291 ± 0.015
+0.334 ± 0.030
+0.316 ± 0.028
+0.312 ± 0.036
+DE sign-flip fraction ↓
+0.052 ± 0.033
+0.139 ± 0.064
+0.117 ± 0.033
+0.074 ± 0.024
+0.107 ± 0.032
+0.098 ± 0.045
+0.101 ± 0.055
+Wasserstein-2 ↓
+23.04 ± 0.223
+23.91 ± 1.17
+29.07 ± 0.315
+22.01 ± 0.530
+30.70 ± 0.462
+30.52 ± 0.206
+22.29 ± 0.254
+EMD ↓
+22.78 ± 0.222
+23.66 ± 1.21
+28.74 ± 0.319
+21.71 ± 0.549
+30.42 ± 0.473
+30.24 ± 0.205
+22.03 ± 0.266
+Sinkhorn ↓
+–
+1.11 × 104 ± 301.1
+9649.1 ± 85.91 4.87 × 104 ± 2200.7
+8523.7 ± 148.5
+8438.0 ± 75.57
+9744.3 ± 282.5
+Sliced Wasserstein ↓
+–
+0.334 ± 0.011
+0.087 ± 0.0066
+0.231 ± 0.0086
+0.081 ± 0.013
+0.072 ± 0.0037
+0.256 ± 0.0063
+MMD ↓
+– 1.000 ± 2.07 × 10−6 0.0057 ± 0.0003
+0.018 ± 0.0027
+–
+–
+0.100 ± 0.015
+DEG recovery
+DEG overlap ↑
+8.58 ± 0.889
+8.29 ± 0.376
+7.23 ± 0.335
+7.43 ± 0.417
+7.11 ± 1.38
+8.03 ± 0.781
+8.02 ± 1.93
+DEG accuracy ↑
+0.995 ± 0.0004
+0.995 ± 0.0001
+0.995 ± 0.0001
+0.995 ± 0.0002
+0.995 ± 0.0005
+0.995 ± 0.0003
+0.995 ± 0.0008
+DEG precision ↑
+0.429 ± 0.044
+0.415 ± 0.019
+0.362 ± 0.017
+0.371 ± 0.021
+0.355 ± 0.069
+0.401 ± 0.039
+0.401 ± 0.097
+DEG recall ↑
+0.429 ± 0.044
+0.415 ± 0.019
+0.362 ± 0.017
+0.371 ± 0.021
+0.355 ± 0.069
+0.401 ± 0.039
+0.401 ± 0.097
+DEG F1 ↑
+0.429 ± 0.044
+0.415 ± 0.019
+0.362 ± 0.017
+0.371 ± 0.021
+0.355 ± 0.069
+0.401 ± 0.039
+0.401 ± 0.097
+DEG Jaccard ↑
+0.283 ± 0.034
+0.267 ± 0.014
+0.224 ± 0.014
+0.237 ± 0.017
+0.223 ± 0.052
+0.259 ± 0.030
+0.261 ± 0.072
+18
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+Table 7: Replogle K562 Essential
+Metric
+TAR
+TxPert
+GEARS
+scLAMBDA
+State
+PT-RAG
+OTGenePert
+Folds
+5
+5
+5
+5
+5
+5
+5
+Prediction and distribution
+MSE ↓
+0.0048 ± 0.0003
+0.0053 ± 0.0004
+0.0086 ± 0.0007
+0.0057 ± 0.0005 0.011 ± 0.0014 0.0093 ± 0.0011
+0.0059 ± 0.0003
+DE MSE ↓
+0.077 ± 0.0055
+0.114 ± 0.0062
+0.151 ± 0.0085
+0.129 ± 0.0086 0.187 ± 0.0093
+0.157 ± 0.021
+0.129 ± 0.011
+Average p-value
+–
+1.00 ± 0
+–
+–
+–
+–
+–
+PCC ↑
+0.991 ± 0.0005
+0.990 ± 0.0008
+0.985 ± 0.0013
+0.990 ± 0.0009 0.980 ± 0.0027
+0.983 ± 0.0017
+0.989 ± 0.0005
+DE PCC ↑
+0.943 ± 0.0026
+0.931 ± 0.0050
+0.919 ± 0.0063
+0.926 ± 0.0031 0.911 ± 0.0053
+0.920 ± 0.0015
+0.927 ± 0.0043
+∆PCC ↑
+0.577 ± 0.011
+0.544 ± 0.012
+0.316 ± 0.015
+0.406 ± 0.0075
+0.131 ± 0.035
+0.216 ± 0.041
+0.466 ± 0.020
+DE ∆PCC ↑
+0.759 ± 0.021
+0.642 ± 0.017
+0.436 ± 0.019
+0.576 ± 0.027
+0.239 ± 0.022
+0.365 ± 0.059
+0.560 ± 0.034
+Sign-flip fraction ↓
+0.345 ± 0.0023
+0.353 ± 0.0041
+0.426 ± 0.0038
+0.366 ± 0.0012 0.457 ± 0.0099
+0.430 ± 0.015
+0.377 ± 0.0082
+DE sign-flip fraction ↓
+0.179 ± 0.013
+0.206 ± 0.020
+0.346 ± 0.015
+0.241 ± 0.012
+0.372 ± 0.016
+0.314 ± 0.030
+0.262 ± 0.013
+Wasserstein-2 ↓
+30.10 ± 0.130
+29.54 ± 0.145
+39.12 ± 0.124
+29.07 ± 0.147
+40.89 ± 0.325
+41.35 ± 0.531
+29.04 ± 0.113
+EMD ↓
+29.81 ± 0.125
+29.25 ± 0.139
+38.83 ± 0.122
+28.76 ± 0.143
+40.61 ± 0.348
+41.06 ± 0.515
+28.75 ± 0.108
+Sinkhorn ↓
+–
+1.01 × 104 ± 11.29
+9644.5 ± 14.80
+1.29 × 105 ± 1798.9 9755.9 ± 27.44
+9696.6 ± 16.45
+9658.3 ± 27.26
+Sliced Wasserstein ↓
+–
+0.418 ± 0.0015
+0.124 ± 0.0042
+0.320 ± 0.0019 0.136 ± 0.0062
+0.131 ± 0.0049
+0.343 ± 0.0054
+MMD ↓
+–
+1.00 ± 4.36 × 10−7
+0.0060 ± 0.0003
+–
+–
+–
+0.069 ± 0.0031
+DEG recovery
+DEG overlap ↑
+4.87 ± 0.195
+4.25 ± 0.127
+1.98 ± 0.226
+3.70 ± 0.131
+1.03 ± 0.373
+1.84 ± 0.413
+3.22 ± 0.135
+DEG accuracy ↑
+0.994 ± 7.80 × 10−5 0.994 ± 5.10 × 10−5 0.993 ± 9.03 × 10−5 0.993 ± 5.24 × 10−5 0.992 ± 0.0001
+0.993 ± 0.0002 0.993 ± 5.42 × 10−5
+DEG precision ↑
+0.243 ± 0.0098
+0.212 ± 0.0064
+0.099 ± 0.011
+0.185 ± 0.0066
+0.052 ± 0.019
+0.092 ± 0.021
+0.161 ± 0.0068
+DEG recall ↑
+0.243 ± 0.0098
+0.212 ± 0.0064
+0.099 ± 0.011
+0.185 ± 0.0066
+0.052 ± 0.019
+0.092 ± 0.021
+0.161 ± 0.0068
+DEG F1 ↑
+0.243 ± 0.0098
+0.212 ± 0.0064
+0.099 ± 0.011
+0.185 ± 0.0066
+0.052 ± 0.019
+0.092 ± 0.021
+0.161 ± 0.0068
+DEG Jaccard ↑
+0.152 ± 0.0059
+0.131 ± 0.0045
+0.057 ± 0.0069
+0.113 ± 0.0045
+0.028 ± 0.010
+0.053 ± 0.013
+0.097 ± 0.0049
+19
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+Table 8: Replogle RPE1 Essential
+Metric
+TAR
+TxPert
+GEARS
+scLAMBDA
+State
+PT-RAG
+OTGenePert
+Folds
+5
+5
+5
+5
+5
+5
+5
+Prediction and distribution
+MSE ↓
+0.0091 ± 0.0003
+0.010 ± 0.0004
+0.015 ± 0.0008
+0.011 ± 0.0007
+0.023 ± 0.0055
+0.015 ± 0.0025
+0.011 ± 0.0003
+DE MSE ↓
+0.083 ± 0.0063
+0.105 ± 0.0054
+0.122 ± 0.0063
+0.119 ± 0.0049
+0.159 ± 0.047
+0.128 ± 0.0047
+0.121 ± 0.0042
+Average p-value
+– 1.000 ± 7.01 × 10−6
+–
+–
+–
+–
+–
+PCC ↑
+0.982 ± 0.0006
+0.979 ± 0.0008
+0.969 ± 0.0017
+0.979 ± 0.0015
+0.955 ± 0.010
+0.970 ± 0.0040
+0.978 ± 0.0007
+DE PCC ↑
+0.748 ± 0.021
+0.729 ± 0.021
+0.696 ± 0.024
+0.733 ± 0.021
+0.708 ± 0.018
+0.714 ± 0.025
+0.721 ± 0.022
+∆PCC ↑
+0.667 ± 0.015
+0.651 ± 0.013
+0.512 ± 0.021
+0.559 ± 0.016
+0.216 ± 0.174
+0.375 ± 0.069
+0.604 ± 0.017
+DE ∆PCC ↑
+0.791 ± 0.027
+0.682 ± 0.026
+0.523 ± 0.011
+0.665 ± 0.018
+0.259 ± 0.184
+0.417 ± 0.057
+0.630 ± 0.025
+Sign-flip fraction ↓
+0.312 ± 0.0042
+0.315 ± 0.0038
+0.376 ± 0.0071
+0.323 ± 0.0044
+0.430 ± 0.046
+0.388 ± 0.022
+0.342 ± 0.0058
+DE sign-flip fraction ↓
+0.167 ± 0.0088
+0.184 ± 0.0095
+0.256 ± 0.0068
+0.187 ± 0.0094
+0.316 ± 0.118
+0.240 ± 0.012
+0.209 ± 0.0039
+Wasserstein-2 ↓
+29.42 ± 0.076
+29.02 ± 0.062
+38.84 ± 0.091
+28.24 ± 0.110
+39.81 ± 0.349
+39.34 ± 0.590
+28.24 ± 0.083
+EMD ↓
+29.17 ± 0.070
+28.77 ± 0.057
+38.59 ± 0.090
+27.94 ± 0.103
+39.62 ± 0.343
+39.14 ± 0.592
+27.94 ± 0.076
+Sinkhorn ↓
+–
+1.03 × 104 ± 11.84
+9602.8 ± 16.09
+1.17 × 105 ± 2423.8
+9772.5 ± 60.66
+9626.8 ± 44.28
+9471.2 ± 21.44
+Sliced Wasserstein ↓
+–
+0.408 ± 0.0029
+0.154 ± 0.0050
+0.289 ± 0.0019
+0.178 ± 0.012
+0.157 ± 0.0091
+0.321 ± 0.0035
+MMD ↓
+–
+1.00 ± 7.59 × 10−7
+0.0042 ± 0.0002
+–
+–
+–
+0.064 ± 0.0040
+DEG recovery
+DEG overlap ↑
+1.75 ± 0.161
+1.33 ± 0.102
+1.11 ± 0.169
+1.34 ± 0.047
+0.911 ± 0.126
+1.07 ± 0.122
+1.11 ± 0.074
+DEG accuracy ↑
+0.993 ± 6.44 × 10−5 0.993 ± 4.08 × 10−5 0.992 ± 6.76 × 10−5 0.993 ± 1.88 × 10−5 0.992 ± 5.03 × 10−5 0.992 ± 4.88 × 10−5 0.992 ± 2.94 × 10−5
+DEG precision ↑
+0.088 ± 0.0080
+0.066 ± 0.0051
+0.055 ± 0.0085
+0.067 ± 0.0023
+0.046 ± 0.0063
+0.054 ± 0.0061
+0.055 ± 0.0037
+DEG recall ↑
+0.088 ± 0.0080
+0.066 ± 0.0051
+0.055 ± 0.0085
+0.067 ± 0.0023
+0.046 ± 0.0063
+0.054 ± 0.0061
+0.055 ± 0.0037
+DEG F1 ↑
+0.088 ± 0.0080
+0.066 ± 0.0051
+0.055 ± 0.0085
+0.067 ± 0.0023
+0.046 ± 0.0063
+0.054 ± 0.0061
+0.055 ± 0.0037
+DEG Jaccard ↑
+0.050 ± 0.0050
+0.037 ± 0.0034
+0.030 ± 0.0048
+0.038 ± 0.0012
+0.025 ± 0.0036
+0.029 ± 0.0034
+0.030 ± 0.0021
+20
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 
+
+
+Table 9: Norman
+Metric
+TAR
+TxPert
+GEARS
+scLAMBDA
+State
+PT-RAG
+OTGenePert
+Folds
+5
+5
+5
+5
+5
+3
+5
+Test conditions per fold
+19–21
+20–21
+20–21
+21
+21
+21
+19–21
+Prediction and distribution
+MSE ↓
+0.0027 ± 0.0005
+0.0025 ± 0.0009
+0.0040 ± 0.0012
+0.0029 ± 0.0007
+0.0031 ± 0.0010
+0.0026 ± 0.0004
+0.0030 ± 0.0008
+DE MSE ↓
+0.216 ± 0.030
+0.231 ± 0.070
+0.225 ± 0.061
+0.237 ± 0.053
+0.253 ± 0.080
+0.192 ± 0.016
+0.218 ± 0.046
+Average p-value
+–
+1.000 ± 3.72 × 10−5
+–
+–
+–
+–
+–
+PCC ↑
+0.993 ± 0.0015
+0.992 ± 0.0028
+0.988 ± 0.0035
+0.991 ± 0.0021
+0.991 ± 0.0030
+0.992 ± 0.0011
+0.992 ± 0.0019
+DE PCC ↑
+0.905 ± 0.036
+0.891 ± 0.042
+0.891 ± 0.045
+0.894 ± 0.036
+0.872 ± 0.053
+0.891 ± 0.052
+0.894 ± 0.042
+∆PCC ↑
+0.509 ± 0.047
+0.467 ± 0.044
+0.382 ± 0.069
+0.227 ± 0.036
+0.203 ± 0.059
+0.272 ± 0.070
+0.408 ± 0.049
+DE ∆PCC ↑
+0.600 ± 0.089
+0.449 ± 0.101
+0.451 ± 0.162
+0.313 ± 0.023
+0.319 ± 0.082
+0.350 ± 0.118
+0.460 ± 0.109
+Sign-flip fraction ↓
+0.460 ± 0.051
+0.562 ± 0.0060
+0.583 ± 0.028
+0.575 ± 0.0059
+0.520 ± 0.026
+0.488 ± 0.0011
+0.532 ± 0.011
+DE sign-flip fraction ↓
+0.340 ± 0.051
+0.354 ± 0.043
+0.351 ± 0.044
+0.382 ± 0.026
+0.392 ± 0.050
+0.371 ± 0.043
+0.334 ± 0.047
+Wasserstein-2 ↓
+14.05 ± 0.375
+14.32 ± 0.473
+17.79 ± 0.366
+13.82 ± 0.392
+18.51 ± 0.168
+18.27 ± 0.222
+13.74 ± 0.400
+EMD ↓
+13.83 ± 0.344
+14.05 ± 0.449
+17.54 ± 0.354
+13.56 ± 0.371
+18.23 ± 0.166
+18.02 ± 0.217
+13.51 ± 0.373
+Sinkhorn ↓
+7501.7 ± 592.2
+1.04 × 104 ± 473.2
+–
+1.02 × 104 ± 234.1
+–
+–
+8680.6 ± 522.4
+Sliced Wasserstein ↓
+0.158 ± 0.0056
+0.200 ± 0.0070
+–
+0.152 ± 0.0046
+–
+–
+0.175 ± 0.0088
+MMD ↓
+0.0040 ± 3.17 × 10−5
+1.00 ± 4.58 × 10−7
+–
+0.134 ± 0.011
+–
+–
+0.271 ± 0.078
+DEG recovery
+DEG overlap ↑
+4.82 ± 0.538
+4.13 ± 0.798
+3.73 ± 0.671
+3.90 ± 0.394
+3.13 ± 0.891
+4.17 ± 0.518
+3.93 ± 0.552
+DEG accuracy ↑
+0.993 ± 0.0002
+0.994 ± 0.0003
+0.994 ± 0.0003
+0.994 ± 0.0002
+0.993 ± 0.0004
+0.994 ± 0.0002
+0.992 ± 0.0003
+DEG precision ↑
+0.241 ± 0.027
+0.206 ± 0.040
+0.186 ± 0.034
+0.195 ± 0.020
+0.157 ± 0.045
+0.209 ± 0.026
+0.196 ± 0.028
+DEG recall ↑
+0.241 ± 0.027
+0.206 ± 0.040
+0.186 ± 0.034
+0.195 ± 0.020
+0.157 ± 0.045
+0.209 ± 0.026
+0.196 ± 0.028
+DEG F1 ↑
+0.241 ± 0.027
+0.206 ± 0.040
+0.186 ± 0.034
+0.195 ± 0.020
+0.157 ± 0.045
+0.209 ± 0.026
+0.196 ± 0.028
+DEG Jaccard ↑
+0.145 ± 0.019
+0.122 ± 0.026
+0.108 ± 0.022
+0.112 ± 0.012
+0.090 ± 0.029
+0.122 ± 0.017
+0.114 ± 0.018
+21
+.
+CC-BY 4.0 International license
+perpetuity. It is made available under a 
+preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in 
+The copyright holder for this
+this version posted December 15, 2026. 
+; 
+https://doi.org/10.64898/2026.12.14.773845
+doi: 
+bioRxiv preprint 

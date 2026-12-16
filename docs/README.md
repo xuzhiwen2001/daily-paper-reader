@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-06 ~ 2026-12-15</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-07 ~ 2026-12-16</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 7 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 6 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>5</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>2</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>1</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-15 18:42:51 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-16 18:43:33 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,9 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>本期汇总 7 篇论文（精读 5 篇、速读 2 篇），聚焦单细胞扰动预测与免疫衰老研究。</p>
-<p>最值得看的是两项满分工作：Macro 虚拟细胞模型可跨细胞环境预测扰动响应，FusePert 通过整合基因描述、先验知识图谱与表达谱来预测转录响应；速读论文则提醒，单细胞扰动筛选中的孔板设计会与供体差异、模型评估相互混淆。</p>
-<p>普通读者可先读这两篇满分论文了解虚拟细胞预测的思路，做实验设计时别忘了核对孔板布局是否引入混杂。</p>
+<p>本期筛选 6 篇论文并精读 5 篇，核心关注“基因扰动预测”与“病理图像预测基因表达”这两个高价值方向，其中《Target-aligned retrieval for unseen single-gene perturbation prediction》以 10 分居首，建议优先从这两类研究入手理解空间组学与计算病理的交叉前沿。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -83,9 +81,9 @@
     <strong class="dpr-home-dashboard-count">5 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Macro, a virtual cell model for predicting perturbation responses across cellular contexts">Macro, a virtual cell model for predicting perturbation responses across cellular contexts</span></li><li><span class="dpr-home-dashboard-paper-title" title="FusePert predicts transcriptional responses by integrating gene descriptions, prior knowledge graphs and expression profiles">FusePert predicts transcriptional responses by integrating gene descriptions, prior knowledge graphs and expression profiles</span></li><li><span class="dpr-home-dashboard-paper-title" title="Cellular programmes sense their own loss across perturbation atlases">Cellular programmes sense their own loss across perturbation atlases</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Target-aligned retrieval for unseen single-gene perturbation prediction">Target-aligned retrieval for unseen single-gene perturbation prediction</span></li><li><span class="dpr-home-dashboard-paper-title" title="Beyond Spatial Smoothing: Aligning Transcriptomic Heterogeneity for Gene Expression Prediction from Histopathology">Beyond Spatial Smoothing: Aligning Transcriptomic Heterogeneity for Gene Expression Prediction from Histopathology</span></li><li><span class="dpr-home-dashboard-paper-title" title="ScaleST: Predicting Spatial Gene Expression at and Beyond Spot Resolution from Histology">ScaleST: Predicting Spatial Gene Expression at and Beyond Spot Resolution from Histology</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>4</strong></span><span class="dpr-home-dashboard-tag">spatial-gene <strong>1</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>3</strong></span><span class="dpr-home-dashboard-tag">spatial-gene <strong>2</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -93,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">2 篇</strong>
+    <strong class="dpr-home-dashboard-count">1 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Plate design confounds donor variation and model evaluation in single-cell perturbation screens">Plate design confounds donor variation and model evaluation in single-cell perturbation screens</span></li><li><span class="dpr-home-dashboard-paper-title" title="Dissecting cellular remodeling and molecular responses in human immune aging with PRIMORA">Dissecting cellular remodeling and molecular responses in human immune aging with PRIMORA</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Multi-parametric MRI encodes signals that predict spatial gene expression in the mouse brain">Multi-parametric MRI encodes signals that predict spatial gene expression in the mouse brain</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>2</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">spatial-gene <strong>1</strong></span></div>
 </section>
 </div>
 

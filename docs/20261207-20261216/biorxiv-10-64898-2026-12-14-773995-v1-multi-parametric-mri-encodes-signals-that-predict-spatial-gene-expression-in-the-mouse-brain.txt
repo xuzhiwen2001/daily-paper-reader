@@ -1,0 +1,1174 @@
+Title: Multi-parametric MRI encodes signals that predict spatial gene expression in the mouse brain
+
+URL Source: https://www.biorxiv.org/content/10.64898/2026.12.14.773995v1.full.pdf
+
+Number of Pages: 20
+
+Markdown Content:
+1
+
+# Multi-parametric MRI encodes signals that predict spatial gene 1
+
+# expression in the mouse brain 2
+
+3
+
+Banghua Xu 1, Yinzhu Jin 2, Nilasha Krishnamurthy 3, Faizah Kureshi 3, David B. Berry 4, Ina A. 4
+
+Stelzer 5, Marc Niethammer 2,6,* 
+
+5
+
+6 1Bioinformatics and Systems Biology, University of California San Diego, La Jolla, 92093, USA 7 2Department of Neurological Surgery, University of California San Diego, La Jolla, 92093, USA 8 3Halıcıoğlu Data Science Institute, University of California San Diego, La Jolla, 92093, USA 9 4Department of Orthopaedic Surgery, University of California San Diego, La Jolla, 92093, USA 10 5Department of Pathology, University of California San Diego, La Jolla, 92093, USA 11 6Department of Computer Science and Engineering, University of California San Diego, La Jolla, 92093, USA 12 
+
+13 
+
+*Author to whom correspondence should be addressed. 14 
+
+Marc Niethammer: mniethammer@ucsd.edu 15 
+
+16 
+
+17 
+
+18 
+
+.CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint 2
+
+Abstract 19 
+
+Spatial transcriptomics maps gene expression across intact tissue sections but requires 20 
+
+destructive processing. Estimating these maps from magnetic resonance imaging (MRI) could 21 
+
+provide non-invasive molecular information, yet direct spatial prediction remains largely untested. 22 
+
+Here, we show that six population-averaged MRI contrasts predict spatial gene-expression maps 23 
+
+in an adult male mouse brain aligned to a common anatomical coordinate framework. We trained 24 
+
+2.5D U-Nets on one hemisphere outside reserved coronal slabs and evaluated them on the 25 
+
+reserved slabs of the opposite hemisphere, excluding both test slabs and their mirror counterparts 26 
+
+from training. Across 20 MRI-associated genes, a five-network ensemble achieved mean Pearson 27 
+
+𝑟 = 0.757 (mean 𝑅 ! = 0.568 ); across all 500 measured genes, single-gene networks achieved 28 
+
+mean 𝑟 = 0.473 (mean 𝑅 ! = 0.222 ), substantially outperforming linear baselines with local 29 
+
+texture features. Benchmarking against a fine anatomical region-mean reference showed that 30 
+
+while regional anatomy accounts for much gray-matter accuracy, MRI adds continuous within-31 
+
+tract signal across white-matter-associated genes. These findings establish a proof of concept for 32 
+
+extending MRI–transcriptomic analysis from spatial correlations to explicit gene-expression 33 
+
+prediction. 34 
+
+Introduction 35 
+
+Spatial transcriptomics measures gene expression in intact tissue sections, revealing the 36 
+
+molecular organization of organs like the brain at single-cell resolution. Applied across the adult 37 
+
+mouse brain, it maps the spatial distribution of transcriptomically defined cell types 1. However, 38 
+
+these measurements require destructive tissue sectioning and therefore cannot be repeated in 39 
+
+the same living animal. Magnetic resonance imaging (MRI) sits at the other end of this trade-off. 40 
+
+It can image the intact brain in three dimensions and follow changes in living animals over time, 41 
+
+with contrasts reflecting tissue properties such as water diffusion and macromolecular content. 42 
+
+Predicting gene expression from these contrasts could extend molecular mapping to brains that 43 
+
+are not available for destructive tissue analysis, enabling longitudinal measurement on the same 44 
+
+animal which may eventually extend to a potential application in human brains. 45 
+
+Image-based prediction of molecular properties has been widely explored in oncology. 46 
+
+Radiogenomic studies have used multimodal imaging to predict glioma molecular subtypes 2,47 
+
+while models trained on hematoxylin and eosin (H&E) images have predicted breast tumor 48 
+
+estrogen receptor status and intrinsic subtypes 3. These studies predict a single molecular label 49 
+
+for each tumor. More recently, methods that combine H&E images with spatial transcriptomics 50 
+
+have predicted the expression of hundreds of genes at spatially resolved locations within tissue 51 
+
+sections 4–8 . This progression from one label per tumor to expression maps within the tissue 52 
+
+suggests that images can capture molecular variation within tissue. However, these histology-53 
+
+based approaches still require excised and stained tissue. This requirement is especially 54 
+
+restrictive for studies of the living brain, where repeated tissue sampling is not feasible when 55 
+
+tracking disease progression. 56 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint 3
+
+Predicting gene expression from MRI contrasts is plausible because both reflect regional 57 
+
+differences in brain tissue composition. In the adult mouse brain, gene-expression similarities 58 
+
+delineate established anatomical divisions 9, and spatial transcriptomics further reveals how 59 
+
+distinct cell types are distributed across these regions 1. Correlational studies have linked MRI 60 
+
+contrasts to these regional expression patterns: across the human cortex, magnetization 61 
+
+transfer covaries with pyramidal-cell gene expression, while its adolescent change covaries with 62 
+
+oligodendrocyte gene expression 10 . More direct evidence comes from co-registered diffusion 63 
+
+MRI and spatial transcriptomics acquired in the same mouse brains, which linked fractional 64 
+
+anisotropy to myelination and oligodendrocytes, and diffusivity to neurons, in the normal brain 11 .65 
+
+At the cell-type level, recent work combining diffusion MRI with light-sheet microscopy has 66 
+
+mapped neuronal populations defined by spatial transcriptomics 12 . Here, we instead ask how 67 
+
+well MRI alone, without microscopy, predicts the expression of individual genes when evaluated 68 
+
+against measured expression in tissue withheld from training. We expect predictability to vary 69 
+
+across genes, because not all molecular differences produce tissue or anatomical variations 70 
+
+detectable by MRI. 71 
+
+To investigate this question, we combine public MRI and spatial gene-expression datasets 72 
+
+through a common anatomical reference. The expression data come from the Allen Brain Cell 73 
+
+Atlas and comprise multiplexed error-robust fluorescence in-situ hybridization (MERFISH) 74 
+
+measurements of 500 genes in one adult male mouse brain 1. Six population-averaged MRI 75 
+
+contrasts come from postnatal day 56 (P56) templates of the Developmental Mouse Brain 76 
+
+Common Coordinate Framework (DevCCF) 13 . We align these datasets through the Allen Mouse 77 
+
+Brain Common Coordinate Framework, version 3 (CCFv3) 14 , to construct corresponding MRI 78 
+
+and gene-expression maps (Fig. 1). Because this alignment pairs population-averaged MRI with 79 
+
+expression measured in a different animal, this study provides a proof of concept for predicting 80 
+
+gene-expression maps from MRI within a shared anatomical framework. 81 
+
+Using these aligned datasets, we train 2.5D U-Nets to predict gene expression at each voxel in 82 
+
+a coronal slice from MRI of that slice and its neighbors. We first apply a 2.5D U-Net ensemble to 83 
+
+predict the expression maps for the 20 genes most strongly correlated with MRI, ranked by 84 
+
+maximum absolute voxel-wise correlation across the six contrasts in both hemispheres. We 85 
+
+then extend the analysis to all 500 measured genes, comparing a joint ensemble with networks 86 
+
+trained separately for each gene. Models are trained on one hemisphere with selected coronal 87 
+
+slabs held out and evaluated on the corresponding slabs in the opposite hemisphere, repeating 88 
+
+the evaluation in both directions 15 . Prediction performance is assessed per gene using Pearson 89 
+
+correlation and the coefficient of determination between predicted and measured expression, 90 
+
+benchmarked against ridge regression with local texture features and an MRI-free anatomical 91 
+
+region-mean reference. 92 
+
+Together, our results establish a proof of concept for extending MRI-transcriptomic analysis 93 
+
+from spatial correlations to explicit gene-expression prediction within a shared anatomical 94 
+
+framework. We show that 2.5D U-Nets substantially outperform linear baselines with local 95 
+
+texture features on both a selected 20-gene panel and the full 500-gene MERFISH panel, and 96 
+
+that local MRI neighborhoods carry most of the predictive signal. Finally, by benchmarking MRI 97 
+
+predictions against an anatomical region-mean reference, we characterize how predictability 98 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint
+
+4
+
+varies across genes and show that MRI’s added predictive value is concentrated in white-99 
+
+matter-associated genes. 100 
+
+101 
+
+.CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint 5
+
+Results 102 
+
+To test whether multi-parametric MRI predicts spatial gene expression in unseen brain tissue, we 103 
+
+trained deep neural networks on one hemisphere outside reserved coronal slabs and evaluated 104 
+
+them on the reserved slabs of the opposite hemisphere. We organized our evaluation around four 105 
+
+questions: how accurately MRI predicts a panel of MRI-associated genes, how much spatial 106 
+
+context predictions require, how broadly predictability extends across all 500 measured genes, 107 
+
+and where MRI adds molecular information beyond a fine anatomical atlas. 108 
+
+Study design and cross-hemisphere evaluation 109 
+
+We aligned six population-averaged postnatal day 56 (P56) MRI contrasts (T2w, ADC, DWI, FA, 110 
+
+MTR, and A0) from DevCCF with MERFISH spatial expression maps of 500 genes from one adult 111 
+
+male mouse brain in the Allen CCFv3 coordinate space at 50 μm resolution (Fig. 1a,b; Methods). 112 
+
+To prevent models from copying expression from mirrored or adjacent tissue, we held out five 113 
+
+coronal slabs along the anterior–posterior axis in both hemispheres, separated from training slices 114 
+
+by spatial buffers and a midline exclusion zone (Fig. 1c; Methods). Models trained on one 115 
+
+hemisphere were evaluated exclusively on the held-out slabs of the opposite hemisphere, pooling 116 
+
+predictions across both reciprocal directions. 117 
+
+We first evaluated a panel of the 20 genes most strongly correlated with MRI, comprising 12 118 
+
+white-matter-associated genes (positively correlated with MTR or FA) and 8 gray-matter-119 
+
+associated genes (positively correlated with T2w or negatively with FA), before extending the 120 
+
+analysis to all 500 measured genes (Table 1; Supplementary Table S1; Methods). Across both 121 
+
+gene sets, we compared ensembles of 2.5D U-Nets taking nine adjacent coronal MRI slices (Fig. 122 
+
+1d) against linear ridge-regression baselines (with and without local texture features) and MRI-123 
+
+free anatomical references that assign each voxel the mean training expression of its CCFv3 124 
+
+structure (Table 2). 125 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint
+
+6
+
+126 
+
+Fig. 1 | Study design. a , Six MRI contrasts registered to CCFv3 in a coronal slice 7.5 mm from its anterior 127 
+
+edge (left to right, top to bottom): T2-weighted intensity (T2w), apparent diffusion coefficient (ADC), 128 
+
+diffusion-weighted imaging (DWI), fractional anisotropy (FA), non-diffusion-weighted baseline (A0), and 129 
+
+magnetization transfer ratio (MTR) templates from the postnatal day 56 (P56) DevCCF release. b, Mog 130 
+
+expression measured by MERFISH in one adult male mouse brain, in the section closest to a: single cells 131 
+
+(top) and the smoothed 50 μm voxels used as prediction targets (bottom; gray, voxels below the one-cell 132 
+
+threshold), on a shared color scale of natural log(1 + counts per 10,000). c, Data split viewed from above 133 
+
+(anterior up), shown for one fold; roles are mirrored in the reciprocal fold. In both hemispheres, the middle 134 
+
+third (0.85 mm) of each of five anterior–posterior blocks is held out. Training uses the remaining slices of 135 
+
+the training hemisphere (dark blue), except 12 validation slices reserved for early stopping (light blue). The 136 
+
+test set comprises the held-out slabs of the opposite hemisphere (gold), sharing neither hemisphere nor 137 
+
+anterior–posterior position with the training data. Gray, excluded from training and testing (flanking buffers, 138 
+
+validation gap, midline band, and non-test slices). d, The 2.5D U-Net maps six MRI contrasts across nine 139 
+
+adjacent coronal slices to gene-expression maps for the central slice (one map per gene); numbers indicate 140 
+
+feature channels. Through the convolutions, each predicted voxel depends on a 2.2 × 2.2 mm in-plane 141 
+
+patch. Five U-Nets trained with different random seeds are averaged. Coronal views ( a, b): dorsal up, 142 
+
+animal’s left on the left. Scale bars, 2 mm ( a–c). 143 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint
+
+7
+
+Non-linear models accurately predict MRI-associated genes in unseen tissue 144 
+
+On the 20-gene panel, the five-network 2.5D U-Net ensemble accurately reconstructed spatial 145 
+
+expression patterns across the held-out slabs in both training directions, achieving a mean 146 
+
+Pearson 𝑟 = 0.757 (mean 𝑅 ! = 0.568 ; Fig. 2, Table 2). Predicted maps captured major cortical, 147 
+
+subcortical, and fiber-tract expression gradients across all 20 genes, ranging from Caln1 (𝑟 = 148 
+
+0.636 ) to Gda (𝑟 = 0.854 ) (Fig. 2a,b, Table 1, Supplementary Fig. S1). By contrast, linear ridge 149 
+
+regression reached only mean 𝑟 = 0.505 even with local texture features, and the U-Net 150 
+
+ensemble outperformed both linear baselines on every gene (Tables 1 and 2), showing that non-151 
+
+linear spatial modeling is essential for mapping MRI contrasts to gene expression. 152 153 
+
+Fig. 2 | Prediction of the 20-gene panel from MRI on the test set. Expression on the five held-out coronal 154 
+
+slabs of each hemisphere is predicted from the six MRI contrasts by the five-seed U-Net ensemble trained 155 
+
+on the opposite hemisphere. a, Measured and predicted expression of Gda , Mog , Gfap , and Caln1 across 156 
+
+all test voxels, viewed obliquely from an anterior–dorsal–right perspective; held-out slabs appear as five 157 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint
+
+8
+
+coronal blocks per hemisphere (gray, non-test slices and buffers). Colors span each map’s own 1st to 99th 158 
+
+percentile to compare spatial patterns ( R2 in c evaluates unrescaled amplitudes). Values show Pearson r,159 
+
+pooled over both training directions. D, dorsal; P, posterior; R, right. b, Per-gene Pearson r across the n =160 
+
+20 panel genes for each training direction (circles, trained on left and tested on right; triangles, trained on 161 
+
+right and tested on left), ordered by their mean. c, R2 for the same genes and training directions, ordered 162 
+
+as in b.163 
+
+Table 1 | Per-gene accuracy of the U-Net ensemble and ridge regression with texture features on 164 
+
+the test set. 165 
+
+Pearson r Δr [95% CI] R² 
+
+Gene Contrast U-Net Ridge + tex. U-Net − Ridge U-Net Ridge + tex. 
+
+White-matter-associated genes (n = 12) 
+
+Zeb2 FA (+) 0.656 0.379 0.277 [0.207, 0.322] 0.395 0.118 
+
+Klk6 FA (+) 0.764 0.510 0.254 [0.198, 0.318] 0.583 0.246 
+
+Zfp536 FA (+) 0.794 0.556 0.239 [0.158, 0.333] 0.624 0.291 
+
+Dock5 FA (+) 0.799 0.583 0.216 [0.130, 0.337] 0.635 0.332 
+
+Lpar1 FA (+) 0.805 0.594 0.211 [0.145, 0.318] 0.648 0.342 
+
+St18 FA (+) 0.758 0.551 0.208 [0.177, 0.262] 0.568 0.287 
+
+Mog MTR (+) 0.808 0.612 0.195 [0.139, 0.292] 0.651 0.366 
+
+Opalin MTR (+) 0.787 0.603 0.184 [0.127, 0.285] 0.610 0.344 
+
+Sox10 MTR (+) 0.773 0.596 0.177 [0.124, 0.261] 0.592 0.339 
+
+Prkcq FA (+) 0.751 0.586 0.165 [0.073, 0.321] 0.555 0.336 
+
+Gfap FA (+) 0.671 0.511 0.160 [0.124, 0.195] 0.445 0.259 
+
+C030029H02Rik MTR (+) 0.757 0.605 0.152 [0.093, 0.259] 0.572 0.358 
+
+Gray-matter-associated genes (n = 8) 
+
+Rasgrp1 T2w (+) 0.838 0.380 0.457 [0.372, 0.564] 0.701 0.124 
+
+Gda T2w (+) 0.854 0.458 0.396 [0.344, 0.473] 0.711 0.180 
+
+Rgs4 T2w (+) 0.795 0.432 0.363 [0.313, 0.421] 0.616 0.166 
+
+Cacng3 T2w (+) 0.827 0.496 0.331 [0.266, 0.388] 0.642 0.207 
+
+Sv2b T2w (+) 0.693 0.382 0.311 [0.255, 0.370] 0.477 0.144 
+
+St6galnac5 T2w (+) 0.741 0.449 0.292 [0.182, 0.369] 0.530 0.185 
+
+Caln1 FA (−) 0.636 0.349 0.287 [0.172, 0.360] 0.397 0.120 
+
+Galnt18 FA (−) 0.640 0.476 0.164 [0.103, 0.245] 0.407 0.226 
+
+Pearson r and R2 of the 20-gene U-Net ensemble and ridge regression using the six MRI contrasts with 166 
+
+local texture features (Ridge + tex.) on the held-out slabs of the opposite hemisphere, pooled over both 167 
+
+training directions ( n = 20 genes). Contrast indicates the MRI contrast with the strongest voxel-wise 168 
+
+correlation used for panel selection; (+) and (−) denote correlation sign, defining the white- and gray-matter-169 
+
+associated groups. Δ r: U-Net minus Ridge + tex. (computed before rounding), with 95% BCa block-170 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint
+
+9
+
+bootstrap confidence intervals in brackets (all 20 intervals lie above zero). Genes are sorted by Δ r within 171 
+
+each group. Bold marks the higher r and R2 for each gene. 172 
+
+Table 2 | Summary of test-set prediction accuracy across models and anatomical references. 173 
+
+20-gene panel All 500 genes 
+
+Model r [95% CI] R² [95% CI] r [95% CI] R² [95% CI] 
+
+MRI-based models 
+
+Joint U-Net ensemble (5 seeds)ᵃ 0.757 [0.745, 0.769] 0.568 [0.557, 0.582] 0.438 [0.398, 0.469] 0.174 [0.163, 0.183] 
+
+Joint U-Net (1 seed, seed 0)ᵃ 0.734 [0.713, 0.757] 0.538 [0.514, 0.571] 0.385 [0.370, 0.400] 0.139 [0.133, 0.148] 
+
+Single-gene U-Nets (1 seed, seed 0) 0.722 [0.689, 0.747] 0.520 [0.475, 0.557] 0.473 [0.431, 0.503] 0.222 [0.187, 0.244] 
+
+Ridge + texture 0.505 [0.428, 0.541] 0.249 [0.096, 0.286] 0.257 [0.248, 0.265] 0.054 [0.045, 0.062] 
+
+Ridge (6 contrasts only) 0.436 [0.360, 0.480] 0.181 [0.023, 0.220] 0.190 [0.165, 0.203] 0.024 [0.009, 0.034] 
+
+MRI-free anatomical references 
+
+Region mean, fine (670 structures) 0.735 [0.724, 0.745] 0.536 [0.524, 0.551] 0.584 [0.570, 0.599] 0.323 [0.305, 0.342] 
+
+Region mean, coarse (15 divisions) 0.692 [0.677, 0.706] 0.479 [0.463, 0.498] 0.520 [0.488, 0.538] 0.278 [0.254, 0.298] 
+
+Mean per-gene Pearson r and R2 across all 317,786 test voxels (the 10 held-out slabs pooled across both 174 
+
+training directions), with 95% BCa block-bootstrap confidence intervals in brackets, for the n = 20 panel 175 
+
+genes and all n = 500 measured genes. Bold marks the highest accuracy among MRI-based models in 176 
+
+each column. aTrained jointly on the 20 panel genes for the 20-gene columns and jointly on all 500 genes 177 
+
+for the 500-gene columns. 178 
+
+Local millimeter-scale MRI neighborhoods drive prediction 179 
+
+Because atlas-aligned MRI reflects both local tissue microstructure and broader anatomical 180 
+
+position, we tested how much in-plane spatial context prediction requires by training U-Nets on 181 
+
+square input windows spanning 0.4 to 6.2 mm (Fig. 3a; Methods). Accuracy rose steeply as the 182 
+
+receptive field expanded up to the 2.2 mm reach of the main U-Net (from mean 𝑟 = 0.566 at 0.4 183 
+
+mm to 0.717 at 2.2 mm), whereas widening the window nearly threefold further to 6.2 mm yielded 184 
+
+much smaller additional gains ( 𝑟 = 0.758 ; Fig. 3b). Expanding local context improved both gene 185 
+
+groups and progressively narrowed the initial advantage of white-matter- over gray-matter-186 
+
+associated genes (Fig. 3b), indicating that local millimeter-scale MRI neighborhoods carry most 187 
+
+of the predictive signal. 188 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint 10
+
+189 
+
+Fig. 3 | Prediction improves with the in-plane receptive field of the U-Net. Twenty-gene U-Nets were 190 
+
+trained on square input windows with in-plane receptive fields from 0.4 to 6.2 mm, predicting each test voxel 191 
+
+from a window centered on it (Methods). a, The six receptive fields drawn to scale on the T2-weighted 192 
+
+contrast in a coronal slice 7.5 mm from the anterior edge of the atlas, centered on one voxel. The 2.2 mm 193 
+
+field matches the convolutional reach of the main U-Net; the 4.2 and 6.2 mm fields (dashed) use dilated 194 
+
+convolutions with dilation rates 2 and 3, respectively. Scale bar, 2 mm. b, Mean test Pearson r, pooled over 195 
+
+both training hemispheres, plotted against receptive field width (logarithmic axis) for single networks (seed 196 
+
+0; open circles, dilated convolutions) across all 20 panel genes and within the white-matter- ( n = 12) and 197 
+
+gray-matter-associated ( n = 8) groups. 198 
+
+Single-gene networks extend prediction across the 500-gene panel 199 
+
+Extending prediction to all 500 measured genes revealed a clear trade-off between multi-task and 200 
+
+single-gene training. Whereas joint training was slightly beneficial on the related 20-gene panel, 201 
+
+sharing one network across all 500 diverse genes reduced accuracy compared with training 202 
+
+separate single-gene U-Nets, which achieved higher mean correlation ( 𝑟 = 0.473 , outperforming 203 
+
+both the seed-matched joint network at 0.385 and the five-network joint ensemble at 0.438 ; Fig. 204 
+
+4a, Table 2). Thus, competition for model capacity across hundreds of heterogeneous spatial 205 
+
+patterns underestimates how well MRI predicts individual genes. 206 
+
+Across the 500 single-gene U-Nets, test correlations were positive for every gene and exceeded 207 
+
+linear texture baselines for 482 of 500 genes (mean 𝑟 = 0.473 versus 0.257 ; Fig. 4b, Table 2), 208 
+
+with 135 genes exceeding 𝑟 = 0.6 and 50 genes exceeding 𝑟 = 0.7 . Outside the 20-gene panel, 209 
+
+strongly predicted genes included regionally structured neuronal and glial transcripts such as 210 
+
+Lhx1 , Ptk2b , Agt , Meis1 , and Drd1 , whereas poorly predicted genes (30 genes below 𝑟 = 0.2 ,211 
+
+such as Lhx8 and Slc6a3 ) included focal neurochemical markers whose expression boundaries 212 
+
+carry little conventional MRI contrast. 213 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint 11
+
+214 
+
+Fig. 4 | Prediction from MRI across all 500 measured genes. Per-gene test Pearson r, pooled over both 215 
+
+training hemispheres, for single-gene U-Nets (one network per gene, seed 0), the joint 500-gene U-Net 216 
+
+ensemble (five seeds), and ridge regression with local texture features. a, Distributions of per-gene r (n =217 
+
+500 genes; bin width 0.02); dashed vertical lines mark the respective means (0.473, 0.438, and 0.257). b,218 
+
+Per-gene r of single-gene U-Nets versus ridge + texture, colored by strongest MRI correlation (white-matter-219 
+
+associated, positive with MTR or FA, n = 58; gray-matter-associated, positive with T2w or negative with FA, 220 
+
+n = 234; other, n = 208; Methods), with the 20 panel genes circled. The diagonal dashed line marks equal 221 
+
+r (482 of 500 genes above the line); the horizontal dotted line marks r = 0.6 (135 genes above, 365 below). 222 
+
+MRI captures within-tract white-matter variation beyond a fine anatomical atlas 223 
+
+CCFv3 condenses multimodal anatomical knowledge into structures 14 that gene expression and 224 
+
+cell types largely follow 1,9 . To test whether MRI predictions merely reflect anatomical region 225 
+
+identity or capture additional microstructural variation, we benchmarked the U-Nets against an 226 
+
+MRI-free anatomical reference that assigns each test voxel the mean training expression of its 227 
+
+fine CCFv3 structure (670 structures; Table 2, Methods). 228 
+
+On the 20-gene panel, the U-Net ensemble matched the fine anatomical reference overall (mean 229 
+
+𝑟 = 0.757 versus 0.735 ; Table 2) while revealing a sharp divergence between tissue 230 
+
+compartments: MRI outperformed the fine atlas on all 12 white-matter-associated genes, whereas 231 
+
+the atlas was more accurate on 7 of the 8 gray-matter-associated genes (Fig. 5a; consistent 232 
+
+across training lengths, Supplementary Table S2). Across all 500 genes, the fine atlas was more 233 
+
+accurate overall (mean 𝑟 = 0.584 versus 0.473 , with a smaller deficit on white- than gray-matter-234 
+
+associated genes, 𝛥𝑟 = −0.082 versus −0.121 ), although single-gene U-Nets still exceeded the 235 
+
+fine atlas for 41 genes and the 20-gene U-Net surpassed a coarse 15-division atlas (Fig. 5b, Table 236 
+
+2). 237 
+
+Crucially, because a region-mean reference assigns a single constant value to each anatomical 238 
+
+structure, it is blind to expression gradients within structures. Within CCFv3 fiber tracts—which 239 
+
+are subdivided into only 58 structures (31,698 test voxels)—the U-Net ensemble substantially 240 
+
+outperformed the fine region mean across both gene groups (mean 𝛥𝑟 = +0.212 , 95% CI 0.144– 241 
+
+0.324 on white-matter-associated genes; 𝛥𝑟 = +0.125 , 95% CI 0.065–0.184 on gray-matter-242 
+
+associated genes). Moreover, after subtracting each fine structure’s mean expression, U-Net 243 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint 12
+
+predictions still correlated strongly with measured within-structure variation across all 12 white-244 
+
+matter-associated genes (mean within-structure 𝑟 = 0.483 , 95% CI 0.419–0.536), capturing 245 
+
+continuous molecular gradients inside major tracts including subcortical white matter, the optic 246 
+
+radiation, cerebellar arbor vitae, and the corpus callosum. 247 248 
+
+Fig. 5 | MRI-based prediction compared with anatomical region identity. The region-mean reference 249 
+
+predicts each test voxel from the mean training expression of its fine CCFv3 structure (670 structures), 250 
+
+without using MRI (Methods). Values show per-gene test Pearson r, pooled over both training hemispheres; 251 
+
+dashed diagonals mark equal r. a, Twenty-gene U-Net ensemble versus the fine region mean on the 20-252 
+
+gene panel, grouped as white-matter- ( n = 12) or gray-matter-associated ( n = 8); U-Net minus region-mean 253 
+
+Δr averaged +0.050 [95% CI 0.023, 0.068] across white-matter genes and −0.019 [−0.043, 0.007] across 254 
+
+gray-matter genes. b, Single-gene U-Nets (seed 0) versus the fine region mean across all n = 500 genes, 255 
+
+colored by MRI-correlation group as in Fig. 4b with the 20 panel genes circled; U-Nets achieved higher r256 
+
+for 41 of 500 genes. 257 
+
+Discussion 258 
+
+Multi-parametric MRI predicted spatial gene-expression maps in tissue the models had never 259 
+
+seen. In held-out slabs of the opposite hemisphere, a 2.5D U-Net ensemble achieved mean 𝑟 = 260 
+
+0.757 for 20 genes selected for their correlation with MRI. Across all 500 measured genes, 261 
+
+single-gene U-Nets reached mean 𝑟 = 0.473 and a joint ensemble reached 0.438, with 262 
+
+predictability varying widely across genes. In both panels, the U-Nets substantially outperformed 263 
+
+ridge regression with local texture features on the same six contrasts, indicating that the 264 
+
+mapping from MRI to gene expression cannot be captured by linear combinations of local voxel 265 
+
+features alone. Together, these results provide a proof of concept for predicting spatial 266 
+
+expression maps from MRI. 267 
+
+The effect of joint prediction depended on the gene set. Predicting the selected 20 genes jointly 268 
+
+was slightly more accurate than training single-gene U-Nets, whereas the reverse held across 269 
+
+all 500 genes. Shared spatial patterns among the 20 MRI-associated genes may support joint 270 
+
+learning, while the broader diversity of expression patterns across 500 genes likely introduces 271 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint 13
+
+competition for model capacity. Future work could address this trade-off by scaling network 272 
+
+capacity or grouping genes with shared spatial patterns for multi-task training. 273 
+
+The region mean was more accurate than the U-Nets for most genes. Because it uses 274 
+
+measured expression within each fine CCFv3 structure, it sets a stronger anatomical 275 
+
+benchmark than providing the CCFv3 template image as an anatomical input 12 . On the 20-gene 276 
+
+panel, however, the U-Net ensemble matched the region mean without using atlas labels, 277 
+
+outperforming it on all 12 white-matter-associated genes but only one of the eight gray-matter-278 
+
+associated genes; across all 500 genes, the U-Net deficit was also smaller for white-matter-279 
+
+associated genes. The identities of these white-matter-associated genes align with the tissue 280 
+
+properties that MRI contrasts are expected to reflect, including several genes involved in 281 
+
+myelinating oligodendrocytes or oligodendrocyte differentiation ( Mog , Opalin , Sox10 , Lpar1 ,282 
+
+Klk6 , and Zfp536 ). The MTR associations match MTR's known sensitivity to macromolecular 283 
+
+and myelin content 16 , and the FA associations agree with previously reported links between FA, 284 
+
+myelination, and oligodendrocytes 11 . In contrast, genes associated with T2w or negatively with 285 
+
+FA were mostly neuronally expressed with strong regional gray-matter patterns, and focal 286 
+
+neurochemical markers lacking distinct MRI contrast—such as dopaminergic marker Slc6a3 (U-287 
+
+Net 𝑟 = 0.051 versus region-mean 𝑟 = 0.616 )—were captured far better by atlas boundaries. 288 
+
+This asymmetry indicates that prediction of many gray-matter genes largely reflects shared 289 
+
+regional anatomy, whereas MRI provides genuine microstructural signal for oligodendrocyte-290 
+
+and myelin-related genes, especially as CCFv3 subdivides white matter less finely than gray 291 
+
+matter 14 , where our within-structure analysis confirmed that the U-Net tracks continuous 292 
+
+expression gradients inside individual fiber tracts (mean within-structure 𝑟 = 0.483 ) that a 293 
+
+region mean cannot capture. These associations do not imply that individual gene products 294 
+
+directly determine MRI contrast, because both MRI and gene expression covary with cell-type 295 
+
+composition and tissue organization. 296 
+
+Since MRI also encodes anatomical position, we asked how much spatial context around a voxel 297 
+
+prediction requires. In our receptive-field ablation, most of the accuracy gain occurred as the input 298 
+
+window expanded from sub-millimeter patches up to ~2.2 mm, with much smaller gains beyond 299 
+
+that scale (Fig. 3b). Thus, predictive accuracy did not require access to the full coronal section, 300 
+
+indicating that local MRI features carry the bulk of the signal. Wider fields still yielded modest 301 
+
+gains—particularly for gray-matter-associated genes—likely reflecting broader positional context 302 
+
+and larger anatomical structures once windows span more than half a coronal section. 303 
+
+Several limitations of this study should be considered. First, our evaluation tests prediction at 304 
+
+withheld spatial locations rather than in new animals: expression was measured in a single 305 
+
+mouse, whereas the MRI inputs came from population-averaged templates of other animals. 306 
+
+Although holding out slabs in both hemispheres prevents direct copying from mirrored training 307 
+
+locations, the training and test data still share a common anatomical framework. Evaluating 308 
+
+generalization across individuals will require paired MRI and spatial transcriptomics data with 309 
+
+entire animals held out for testing. Second, predictions represent gene expression aggregated 310 
+
+and smoothed within 50 μm voxels rather than in individual cells. Because MRI does not resolve 311 
+
+single cells, accurate voxel-level prediction does not imply that expression can be recovered at 312 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint 14
+
+cellular resolution; achieving that would require finer imaging information or additional 313 
+
+constraints, validated against cell-level measurements. Third, because all neural networks were 314 
+
+trained using all six MRI contrasts jointly, systematic contrast-ablation studies will be needed to 315 
+
+quantify the unique predictive contribution of individual MRI modalities beyond their univariate 316 
+
+correlations. 317 
+
+Predicting spatial gene expression from MRI parallels histology-based approaches using H&E 318 
+
+images. ST-Net reported a mean correlation of 0.33 across 234 genes in an external breast 319 
+
+cancer dataset 4, and in a benchmark of 11 histology-based methods, the top-performing model 320 
+
+reached mean correlations of 0.45 and 0.47 for highly variable and spatially variable genes in 321 
+
+kidney tissue 17 . Our full-panel correlations (mean 𝑟 = 0.438 − 0.473 ) fall in a similar range, 322 
+
+although the datasets, gene sets, and validation designs differ too substantially for a direct 323 
+
+comparison. Unlike histology, however, MRI can image the intact brain repeatedly, making it a 324 
+
+compelling modality to develop for non-invasive spatial molecular mapping. 325 
+
+The next step is to test whether MRI predicts molecular differences between animals rather than 326 
+
+only the spatial organization they share. Same-brain MRI and spatial transcriptomics have 327 
+
+already been combined to investigate the molecular basis of diffusion contrast 11 . Extending such 328 
+
+paired datasets across multiple animals would allow entire individuals to be held out during 329 
+
+evaluation and would test whether MRI captures departures from typical regional expression. 330 
+
+Longitudinal applications will also require validation with in vivo MRI followed by tissue 331 
+
+measurements, including in disease models. If these relationships hold across individuals and 332 
+
+conditions, MRI-based expression prediction could enable non-invasive tracking of molecular 333 
+
+changes during disease progression. 334 
+
+Methods 335 
+
+Data and preprocessing 336 
+
+MRI data came from the P56 release of the DevCCF 13 , comprising population-averaged 337 
+
+templates built from ex vivo scans and distributed at 50 μm isotropic resolution. The source 338 
+
+animals were C57BL/6J mice or transgenic mice on a C57BL/6J background. We used the T2w, 339 
+
+ADC, DWI, FA, MTR, and A0 templates. Gene-expression data came from the MERFISH 340 
+
+dataset of the Allen Brain Cell Atlas 1, consisting of 500 genes measured across 59 coronal 341 
+
+sections from one adult male C57BL/6J mouse (specimen C57BL6J-638850), of which 53 342 
+
+sections have CCFv3 coordinates 14 for their cells. Thus, the MRI and expression datasets 343 
+
+shared a C57BL/6J genetic background. All analyses used publicly available datasets 344 
+
+previously collected under institutional animal care approval as reported in the original studies; 345 
+
+no new animal procedures were performed. 346 
+
+All data were placed on the CCFv3 grid at 50 μm resolution (228 × 160 × 264 voxels). To map 347 
+
+the MRI into CCFv3, we registered the native CCFv3 average template (25 μm) to its P56-space 348 
+
+counterpart provided in the DevCCF release (20 μm) using ANTs 18 (antsRegistrationSyN: rigid, 349 
+
+affine, and symmetric diffeomorphic stages 19 ), and applied the resulting transform to the six MRI 350 
+
+contrasts using linear interpolation (brain Dice coefficient 0.984 and 88.8% anatomical label 351 
+
+agreement with DevCCF’s reference alignment). Cells across the 53 CCFv3-registered 352 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint 15
+
+MERFISH sections were assigned to the voxel containing their CCFv3 coordinates, and cells 353 
+
+outside the brain (CCFv3 annotation 0) were discarded, retaining 3,649,474 brain cells. Within 354 
+
+each voxel, raw counts were summed across cells, normalized to 10,000 counts, and log-355 
+
+transformed. Because the MERFISH sections are thin and spaced approximately 180 μm apart, 356 
+
+voxel cell counts vary and some voxels contain no cells, making raw single-voxel expression 357 
+
+noisy. Maps were therefore smoothed by normalized convolution with a Gaussian kernel ( 𝜎 = 358 
+
+1.5 voxels in the coronal plane and 0.5 voxels along the anterior–posterior axis), weighting each 359 
+
+voxel by its cell count; the kernel was narrower along the anterior–posterior axis to avoid 360 
+
+spreading expression into unmeasured tissue between sections. Voxels with a smoothed cell 361 
+
+count of at least one were retained as targets for training and evaluation. 362 
+
+Gene panel and gene groups 363 
+
+For each gene and MRI contrast, we computed the Pearson correlation between expression 364 
+
+and MRI intensity over all 831,654 brain voxels containing at least one cell across both 365 
+
+hemispheres. Genes were ranked by their largest absolute correlation across the six contrasts, 366 
+
+and the top 20 formed a locked panel shared across both reciprocal folds (Table 1; 367 
+
+Supplementary Table S1). Each gene was assigned to a group based on the contrast and sign 368 
+
+of its strongest correlation: white-matter-associated if positively correlated with MTR or FA, 369 
+
+gray-matter-associated if positively correlated with T2w or negatively correlated with FA, and 370 
+
+other otherwise. 371 
+
+Data split 372 
+
+We divided the anterior–posterior brain extent covered by the MERFISH sections (CCFv3 373 
+
+coronal slices 4–255; 252 slices) into five contiguous blocks and held out the middle third of 374 
+
+each block (17 slices, 0.85 mm) in both hemispheres (Fig. 1c). Five buffer slices (0.25 mm) 375 
+
+flanking each held-out slab were excluded from training, preventing overlap of both the nine-376 
+
+slice MRI input windows ( ± 4 slices) and the smoothed expression targets with the held-out 377 
+
+slabs, leaving 117 non-held-out slices per hemisphere. To separate the left and right 378 
+
+hemispheres, we also excluded a nine-voxel midline band (0.45 mm) from both training and 379 
+
+evaluation. Within the 117 non-held-out slices of the training hemisphere, 12 contiguous slices 380 
+
+(~10%) were reserved for early-stopping validation, separated from the remaining 103 training 381 
+
+slices by a two-slice gap (Fig. 1c). We trained each model on one hemisphere and evaluated it 382 
+
+on the five held-out slabs of the opposite hemisphere (85 test slices per direction), ensuring that 383 
+
+test voxels shared neither hemisphere nor anterior–posterior position with the training data. 384 
+
+Predictions from both reciprocal folds (left-to-right and right-to-left) were pooled for evaluation. 385 
+
+Models 386 
+
+The predictor was a 2.5D U-Net 20 of depth two with 3 × 3 convolutions, group normalization, 387 
+
+ReLU activations, dropout (0.05), and 48, 96, and 192 channels per level. Each input consisted 388 
+
+of a target coronal slice together with four adjacent slices on each side, yielding 54 input 389 
+
+channels (6 contrasts × 9 slices) for two-dimensional convolutions. Each contrast was z-scored 390 
+
+using the mean and standard deviation over brain voxels of the training hemisphere on the 391 
+
+training slices. Voxels outside the hemisphere being trained on or predicted were set to zero, 392 
+
+keeping each hemisphere in its native CCFv3 coordinates, so that a network never saw both 393 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint 16
+
+hemispheres simultaneously. The output was one expression map per gene for the central slice. 394 
+
+Through the convolutional layers, each output voxel depends on a 44 × 44-voxel (2.2 × 2.2 mm) 395 
+
+in-plane window across the nine input slices, while group normalization incorporates statistics 396 
+
+computed across the full slice. 397 
+
+Models were trained with AdamW (learning rate 3 × 10 !" , weight decay 10 −4 , batch size 8 398 
+
+slices) to minimize mean squared error over target voxels, weighting each gene by the inverse 399 
+
+variance of its training targets. Training slices were augmented with random rotation (up to 12°), 400 
+
+scaling (up to 10%), translation (up to 6%), elastic deformation, multiplicative and additive 401 
+
+intensity bias, Gaussian noise, and left–right flips (probability 0.5). Each network was trained for 402 
+
+up to 250 epochs (~3,250 optimizer steps), with early stopping if validation loss did not improve 403 
+
+for 62 epochs, retaining the weights with the lowest validation loss. Sensitivity to training length 404 
+
+(120 and 300 epochs) was evaluated on the 20-gene panel (Supplementary Table S2). 405 
+
+The main 20-gene model was an ensemble averaging five networks trained with different 406 
+
+random seeds. The same training protocol was used for a five-network joint ensemble predicting 407 
+
+all 500 genes and for single-gene U-Nets (one per gene, seed 0), which were compared against 408 
+
+the seed-0 member of the joint ensemble. To quantify how much in-plane context the networks 409 
+
+require, we trained the same architecture on the 20-gene panel using square input windows 410 
+
+instead of full slices, with widths of 8, 14, 24, 44, 84, or 124 voxels (0.4 to 6.2 mm). Because 411 
+
+standard convolutions reach 44 voxels, all convolutions for the 84- and 124-voxel windows used 412 
+
+dilation rates of 2 and 3, respectively, extending the receptive field across the full window 413 
+
+without adding parameters while sampling the input more sparsely. For each window width, a 414 
+
+single network (seed 0) was trained with the main epoch budget and per-window normalization, 415 
+
+predicting each test voxel from a window centered on it (unlike full-slice inference, which 416 
+
+additionally incorporates brain-boundary zero-padding cues and whole-slice group-417 
+
+normalization statistics, accounting for the slight difference between the 44-voxel window at 𝑟 = 418 
+
+0.717 and the full-slice seed-0 model at 𝑟 = 0.734 ). 419 
+
+Baseline and references 420 
+
+Ridge regression was fitted on the training voxels, with the regularization strength selected by 421 
+
+leave-one-out cross-validation over 50 values from 10 −2 to 10 6. Inputs were either the six MRI 422 
+
+contrasts alone or the six contrasts plus 18 local texture features (Gaussian gradient magnitude 423 
+
+with 𝜎 = 1 voxel, Laplacian, and local standard deviation within a 3 × 3 × 3 neighborhood for 424 
+
+each contrast), standardized on the training voxels. 425 
+
+As an MRI-free anatomical reference, we computed a region mean from the CCFv3 annotation. 426 
+
+CCFv3 structures were delineated on an average template of 1,675 mice using multimodal 427 
+
+reference data, including histological stains, transgene expression, connectivity, and in situ 428 
+
+hybridization gene-expression data from the Allen Mouse Brain Atlas 9,14 . We used the finest 429 
+
+level of the 2017 annotation at 50 μm resolution (670 structures). For each gene, each test 430 
+
+voxel was assigned the mean measured expression of training voxels in the same structure, 431 
+
+where training voxels comprised all target voxels in the training hemisphere across the 117 non-432 
+
+held-out slices (including the 12 validation slices and 2 gap slices, whereas the U-Net was 433 
+
+trained on the remaining 103 slices). Across the two training directions, test voxels fell in 449 434 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint 17
+
+and 437 structures, respectively, of which 75 and 69 contained no training voxels (6.3% and 435 
+
+7.6% of test voxels); these voxels were assigned the mean of the nearest ancestor structure 436 
+
+containing training voxels. For comparison, a coarse region mean used 15 classes: the 14 major 437 
+
+CCFv3 divisions (isocortex, olfactory areas, hippocampal formation, cortical subplate, striatum, 438 
+
+pallidum, thalamus, hypothalamus, midbrain, pons, medulla, cerebellum, fiber tracts, and 439 
+
+ventricular systems) plus one class for voxels outside them. 440 
+
+Evaluation and statistics 441 
+
+For each gene, predicted and measured expression were compared over all 317,786 test 442 
+
+voxels, pooled across both training directions, using Pearson correlation ( 𝑟 ) and the coefficient 443 
+
+of determination ( 𝑅 2). Summary values are means across genes, and model differences were 444 
+
+computed gene by gene on the same voxels. To isolate variation not explained by anatomical 445 
+
+parcellation, we repeated the comparison on the test voxels inside the CCFv3 fiber-tracts 446 
+
+division (31,698 voxels across 58 fine structures). Within these voxels, we also subtracted the 447 
+
+mean of each fine structure in each hemisphere from both measured and predicted expression, 448 
+
+and computed Pearson correlations on the residuals pooled across structures. Because 449 
+
+neighboring voxels are spatially correlated, confidence intervals were estimated using a block 450 
+
+bootstrap: in each of 10,000 resamples, the 10 test slabs (5 per direction) were drawn with 451 
+
+replacement and all statistics were recomputed. Because simple percentile intervals can be 452 
+
+biased with few blocks, we report 95% bias-corrected and accelerated (BCa) intervals 21 , which 453 
+
+adjust for bias and skewness in the bootstrap distribution. 454 
+
+Software 455 
+
+Analyses were performed using Python 3.11, PyTorch 2.11, NumPy 2.3, scikit-learn 1.8, and 456 
+
+ANTsPy 0.6.3. Models were trained on NVIDIA RTX PRO 6000 GPUs. 457 
+
+Use of AI tools 458 
+
+The authors used Claude and Gemini to assist with writing and debugging analysis code and 459 
+
+with checking the grammar and formatting of the manuscript. All AI-assisted code and text were 460 
+
+reviewed and validated by the authors, who take full responsibility for the content of this 461 
+
+publication. 462 
+
+Data availability 463 
+
+No new datasets were generated in this study; all analyses used publicly available data. The 464 
+
+MERFISH spatial transcriptomics data (specimen C57BL6J-638850) are available through the 465 
+
+Allen Brain Cell Atlas (https://alleninstitute.github.io/abc_atlas_access/) 1. The six P56 MRI 466 
+
+templates are available from the DevCCF release 467 
+
+(https://doi.org/10.6084/m9.figshare.26377171) 13 . The Allen CCFv3 anatomical template and 468 
+
+2017 annotation are available through the Allen Brain Map portal (https://atlas.brain-map.org/) 14 .469 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint
+
+18 
+
+Code availability 470 
+
+All code for registration, target construction, model training, evaluation, and figure generation is 471 
+
+publicly available at https://github.com/xbh0403/MRI_TO_ST. 472 
+
+Competing interests 473 
+
+The authors declare no competing interests. 474 
+
+Author contributions 475 
+
+M.N. conceived the study. M.N., B.X., and Y.J. developed the methodology. B.X., Y.J., N.K., and 476 
+
+F.K. performed the data analysis. D.B.B. and I.A.S. contributed to discussions of the study and 477 
+
+results. B.X. and M.N. wrote the original draft. M.N. supervised the project. All authors reviewed 478 
+
+and edited the manuscript. 479 
+
+480 
+
+481 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint 19
+
+References 482 
+
+1. Yao, Z. et al. A high-resolution transcriptomic and spatial atlas of cell types in the whole 483 
+
+mouse brain. Nature 624 , 317–332 (2023). 484 
+
+2. Matsui, Y. et al. Prediction of lower-grade glioma molecular subtypes using deep learning. J. 485 
+
+Neurooncol. 146 , 321–327 (2020). 486 
+
+3. Couture, H. D. et al. Image analysis with deep learning to predict breast cancer grade, ER 487 
+
+status, histologic subtype, and intrinsic subtype. npj Breast Cancer 4, 30 (2018). 488 
+
+4. He, B. et al. Integrating spatial gene expression and breast tumour morphology via deep 489 
+
+learning. Nat. Biomed. Eng. 4, 827–834 (2020). 490 
+
+5. Zeng, Y. et al. Spatial transcriptomics prediction from histology jointly through Transformer 491 
+
+and graph neural networks. Brief. Bioinform. 23 , bbac297 (2022). 492 
+
+6. Pang, M., Su, K. & Li, M. Leveraging information in spatial transcriptomics to predict super-493 
+
+resolution gene expression from histology images in tumors. Preprint at 494 
+
+https://doi.org/10.1101/2021.11.28.470212 (2021). 495 
+
+7. Xie, R. et al. Spatially resolved gene expression prediction from histology images via bi-496 
+
+modal contrastive learning. in Advances in Neural Information Processing Systems vol. 36, 497 
+
+70626–70637 (2023). 498 
+
+8. Min, W., Shi, Z., Zhang, J., Wan, J. & Wang, C. Multimodal contrastive learning for spatial 499 
+
+gene expression prediction using histology images. Brief. Bioinform. 25 , bbae551 (2024). 500 
+
+9. Ng, L. et al. An anatomic gene expression atlas of the adult mouse brain. Nat. Neurosci. 12 ,501 
+
+356–362 (2009). 502 
+
+10. Patel, Y. et al. Maturation of the human cerebral cortex during adolescence: myelin or 503 
+
+dendritic arbor? Cereb. Cortex 29 , 3351–3362 (2019). 504 
+
+11. Shen, Y. et al. A spatial imaging-transcriptomics paradigm for deciphering the molecular 505 
+
+basis of microscopic MRI in the normal brain and Alzheimer’s disease. Cell Rep. 44 , 116073 506 
+
+(2025). 507 
+
+> .CC-BY 4.0 International license available under a (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in perpetuity. It is made The copyright holder for this preprint this version posted December 16, 2026. ;https://doi.org/10.64898/2026.12.14.773995 doi: bioRxiv preprint 20
+
+12. Han, X. et al. High-resolution MRI-guided whole mouse brain neuronal cell type atlas using 508 
+
+deep learning. Commun. Biol. 9, 1429 (2026). 509 
+
+13. Kronman, F. N. et al. Developmental mouse brain common coordinate framework. Nat. 510 
+
+Commun. 15 , 9072 (2024). 511 
+
+14. Wang, Q. et al. The Allen Mouse Brain Common Coordinate Framework: a 3D reference 512 
+
+atlas. Cell 181 , 936–953.e20 (2020). 513 
+
+15. Zhang, Q. et al. Leveraging spatial transcriptomics data to recover cell locations in single-514 
+
+cell RNA-seq with CeLEry. Nat. Commun. 14 , 4050 (2023). 515 
+
+16. Zaaraoui, W. et al. Monitoring demyelination and remyelination by magnetization transfer 516 
+
+imaging in the mouse brain at 9.4 T. Magn. Reson. Mater. Phys. Biol. Med. 21 , 357–362 517 
+
+(2008). 518 
+
+17. Wang, C. et al. Benchmarking the translational potential of spatial gene expression 519 
+
+prediction from histology. Nat. Commun. 16 , 1544 (2025). 520 
+
+18. Avants, B. B. et al. A reproducible evaluation of ANTs similarity metric performance in brain 521 
+
+image registration. NeuroImage 54 , 2033–2044 (2011). 522 
+
+19. Avants, B. B., Epstein, C. L., Grossman, M. & Gee, J. C. Symmetric diffeomorphic image 523 
+
+registration with cross-correlation: evaluating automated labeling of elderly and 524 
+
+neurodegenerative brain. Med. Image Anal. 12 , 26–41 (2008). 525 
+
+20. Ronneberger, O., Fischer, P. & Brox, T. U-Net: convolutional networks for biomedical image 526 
+
+segmentation. in Medical Image Computing and Computer-Assisted Intervention – MICCAI 527 
+
+2015 (eds Navab, N., Hornegger, J., Wells, W. M. & Frangi, A. F.) vol. 9351, 234–241 528 
+
+(Springer International Publishing, Cham, 2015). 529 
+
+21. Efron, B. Better bootstrap confidence intervals. J. Am. Stat. Assoc. 82 , 171–185 (1987). 530
