@@ -1,0 +1,1945 @@
+Title: Learning cellular state dynamics through structured perturbation operators
+
+URL Source: https://www.biorxiv.org/content/10.64898/2026.12.16.774672v1.full.pdf
+
+Number of Pages: 49
+
+Markdown Content:
+# Learning cellular state dynamics through structured perturbation operators 
+
+Brian J. Parker 1,2* , Lixinyu Liu 3, Yunshen Liu 1,3 , Jiayu Wen 1,3* 
+
+> 1
+
+ARC Centre of Excellence for the Mathematical Analysis of Cellular Systems, Canberra, Australia. 
+
+> 2
+
+Biological Data Science Institute, Australian National University, Canberra, Australia. 
+
+> 3
+
+John Curtin School of Medical Research, Australian National University, Canberra, Australia. *Corresponding author(s). E-mail(s): Brian.Parker@anu.edu.au; Jiayu.Wen@anu.edu.au; Contributing authors: Lixinyu.Liu@anu.edu.au; Yunshen.Liu@anu.edu.au; 
+
+Abstract 
+
+Time-resolved single-cell perturbation screens record how cellular responses to genetic interventions unfold during development, yet few computational models represent how an individual intervention changes the dynamics that drive cellular state change. Here we introduce scAion, a biologically struc-tured neural differential equation framework that learns each perturbation as an explicit, reusable operator on shared cellular dynamics. Each operator modifies separate synthesis-like and degradation-like contributions in a state- and time-dependent manner and is learned from independently sampled cell populations using optimal transport. We show theoretically that intervention information strictly reduces the minimum achievable prediction error whenever intervention-specific responses differ, and in controlled simulations, component-resolved operators outperform alternative neural ODE formu-lations when interventions alter both production and removal. Across three developmental systems, operators fitted on early transitions predict later responses from progressively earlier populations without refitting, outperforming existing neural differential-equation methods over extended spans. These operators encode reproducible, intervention-specific directions of change, enabling interven-tions to be compared at matched cellular states and linked to developmental programs. In simulated regulatory networks, the separate components improve discrimination of synthesis from degradation mechanisms beyond expression and net dynamics, while their correspondence to individual biological processes depends on the RNA measurements available. Extensions to transcriptional recovery after signal withdrawal and to metabolic RNA labelling show how biological knowledge and direct molec-ular measurements can be built into learned dynamics to improve early temporal prediction. scAion thus establishes perturbation operators as a general framework for predicting how cellular responses develop and interrogating the regulatory dynamics through which interventions act.  
+
+> Keywords: Neural differential equations, structured perturbation operators, optimal transport, dynamical systems, temporal prediction, computational mechanism annotation, Perturb-seq
+
+# Introduction 
+
+Genetic perturbations change both the transcriptional state of a cell and the dynamics through which its response develops. Perturb-seq, which combines pooled genetic perturbations with single-cell RNA sequencing, enables transcriptome-wide profiling of cellular responses to large numbers of interventions [1, 2], and time-resolved screens now follow these responses as they develop during biological processes such as cellular differentiation [3–5]. Such data reveal aspects of perturbation biology that single end-point measurements obscure. Two interventions with similar early transcriptional effects may produce 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+distinct responses at later stages, the effect of an intervention may depend on the state a cell occupies, and different molecular regulatory processes may give rise to similar final RNA abundances. Understand-ing perturbation action therefore requires learning how individual interventions modify the dynamics governing cellular state evolution, and how this action varies with cellular state and developmental stage. Computational perturbation models have made substantial progress in predicting transcriptional responses. Methods including scGen, compositional perturbation autoencoders, CellOT and GEARS pre-dict perturbation-induced expression changes, map control populations to perturbed populations and, in their respective settings, generalize across perturbations and cellular contexts [6–9]. These approaches characterize the responses that perturbations produce, but not the dynamics through which those responses develop. Trajectory inference, optimal transport and neural differential-equation methods address this complementary problem by modelling how cellular populations evolve from independently sampled measurements [10–15]. Where these frameworks consider perturbations, however, their effects are typically represented implicitly, through the starting population or as additional inputs to a generic dynamical field, rather than as explicit and reusable modifications of the dynamics. This limits what can be learned about perturbation action. Cells occupying the same transcriptional state can follow different trajectories depending on the intervention they carry, and without an explicit representation of that inter-vention’s action, a model cannot carry its effect forward from earlier cellular states, compare interventions acting on the same cells or ask which regulatory processes an intervention modifies. Biologically struc-tured neural differential equations offer a route towards such representations. PerturbODE, for example, integrates transcriptional regulation and RNA degradation into a neural ordinary differential equation to infer the gene regulatory networks through which perturbation effects propagate [16]. We pursue a dis-tinct objective: learning the action of individual perturbations at the level of the dynamical components themselves, in a state- and time-dependent manner, while sharing information across perturbations. The molecular regulation of RNA abundance provides a biological basis for such a representation. Cel-lular RNA abundance reflects the balance between synthesis and degradation, and genetic interventions can modify either process or both. RNA velocity uses models of transcription, splicing and degradation to infer local changes in RNA abundance [17, 18], while metabolic RNA labelling provides complementary measurements of RNA production and turnover [19]. Allowing each perturbation to modify synthesis-like and degradation-like contributions separately should improve prediction when interventions alter both processes, and provides a way to examine how individual regulatory processes contribute to a response. However, distinct synthesis and degradation dynamics can generate identical RNA abundance trajecto-ries, so the biological interpretation of separated components depends on the molecular measurements available. This raises two questions: whether separating dynamical contributions provides information about perturbation action beyond expression and net dynamics, and how the type and coverage of RNA measurements shape the biological correspondence of the learned components. Here we introduce scAion, a biologically structured neural differential-equation framework that learns each genetic perturbation as an explicit, reusable operator on shared cellular dynamics. Shared neural basis fields capture regulatory structure common to all interventions, while perturbation-specific couplings encode state- and time-dependent modifications of separate synthesis-like and degradation-like contribu-tions. To learn these operators from independently sampled populations, scAion uses optimal transport [10, 12, 20] to connect successive populations carrying the same perturbation. We first show theoreti-cally that intervention information strictly reduces the minimum achievable prediction error whenever intervention-specific responses differ, and in controlled simulations that component-resolved operators improve prediction under new patterns of intervention activity when interventions alter both production and removal. Across time-resolved perturbation screens from three developmental systems, operators fit-ted on early transitions predict later responses from progressively earlier populations without refitting, outperforming existing neural differential-equation methods over extended prediction spans. Integrat-ing a learned dynamical field, rather than iterating a direct map between observations, keeps predicted response magnitudes close to measured values, and cross-timepoint transport provides more informative supervision than RNA velocity, whose local estimates align poorly with measured population movement between timepoints. The learned operators encode reproducible, intervention-specific directions of change, enabling interventions to be compared at matched cellular states and linked to developmental programs. In simulated regulatory networks, the separate components improve discrimination of synthesis from degradation mechanisms beyond expression and net dynamics, while their correspondence to individual biological processes depends on the RNA measurements available. Finally, extensions to transcriptional recovery after signal withdrawal and to RNA kinetics after metabolic label washout show how biological knowledge and direct molecular measurements can be built into learned dynamics to improve early tem-poral prediction. Together, these results establish perturbation operators as a framework for predicting 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+how cellular responses develop and for interrogating the regulatory dynamics through which interven-tions act, and they motivate evaluating dynamical perturbation models by temporal reuse, intervention specificity and response magnitude. 
+
+# Results 
+
+scAion learns perturbations as structured dynamic operators 
+
+scAion represents each genetic perturbation as an operator that modifies shared cellular dynamics, so that the same learned rule can be applied from different cellular states and at different stages of processes such as differentiation (Fig. 1a). We structure these dynamics around the balance between RNA synthesis and degradation: each perturbation can modify synthesis-like and degradation-like components separately, and both effects depend on cellular state and time (Fig. 1b). Under perturbation P , the deterministic dynamics of the cellular state m are 
+
+dm dt = α(m, t, P ) − γ(m, t, P ) ⊙ m + fshared (m, t ), (1) where m represents the cell in a reduced expression space, t denotes the profiled time and ⊙ denotes elementwise multiplication. The synthesis-like term α provides an effective drive, the degradation-like coefficient γ scales removal according to the current value of each state coordinate, and the shared neural field fshared captures progression common to all interventions. Because m is a reduced expression state, 
+
+α and γ are effective dynamical quantities rather than molecular synthesis and degradation rates; we examine how closely they correspond to these processes in later sections. A diffusion-amplitude component 
+
+β extends the model to stochastic dynamics (Methods). Making the dynamics depend explicitly on the intervention has a precise predictive justification. Cells at the same measured state and time can have different expected responses depending on which intervention is active, and under squared-error loss, the optimal predictor using state and time alone averages over these intervention-specific mean responses. We prove that specifying the intervention strictly reduces the minimum achievable mean squared prediction error whenever these means differ on a set of positive probability (Online Methods, Eq. 14, and Supplementary Methods SM1). The size of this gain equals the expected variance of the mean response across interventions among cells that share the same state and time. Timing also matters: the same intervention can produce different outcomes when applied at different times, even with identical cumulative exposure (Extended Data Fig. 1a). A dynamical model of perturbation responses should therefore receive both intervention identity and activity (Fig. 1c, left). The structured form of Eq. 1 also exposes how an intervention acts. Comparing the fitted dynamics under perturbation P and the observed control C at the same state and time, and writing F for the deterministic drift in Eq. 1, gives the instantaneous perturbation–control contrast ∆FP (m, t ) = F (m, t, P ) − F (m, t, C )= ( αP − αC ) − m ⊙ (γP − γC ). (2) The shared progression field cancels exactly (Fig. 1c, right), leaving only the perturbation-dependent changes in synthesis-like and degradation-like contributions. These contributions can therefore be compared even when two interventions produce similar net changes. scAion learns an intervention-specific shift for each coefficient q ∈ { α, γ } around a shared baseline 
+
+bq (m, t ): 
+
+q(m, t, P ) = softplus {︁ bq (m, t ) + Bq (m, t )uP}︁ , (3) where uP is the guide-derived covariate encoding the perturbation and Bq (m, t ) is the learned operator matrix for coefficient q. The baseline is obtained by applying softplus to the output of a shared neural network. Each operator matrix combines shared neural basis fields, perturbation-specific couplings and state- and time-dependent mixture weights (Methods), so that regulatory structure is learned jointly across perturbations while each intervention retains its own action. Because single-cell sequencing is destructive, each timepoint samples different cells; we therefore use optimal transport to couple successive populations within each perturbation condition, and for each source cell, the coupling defines a training target as a weighted mean of cell states at the next timepoint (Fig. 1d). We train scAion by integrating the dynamics from each source state towards its target, with additional objectives for shift regularization and stochastic-amplitude supervision. The fitted operators then support three analyses: temporal prediction 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+from different measured starting populations, comparison of perturbations evaluated at a common cellular state, and analysis of separate dynamic contributions (Fig. 1d). We tested these principles in controlled simulations in which interventions were switched on and off in patterns withheld from training, asking two questions. First, how much does a neural ODE gain from knowing which intervention is active? Second, does prediction improve further when the intervention can modify production and removal separately, as in scAion? We compared six architectures (Fig. 1e). To assess the value of conditioning, we compared a standard state-only neural ODE, which predicts from cellular state and time, with a neural ODE that also received intervention identity and activity, using a conditioned affine ODE as a linear reference. To assess how perturbation action should be represented, we compared scAion’s separate synthesis-like and degradation-like shifts with two alternatives: an additive operator ODE, which shifts the shared dynamical field as a whole, and a PerturbODE-style architecture, which adds the intervention input to module-mediated production while keeping decay coefficients fixed across interventions [16]. We simulated two families of regulatory networks. In production/removal net-works , interventions altered both production and removal; in networks with shared regulatory kinetics ,interventions acted through additive inputs to production while removal coefficients remained the same across interventions. All six architectures were fitted to successive population means and evaluated on four withheld activity patterns, using a common optimization budget, comparable parameter counts among neural architectures and identical intervention inputs for all intervention-aware architectures (Methods and Extended Data Fig. 1b). In the production/removal networks, giving the neural ODE access to intervention identity and activity reduced mean squared prediction error by 98.8% relative to the state-only architecture, with lower error in all 24 networks (Fig. 1e). How that information was represented also mattered. scAion achieved the lowest mean error of the six architectures, reducing error by 63.2% relative to the conditioned neural ODE, with lower error in 23 of 24 networks. The additive operator ODE provides the most direct test of component resolution, because it already represents each perturbation as an explicit shift of the shared field; allowing that shift to act separately on production and removal reduced mean error by 58.4%, with lower error in every network. scAion also reduced mean error by 89.8% relative to the PerturbODE-style architecture, again in all 24 networks, and its advantage was reproduced in an independent cohort of 24 networks (Extended Data Fig. 1c and Supplementary Table S2). In networks with shared regulatory kinetics, where the conditioned neural ODE achieved the lowest mean error, scAion remained competitive (Extended Data Fig. 1d,e). Conditioning on the intervention is therefore essential for accurate prediction, and separating production from removal provides a substantial further gain when interventions act on both processes. 
+
+Learned perturbation operators retain predictive information across developmental stages 
+
+A key property of a perturbation operator is its ability to retain predictive information as cellular states evolve. We therefore asked whether the same learned operators could predict later transcriptional responses from progressively earlier cellular populations. To address this, we used RENGE, a time-resolved CRISPR knockout screen comprising 25,175 human induced pluripotent stem cells and 23 scored per-turbation targets [3]. The fitted components from the original transport-supervised checkpoint illustrate distinct temporal and spatial organization across measured cellular states (Extended Data Fig. 2a,b). Models were trained on the day-2 → 3 and day-3 → 4 transitions and used to predict a common day-5 response from populations measured on days 4, 3 or 2 without refitting (Fig. 2a). All predictions included the held-out day-4 → 5 transition, with earlier starts additionally traversing intervals covered during training. We evaluated two complementary properties of the predicted responses: direction, describing the pattern of transcriptional changes, and magnitude, describing their overall size. Directional agree-ment was quantified by Pearson correlation between predicted and measured perturbation-minus-control responses after across-target centring, while magnitude agreement was quantified by the ratio of predicted to measured response norms (Methods). scAion maintained consistent agreement with the measured day-5 response across all three start-ing populations, achieving correlations of 0.421, 0.436 and 0.435 from days 4, 3 and 2, respectively (Fig. 2b). The correlations of scDiffEq and PRESCIENT decreased with increasing prediction spans, reaching 0.199 and 0.197, respectively, from day 2. The paired mean differences are reported in Supple-mentary Table S3E. Ridge regression and source-day persistence, which carries the measured starting response forward unchanged, similarly showed decreasing correlations, reaching 0.403 and 0.402 from day 2. Source-day persistence achieved a correlation of 0.592 from day 4 (Supplementary Table S3). To 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+examine how each method retains predictive information across successive intervals, we normalized its correlations to the corresponding one-day prediction correlation (Fig. 2c). Over the longest prediction span, scAion retained 103% of its one-day correlation, compared with 81% for PRESCIENT, 74% for ridge regression, 68% for source-day persistence and 38% for scDiffEq. These results highlight the tem-poral reusability of the learned perturbation operators, which retain directional agreement with later transcriptional responses when applied across successive developmental stages. We next asked whether learning the dynamics governing cellular state evolution provides predictive advantages over directly learning changes between successive observations. To address this, we compared scAion with a direct neural map trained on the same optimal transport targets using its respective archi-tecture and training budget (Methods). The direct map predicts cellular displacements over individual measured intervals, while scAion integrates a learned perturbation-conditioned dynamical field. Although the direct map achieved a higher correlation over one interval (0.579 versus 0.421 for scAion), its corre-lation decreased to 0.361 over three intervals, while scAion maintained a correlation of 0.435 (Fig. 2d; Extended Data Fig. 3a). The distinction became particularly apparent in the predicted response mag-nitudes. The predicted-to-observed response-norm ratio of the direct map increased from 1.07 over one interval to 16.25 and 13.89 over two and three intervals, respectively, while scAion maintained ratios of 0.97, 0.84 and 0.71 (Fig. 2e; Extended Data Fig. 3b). These findings reveal an important benefit of learning structured cellular dynamics: repeated dynamical integration retains information about response direction while maintaining response magnitudes closer to the measured scale. We next investigated whether this temporal predictive property extends across biological systems and developmental timescales. We examined a zebrafish embryonic atlas profiling genetic perturbations during development [4] and an inducible-shRNA screen during cardiac differentiation of human induced pluripo-tent stem cells [5], fitting models independently within each dataset. In zebrafish, scAion learned the 24 → 36 hours post-fertilization (hpf) transition and predicted the 48-hpf response from populations mea-sured at 36, 24 and 18 hpf. scAion achieved correlations of 0.484, 0.530 and 0.334, respectively, exceeding the mean correlations of ridge regression, scDiffEq and PRESCIENT at all three starting times (Fig. 2f; Supplementary Table S3). Comparable directional agreement across prediction spans was also observed when evaluating the same five perturbation conditions at all three starting times (Extended Data Fig. 4a). During human cardiac differentiation, scAion learned the day-2 → 6 transition and predicted day-12 responses for six inducible-shRNA conditions, maintaining correlations of 0.411, 0.432 and 0.365 from days 6, 2 and 0, respectively (Fig. 2g). At both earlier starting stages, scAion achieved higher directional agreement than ridge regression, scDiffEq and PRESCIENT (paired mean differences in Supplementary Table S3E). Source-day persistence declined from 0.518 at day 6 to 0.032 and 0.052 at days 2 and 0, respec-tively. Together, these results demonstrate that perturbation operators learned within distinct biological systems retain predictive information about later transcriptional responses across developmental stages and timescales, highlighting the value of representing perturbation action through reusable dynamical rules. 
+
+Cross-timepoint transport and perturbation-specific operators improve temporal prediction 
+
+Having demonstrated that learned perturbation operators retain predictive information across develop-mental stages, we next investigated the contributions of cross-timepoint supervision and perturbation-specific operators to this predictive property. In RENGE, we represented cells in a shared 30-dimensional expression space derived from 1,465 highly variable genes and used entropic optimal transport (OT) to connect successive populations within each perturbation condition [10, 12, 21]. These couplings provide each source cell with a barycentric target representing its weighted mean destination in the next mea-sured population (Fig. 3a). To examine the predictive value of cross-timepoint supervision, we compared scAion trained using OT-derived targets with scAion trained using RNA-velocity-derived targets, using the same model architecture with supervision-specific integration settings and variance-loss durations (Methods). Models learned the day-2 → 3 and day-3 → 4 transitions and predicted day-5 responses from measured day-4 populations. OT-trained scAion achieved a mean response correlation of 0.421, compared with 0.155 for velocity-trained scAion (Fig. 3b), with higher correlations for 20 of the 23 perturbation targets and a mean paired improvement of +0 .266 (95% CI [+0 .157, +0 .373]; Supplementary Table S3). To understand this improvement, we examined how velocity-derived targets correspond to measured cel-lular changes between successive days. RNA velocity estimates local transcriptional changes from spliced and unspliced RNA measurements, while OT connects populations measured at successive timepoints. Across 75 condition–transition comparisons, velocity-derived displacements were negatively aligned with 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+measured population-centroid movement in 74 cases, with a mean cosine similarity of −0.158 and a mean magnitude corresponding to 5.2% of the measured displacement (Fig. 3c; Supplementary Table S3; Sup-plementary Results SR2). These observations highlight the importance of aligning temporal supervision with the timescale of the biological process under investigation. By connecting successive measured popu-lations, OT provides supervision directly informed by inter-day transcriptional changes, enabling scAion to learn the developing responses associated with individual perturbations. The measured starting populations already contain transcriptional information about the interven-tions to which they have been exposed. We therefore asked whether explicitly modelling perturbation action provides additional predictive information beyond that encoded in the starting cellular states, and whether this contribution increases as prediction spans extend. We examined three controls: learn-ing shared cellular dynamics without perturbation-specific shifts, substituting the correct perturbation covariate with that of another target, and substituting it with the control covariate (Fig. 3d–f). Using the same measured starting populations, we found that incorporating perturbation-specific operators in RENGE increased response correlations relative to the shared-only model by 0.170 over two intervals and 0.279 over three intervals, with paired confidence intervals excluding zero. The increasing predic-tive contribution across successive intervals highlights the value of explicitly representing how individual perturbations modify cellular dynamics as cellular states evolve. To investigate what information is encoded by the learned perturbation operators, we examined how exchanging perturbation identities affects predicted response direction and magnitude. In RENGE, replacing the correct perturbation covariate with that of another target reduced the day-2 → 5 response correlation from 0.435 to 0.022, while the corresponding predicted-to-observed response-norm ratios remained similar at 0.71 and 0.73 (Fig. 3d). Exchanging perturbation identities similarly reduced direc-tional correlations from +0 .530 to −0.538 for the 24 → 48 hpf prediction in zebrafish and from 0.365 to near zero for the day-0 → 12 prediction during cardiac differentiation (Fig. 3e,f). Across all three bio-logical systems, correct and mismatched perturbation operators could generate responses of comparable magnitude, while the correct operators retained substantially greater directional agreement with mea-sured responses. Together, these findings demonstrate that scAion learns intervention-specific information about the direction of cellular change, distinguishing how individual perturbations reshape transcriptional responses beyond the overall magnitude of their effects. 
+
+Matched-state perturbation fields reveal distinct developmental responses 
+
+Having established the predictive contribution of perturbation-specific operators, we next investigated what these operators reveal about the effects of individual genetic interventions on cellular develop-ment. In RENGE, we evaluated different perturbation operators at identical cellular states and profiled times, enabling direct comparison of their effects within a common cellular background. To distin-guish intervention-specific changes from movement shared across perturbations, we subtracted the mean predicted displacement across targets: 
+
+Dp(m, t ) = ∆ mp(m, t ) − 1
+
+|P| ∑︂ p′∈P 
+
+∆mp′ (m, t ), (4) where ∆ mp(m, t ) is the finite-step displacement predicted for perturbation p from cellular state m at profiled time t, and P is the set of evaluated targets. The resulting centred field reveals how an individual perturbation redirects cellular dynamics relative to the common predicted movement across interventions. We illustrate this representation for RUNX1T1 across the RENGE cell-state landscape (Fig. 4a). We first examined whether the learned perturbation fields capture reproducible, intervention-specific directions of cellular change. For each perturbation, we compared its predicted deflections with reference deflections estimated from measured populations over the held-out day-4 → 5 transition, pairing predic-tions with either the same perturbed gene ( matched ) or other perturbed genes ( mismatched ; Methods). Across 23 perturbations and five fitted models, matched-target alignment exceeded mismatched-target alignment by a mean cosine difference of +0 .170 (95% CI [+0 .060, +0 .302]; Fig. 4b). This target-specific correspondence was retained when each learned field was summarized by its mean vector, with mea-sured day-4 responses providing a stronger directional reference (Supplementary Results SR3). We further examined the reproducibility of the learned dynamics across independently initialized models. Fields asso-ciated with the same perturbation exhibited a mean cross-fit cosine similarity of 0.666, compared with 0.007 for mismatched perturbations (Extended Data Fig. 5a). Interestingly, these reproducible directions coexisted with variation in the relative magnitudes of the synthesis-like and degradation-like coordinate 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+shifts, with component balance changing sign across fits for 19 of the 23 targets (Extended Data Fig. 5b). These findings distinguish two properties of the learned dynamical representation: the reproducibility of perturbation-specific directions and the allocation of their individual dynamic components. We next investigated how these perturbation-specific directions relate to biological programs gov-erning cellular development. Using marker-gene expression in RENGE, we defined five developmental programs: pluripotency, neural development, definitive endoderm, mesoendoderm and axial mesoderm (Fig. 4c; Extended Data Fig. 6a–c). By projecting predicted and measured perturbation responses onto common program-associated axes, we examined how individual interventions differ in their associations with these developmental programs. Across 23 perturbations, the predicted responses captured variation in neural and definitive-endoderm responses with correlations of 0.89 for both programs, followed by pluripotency ( r = 0 .85), mesoendoderm ( r = 0 .64) and axial mesoderm ( r = 0 .11; Fig. 4d). These associ-ations connect the predicted directions of cellular change to specific developmental programs, providing a biological context for comparing individual perturbations. Complementary analyses using measured source-day responses and alternative program-axis constructions further characterize these relationships (Supplementary Results SR3; Supplementary Methods SM4). The correspondence between perturbation directions and developmental programs raises a further biological question: how do interventions with similar transcriptional responses differ as cellular devel-opment progresses? We examined two perturbations, RUNX1T1 and PRDM14 , that exhibited related developmental response patterns. Both showed declining pluripotency-associated expression and increas-ing neural-tube-development readouts across days 2–5 (Fig. 4e), accompanied by changes in measured marker-assigned cell fractions and expression-program scores (Extended Data Fig. 7a–c). Their complete perturbation-minus-control response vectors became progressively closer through day 4, before their sepa-ration increased from 0.58 on day 4 to 1.66 on day 5, while retaining high directional cosine similarity (0.98 and 0.91, respectively). This late separation was accompanied by distinct biological responses: PRDM14 
+
+exhibited a greater reduction in pluripotency-associated expression, stronger enrichment for endoderm formation and E2F targets, and less negative enrichment for the unfolded protein response, while neural-tube-development enrichment remained similar between the two perturbations (Fig. 4e). Together, these observations reveal that similarity in overall perturbation-response direction can coexist with distinct temporal changes in developmental, cell-cycle and stress-associated programs. By connecting learned per-turbation directions with measured temporal responses, scAion provides a framework for investigating both the shared and distinct biological consequences of genetic interventions during cellular development. 
+
+Structured recovery dynamics capture transcriptional persistence and cellular heterogeneity 
+
+Signal withdrawal introduces a distinct dynamical regime in which cellular responses can persist beyond the presence of the inducing signal. The transcriptional state established during exposure provides the starting point for subsequent recovery, with individual biological programs potentially exhibiting different patterns of persistence and attenuation. We therefore asked whether the structured dynamical framework of scAion could be adapted to capture these temporal features. We examined epithelial–mesenchymal transition (EMT), a biological process associated with cellular plasticity and cancer progression, using single-cell RNA-seq time courses from four human cancer cell lines of distinct tissue origins: prostate (DU145), lung (A549), breast (MCF7) and ovarian (OVCA420). Cells were exposed to three EMT-inducing signals, EGF, TGF β1 and TNF, for seven days [22], followed by signal withdrawal and profiling at 0, 8, 24 and 72 h (Fig. 5a). We examined recovery prediction across two experimental contexts: an unseen inducing signal, by training on two signals in DU145 and evaluating the third in an independent experimental run; and an unseen cell line, by developing models using DU145, A549 and MCF7 and evaluating OVCA420 from the second experimental run. In both settings, predictions were initialized from measured withdrawal states (Methods). We first examined how the transcriptional response established during signal exposure persists after withdrawal. Following TGF β1 withdrawal, DU145 retained 88% of its initial mean EMT contrast at 24 h, while OVCA420 retained approximately 100%. This persistence was also evident at the population level: the estimated proportions of EMT-high cells at 24 h were 78.7% and 91.7% in DU145 and OVCA420, respectively, declining to 18.6% and 56.3% at 72 h (Fig. 5b). The plate-weighted estimates for OVCA420 were based on 18 and 36 sampled cells at these two timepoints. These measurements reveal two temporal features of EMT recovery: an early period of sustained transcriptional responses followed by attenuation, with greater persistence in OVCA420. The distinct recovery patterns highlight the need to represent 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+both the general relaxation of induced responses and the temporal behaviour of individual transcriptional programs. The balance between synthesis-like and degradation-like contributions in scAion provides a biological foundation for modelling recovery dynamics. Following signal withdrawal, cellular transcriptional states may progressively return towards their untreated levels, while regulatory dynamics sustain particular transcriptional programs over different timescales. Motivated by these properties, we developed scAion-R, a recovery-specific adaptation that combines explicit relaxation towards the untreated state with learned state- and time-dependent recovery dynamics: 
+
+dr dt = −λr + Fθ(r, t ), (5) where r denotes the control-referenced population mean response, λ the shared relaxation rate and Fθ
+
+a learned structured correction acting in a low-dimensional RNA-response space (Fig. 5a). This concep-tual equation summarizes the implemented correction, which also conditions on the measured withdrawal state (Methods). This formulation enables program-specific recovery dynamics to be learned within a biologically motivated relaxation process. Setting Fθ = 0 recovers shared exponential recovery, provid-ing a reference for evaluating the additional predictive contribution of learned dynamics. We compared scAion-R with recovery-specific adaptations of scDiffEq, PRESCIENT and a neural ODE across four tran-scriptional programs during early recovery (8 and 24 h; Fig. 5c). In the retrospective DU145 held-signal evaluation, scAion-R achieved the largest error reductions among the learned models for EMT (2.1%) and E2F targets (16.7%), relative to shared exponential recovery, which more accurately predicted TNF/NF-
+
+κB and TGF β signalling than scAion-R. The predictive contribution of scAion-R became particularly evident in held-out OVCA420, where it reduced early recovery mean squared error (MSE) by 60.6% for EMT, 28.0% for TNF/NF-κB signalling, 49.3% for TGF β signalling and 12.7% for E2F targets. Across all four programs, scAion-R achieved the largest improvements over shared exponential recovery among the evaluated learned models, highlighting the predictive value of structured recovery dynamics in a held-out cell line. The comparative evaluations were retrospective on previously examined recovery courses. To understand how these predictive improvements relate to the temporal characteristics of transcrip-tional recovery, we examined EMT recovery trajectories following TGF β1 withdrawal (Fig. 5d). In DU145, the four learned recovery models closely followed shared exponential recovery, with predicted EMT con-trasts differing by at most 0.003 from this reference. In OVCA420, where EMT-associated expression exhibited greater early persistence, scAion-R captured more of the sustained transcriptional response than the other displayed recovery models. At 24 h, the measured EMT contrast was 0.300, compared with 0.232 predicted by scAion-R and 0.188 by shared exponential recovery. Shared relaxation provided a closer approximation of the subsequent attenuation at 72 h. These comparisons reveal complementary contribu-tions of structured relaxation and learned dynamics: shared relaxation captures the general attenuation of induced transcriptional responses, while the learned dynamics of scAion-R capture additional features of early transcriptional persistence. Supplementary Results SR4 places these early-recovery results in the context of the corresponding conventional recovery references. Recovery of the population mean can occur alongside the persistence of substantial cell-to-cell vari-ation. We therefore asked whether separating these two aspects of cellular dynamics could improve prediction of recovering populations. We reconstructed cellular populations by combining the saved scAion-R forecast population mean with the measured deviations of individual cells at withdrawal: ˆ︁ 
+
+zi(t) = ˆ︁ μ(t) + [ zi(0) − μ(0)] , (6) where ˆ︁ μ(t) denotes the predicted population mean at recovery time t, and zi(0) − μ(0) denotes the deviation of cell i from the measured withdrawal population mean. This population translation allows the population mean to evolve according to the learned recovery dynamics while preserving the initial cellular variation (Fig. 5e). At 72 h, individual-cell evolution reproduced 43.9% and 34.1% of the mea-sured population spread in DU145 and OVCA420, respectively, while population translation reproduced 99.2% and 103.2%. To isolate the predictive contribution of preserving cellular variation, we compared the two approaches at matched predicted population means. Population translation reduced the mean sliced Wasserstein distance in the 12-dimensional expression space by 44.1% in DU145 and 29.9% in OVCA420, with improvements across all nine signal–time groups in both cell lines. The corresponding reductions in full-RNA EMT-score Wasserstein distance were 19.3% and 17.8%, with improvements in nine and six of the nine groups, respectively. These findings reveal that cellular heterogeneity can remain 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+informative throughout transcriptional recovery and that its preservation improves distributional pre-diction independently of population mean prediction. Together, the recovery experiments demonstrate the flexibility of scAion’s structured dynamical framework: biologically motivated relaxation captures overall transcriptional recovery, learned dynamics capture program-specific persistence, and population translation incorporates persistent cellular heterogeneity into the prediction of recovering populations. 
+
+Component-resolved dynamics facilitate mechanism annotation and RNA kinetic prediction 
+
+Similar transcriptional responses can arise through distinct molecular regulatory processes. For exam-ple, increased RNA abundance can result from increased synthesis or reduced degradation, with the two mechanisms potentially generating distinct temporal responses despite similar final expression levels. The structured formulation of scAion provides an opportunity to examine whether separating these dynamical contributions reveals information about the underlying regulatory mechanisms beyond that available from expression measurements and net cellular dynamics. To investigate this, we simulated stochastic RNA dynamics in 30-gene regulatory networks incorporating promoter switching, transcription, splicing, degra-dation and gene regulatory feedback. For ten genes in each network, we generated paired synthesis and degradation interventions in both directions of expression change, calibrating their strengths to produce the same expected final total-RNA abundance of the targeted gene (Fig. 6a). Each network comprised 40 interventions and a control, with RNA abundance measured at six timepoints. We used 12 development networks to establish feature representations and train linear classifiers, which were subsequently fixed before generating 24 new test networks. For each test network, scAion learned perturbation-conditioned dynamics from the observed RNA trajectories with the generating mechanisms withheld (Methods). We first examined whether the dynamical decomposition of scAion provides an informative rep-resentation for distinguishing synthesis and degradation perturbations. We compared three feature representations: (i) expression features, comprising changes in target-gene abundance, cellular variability, transcriptome-wide expression and temporal expression slopes; (ii) expression and net drift, incorporating the combined dynamical contributions learned by scAion; and (iii) expression, net drift and separate com-ponents, additionally retaining the individual synthesis-like and degradation-like contributions. Across the 24 new networks, linear classifiers achieved mean AUROCs of 0.800 using expression features alone, 0.812 with net drift and 0.856 when retaining the separate dynamic components together with net drift (Fig. 6b). Including the separate components improved classification in 19 of the 24 networks relative to expression alone and in 17 networks relative to expression supplemented with net drift. To distinguish the contribution of dynamical decomposition from that of feature dimensionality, we directly compared the separate components with their combined net drift, matching the dimensionality and total training variance of the field-derived features and retaining identical expression features. The separate compo-nents maintained their advantage, achieving a mean AUROC of 0.852 compared with 0.812 for net drift, with improvements in the same 17 networks before and after dimension matching (Fig. 6c). The bene-fit of retaining separate dynamic components extended to richer expression and kinetic representations, with mean AUROC increasing from 0.804 for both reference representations to 0.856 (Extended Data Fig. 8a). We further examined whether this mechanism-associated information could be recovered from earlier observations, before the final simulated measurement. The benefit of the structured representa-tion was retained across three simulation regimes and was particularly evident when cellular populations were independently sampled at successive timepoints, where mean AUROC increased from 0.821 using expression features to 0.909 with the component-augmented representation, with improvements in all 24 networks (Extended Data Fig. 8b). Together, these findings highlight the value of separating dynamical contributions for extracting mechanism-associated information from time-resolved RNA measurements. We next asked how the informativeness of this structured representation extends across regulatory mechanisms and RNA observation regimes. In separate simulations of 30-gene regulatory networks, we generated seven intervention classes: altered synthesis, degradation, splicing and promoter burst-ing, two mixed mechanisms combining synthesis with degradation or splicing with promoter bursting, and perturbation of upstream regulators. We examined three observation regimes: separate measure-ments of unspliced and spliced RNA, total RNA abundance, and sparse RNA measurements resembling RENGE, with reduced temporal sampling, cell numbers and RNA count detection. Each perturbation was represented by three features comprising the magnitudes of the synthesis-like, degradation-like and stochastic-amplitude ( β) coordinate shifts evaluated across common control states and timepoints (Meth-ods). The stochastic-amplitude-specific parameters receive no updates from the drift-fitting objective, although the evaluated coordinate magnitudes can depend on shared state and time representations. 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+We assessed the ability of this joint coordinate representation to distinguish the seven mechanisms using condition-level cross-validation within each fitted network. The dynamical field was fitted using RNA observations and condition identities, while the holdout applied at the classifier stage. Because the condition identities follow the simulation design, this evaluation characterizes mechanism-associated information in the fitted representation, including information potentially associated with the condition encoding. Across the 20 simulated 30-gene networks, mean macro-AUROCs reached 0.777, 0.772 and 0.685 across the three observation regimes, compared with shuffled-label references of 0.481, 0.490 and 0.478, respectively (Fig. 6d). These results characterize the mechanism-associated information retained by the joint coordinate representation across different RNA observation regimes. Sensitivity to network size and expression representation is summarized in Supplementary Results SR6. The ability of the joint representation to distinguish regulatory mechanisms raises a complementary question: how closely do its individual dynamic components correspond to the biological processes they are intended to represent? We quantified the preferential associations of the synthesis-like and degradation-like components with their respective mechanisms using a coordinate-naming discriminant, with positive values indicating overall correspondence with their intended biological roles (Methods). In the 30-gene networks, the discriminant reached +0 .72 with separate measurements of unspliced and spliced RNA and +0 .86 with total RNA, with positive values in 19 of the 20 networks under each observation regime (Fig. 6e). Examining the individual contributions revealed that the synthesis-like component provided the principal positive correspondence, with mean contributions of +0 .609 and +0 .713, respectively. Under sparse observations resembling RENGE, its mean contribution reversed to −1.131, while the degradation-like contribution remained comparatively small across all three observation regimes (Extended Data Fig. 9). This change accounted for the predominant reversal of the combined naming discriminant to 
+
+−1.05. These findings reveal a distinction between the collective informativeness of dynamic components and their individual biological interpretation: structuring cellular dynamics into separate contributions facilitates mechanism annotation, while the molecular information available during learning shapes the biological correspondence of individual components. A complementary simulation illustrates the basis of this distinction: different RNA production and removal dynamics can generate identical total-RNA trajec-tories while producing distinct labelled-RNA responses (Extended Data Fig. 10a–c). Direct measurements of RNA metabolism therefore provide complementary information about the regulatory processes govern-ing RNA abundance. This motivated us to investigate how such molecular measurements could inform the structured dynamical representation of scAion. To investigate this experimentally, we used single-cell metabolic RNA labelling data (scEU-seq) from human retinal pigment epithelial cells expressing fluorescent cell-cycle indicators (RPE1-FUCCI) [23]. Incorporation of 5-ethynyluridine (EU) enables newly synthesized RNA to be distinguished from unla-belled transcripts. The dataset comprised short-pulse experiments at six labelling durations ranging from 15 min to 3 h, and a separate pulse–chase experiment following approximately 22 h of labelling, with mea-surements at 0, 1, 2, 4 and 6 h after EU withdrawal (Fig. 6f). EU washout introduces a defined change in labelled-RNA dynamics: production of newly labelled RNA ceases, while previously labelled precursors continue to mature and labelled transcripts undergo removal. These concurrent processes are particu-larly relevant during the early hours after washout, when maturation of the remaining labelled precursors can contribute to the abundance of labelled mature RNA. As the precursor pool is depleted, subsequent changes increasingly reflect the removal of labelled transcripts. The early post-washout period therefore provides a biologically informative window for examining the predictive value of explicitly representing individual kinetic processes within the structured formulation of scAion. We developed a pulse-informed adaptation that combines an empirical prediction backbone derived from gene-specific 3-h pulse fractions with a learned kinetic correction representing RNA production, precursor maturation and removal, con-ditioned on cell-cycle state. The model explicitly switches off newly labelled RNA production at washout while retaining the maturation and removal dynamics of existing labelled RNA. For each of the 260 evaluated genes, the predicted log-composition change at chase time t is ˆ︁ 
+
+yg (t) = ˆ︁ y pulse  
+
+> g
+
+(t) + ∆ θ,g (t), (7) where ˆ︁ y pulse  
+
+> g
+
+(t) denotes the empirical prediction derived from gene-specific pulse fractions and ∆ θ,g (t) the correction derived from structured precursor–mature kinetics. Setting the correction to zero recovers the pulse-fraction backbone, enabling us to examine the additional predictive contribution of learned kinetics to changes in relative labelled, spliced RNA composition (Methods). 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+We compared pulse-informed scAion with pulse-informed adaptations of scDiffEq, PRESCIENT and a neural ODE in retrospective analyses of the chase series, using the pulse-fraction backbone as a com-mon predictive reference. Pulse-informed scAion achieved the largest gains in gene-ranking agreement at 1 and 2 h after washout, increasing Spearman correlations by approximately 0.14 and 0.08, respectively, relative to the empirical pulse backbone. At 1 h, scAion also reduced the mean squared error of composi-tion changes by 4.5%. These predictive contributions were concentrated in the early post-washout period (Fig. 6f). The greater predictive contribution of the structured kinetic correction during the first two hours is consistent with the transition from active RNA labelling to a regime governed by the maturation and removal of previously labelled transcripts, when explicitly representing the separate kinetic processes is particularly informative. To investigate the contribution of explicitly representing this kinetic transi-tion, we compared predictions with the washout switch enabled or disabled, using both model-specific preloaded states and a common initial state. Enabling the switch increased mean gene-ranking agreement at 1 and 2 h under both initialization schemes, with the clearest improvement at 1 h when the initial labelled-RNA state was held fixed; the paired interval for the common-initial-state 2-h gain included zero. Complementary full-course comparisons are presented in Supplementary Table S10 and Supplemen-tary Results SR7. Together, these analyses establish two complementary benefits of scAion’s structured dynamical representation: separating individual regulatory contributions facilitates mechanism annota-tion, while incorporating direct molecular measurements and explicitly representing changes in individual kinetic processes improves prediction of developing RNA responses. 
+
+# Discussion 
+
+A central challenge in perturbation biology is to distinguish the action of an intervention from its propagated consequences [24]. A measured transcriptional response combines the regulatory changes an intervention introduces, their propagation through cellular networks and the evolving state of the cell. This distinction becomes particularly important during processes such as differentiation, where the effect of an intervention can vary with cellular state and developmental stage. scAion addresses this challenge by learning each perturbation as a state- and time-dependent operator that modifies individual compo-nents of shared cellular dynamics. The methodological advance is to make perturbation action an explicit, reusable and biologically structured part of the learned dynamical system, so that it can be used for prediction and examined directly. Our results clarify two design choices for dynamical models of perturbation responses. The first is whether to condition the dynamical field on the intervention. Neural differential-equation frameworks such as scDiffEq and PRESCIENT learn cellular dynamics from time-resolved single-cell measurements, but cells occupying similar transcriptional states can follow distinct trajectories depending on the inter-ventions they carry. Our theoretical analysis shows that intervention information strictly reduces the minimum achievable prediction error whenever these responses differ, and the controlled comparisons confirm that conditioning is essential in practice. The second choice is how perturbation action is repre-sented. A conditioned neural ODE learns perturbation effects implicitly within a generic field, whereas an explicit operator exposes intervention-dependent modifications of shared dynamics for direct investigation; scAion further structures these modifications according to the processes that govern RNA abundance. This distinguishes scAion from PerturbODE, which uses biologically structured dynamics to learn the regulatory system through which perturbation effects propagate [16], whereas scAion uses biological struc-ture to learn and interrogate perturbation action itself. Under a common fitting protocol, separating synthesis-like and degradation-like contributions improved prediction over conditioned neural, additive operator and PerturbODE-style ODEs when interventions modified both production and removal. Under shared regulatory kinetics, where a conditioned neural ODE performed best, scAion remained competi-tive. Architectural structure is therefore most valuable when it matches the regulatory processes under investigation. Representing perturbation action through dynamic operators makes it reusable over time. Across three developmental systems, the same fitted operators retained agreement with later response directions when integrated from progressively earlier measured populations, and outperformed existing neural differential-equation methods over extended spans. Two further observations explain this behaviour. Exchanging perturbation identities substantially altered predicted response directions while preserving response mag-nitudes, showing that the operators carry intervention-specific information beyond that encoded in the starting cellular states. In addition, integrating a learned field kept predicted response magnitudes close to measured values, whereas a direct neural map trained on the same transport targets achieved higher one-interval agreement but inflated magnitudes when reused over successive intervals. Cross-timepoint 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+optimal transport supports this property by supervising the operators at the timescale of measured developmental change, which local RNA velocity estimates did not capture in our data. Together, these results argue for evaluating dynamical perturbation models by temporal reuse, intervention specificity and response magnitude, rather than by single-step accuracy alone. The explicit operator formulation also provides a computational basis for comparing genetic inter-ventions within a common cellular context. Similarities between measured responses reflect both the effects of individual perturbations and the cellular states in which those responses develop. Evaluating different operators at matched states and times controls for cellular context, allowing predicted dynam-ical effects to be compared independently of differences in starting populations. The reproducibility of perturbation-specific directions across independently fitted models, and their correspondence with mea-sured developmental programs, support the biological relevance of these comparisons. The measured responses to RUNX1T1 and PRDM14 illustrate why such comparisons matter: interventions with similar overall response directions can develop distinct developmental, cell-cycle and stress-associated signatures at later stages. Matched-state comparison thus links learned perturbation action to the investigation of its developing biological consequences. Separating dynamical contributions further supports the investigation of RNA-regulatory mechanisms. In endpoint-matched simulations, retaining synthesis-like and degradation-like contributions improved linear classification of mechanism on independently generated networks, including after matching feature dimensionality and variance, and the benefit persisted with richer expression representations and ear-lier observations. Organizing transcriptional measurements into biologically structured dynamic features therefore adds information that expression and net dynamics alone do not provide. The seven-mechanism analysis extends this finding to a joint coordinate representation within fitted networks. A key result, however, is that the collective informativeness of these coordinates and the biological correspondence of individual components are distinct properties. The relative allocation of synthesis-like and degradation-like shifts varied across independently fitted models, and the correspondence of individual components with their intended processes depended on the molecular information available, reversing under sparse observations predominantly through the synthesis-like component. The components of scAion are there-fore informative effective dynamical quantities, and interpreting them as individual biochemical processes requires complementary molecular evidence. The structured framework also provides a way to build biological knowledge into learned dynamics. After signal withdrawal, transcriptional recovery depends on the state established during exposure and on the persistence of individual regulatory programs. scAion-R represents these properties by combining explicit relaxation towards the untreated state with learned recovery dynamics, and its contribution was most evident in the early persistence of epithelial–mesenchymal transition-associated expression in the held-out OVCA420 cell line. That shared exponential relaxation better described later attenuation and some signalling programs highlights the importance of matching model structure to the timescale and biological resolution of prediction. Recovery further showed that attenuation of the population mean can coexist with persistent cellular heterogeneity; by separating mean motion from cellular variation, population translation retained information from the measured withdrawal population and improved distributional prediction. Direct molecular measurements offer a complementary way to refine the structured representation. Distinct production and removal dynamics can generate identical total-RNA trajectories, whereas mea-surements of newly synthesized RNA can distinguish them (Extended Data Fig. 10). In the pulse-informed adaptation, RNA-labelling measurements provide an empirical predictive backbone, supplemented by learned precursor–mature kinetics. Metabolic label washout introduces a defined change in these kinetics: production of newly labelled RNA ceases while maturation and removal continue. Representing this tran-sition explicitly improved early prediction of labelled-RNA composition, with the common-initial-state comparison supporting the contribution of the kinetic switch at the earliest evaluated time, whereas the empirical backbone remained effective at later times. Both adaptations show that biological knowledge can define the structure of the dynamical model while learned components capture additional features of the response. The dynamic-operator perspective opens several directions: how perturbation action generalizes across cellular contexts, how multiple interventions interact within shared dynamics, and how individual reg-ulatory contributions can be connected to molecular measurements. Incorporating direct measurements of RNA synthesis, processing and turnover into time-resolved genetic perturbation screens would be particularly valuable for refining the biological interpretation of learned operators, and advances in population-level supervision and stochastic dynamics could extend their predictions to evolving cellu-lar distributions. By connecting temporal prediction with explicit representations of perturbation action, 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+scAion provides a computational foundation for investigating how individual interventions reshape cellular dynamics and how their biological consequences develop over time. 
+
+# Online Methods 
+
+Experimental datasets and preprocessing 
+
+RENGE. 
+
+We analysed the RENGE CRISPR knockout screen in human induced pluripotent stem cells (GSE213069) [3], comprising 25,175 retained cells on days 2–5 (4,660, 6,079, 7,573 and 6,863 cells, respectively) and 23 gene targets (Supplementary Table S5). AAVS1 and non-targeting guides defined the control classes. Cell Ranger generated the expression and guide-capture matrices, and Velocyto provided the spliced and unspliced RNA layers [17]. Day-level objects were merged using harmonized cell and gene identifiers, and the combined expression, guide and RNA-velocity measurements were stored in AnnData objects [25, 26]. We used the stored joint expression object containing 1,465 genes and 50 principal components (PCs). The state mi ∈ R30 comprises the first 30 PCs, accounting for 97.8% of the variance in the retained 50-component representation. All profiled days and conditions contributed to PCA, which preceded joint velocity filtering. Fitting and evaluation used the same ordered state vectors and transformations. Tem-poral supervision used days 2 → 3 and 3 → 4, and day-4 → 5 was reserved for evaluation. A sensitivity analysis used a representation fitted to days 2–4 (Supplementary Methods SM4). 
+
+Zebrafish embryonic development. 
+
+The zebrafish crispant atlas (GSE202639) [4] supplied nine conditions: egr2b , epha4a , hand2 , hoxb1a ,
+
+mafba , mafba-mut , noto-mut , tbx1 and zc4h2 . The two mafba conditions are distinct interventions of one gene. Five conditions ( egr2b , epha4a , mafba , mafba-mut and noto-mut ) were available at 18 hours post-fertilization (hpf). We used the processed object zscape nine.h5ad , with at most 1,500 cells per condition–stage and 30 PCs of normalized, log-transformed expression from 2,000 selected genes. Its condition encodings, cell subsamples and expression transformations were retained. The control labels were ctrl-inj , ctrl-noto , ctrl-met , ctrl-hgfa , ctrl-mafba and ctrl-tbx16 , where available. 
+
+Human cardiac differentiation. 
+
+We obtained the processed inducible-shRNA iPS2-seq dataset from E-MTAB-14065 and Zenodo record 15731884 (2D iPS2seq10X cds monocle processed.rds) [5]. Before condition filtering, experiment 5 con-tributed 4,099 and 3,049 cells at days 0 and 23, respectively, and experiment 7 contributed 7,975, 8,083, 6,495 and 6,318 cells at days 0, 2, 6 and 12, respectively. Excluding cells with unassigned conditions left 32,223 of 36,019 cells. The reduced object retained target, shRNA and day annotations without separate clone, experiment or treatment identifiers. The two day-0 populations from experiments 5 and 7 were pooled. All retained stages, including day 23, contributed to normalization, selection of 2,000 genes, scal-ing and PCA. Temporal prediction used 30 PCs and populations at days 0, 2, 6 and 12. Six conditions (B2M, CHD7, GATA4, KMT2D, NKX2.5 and SMAD2) were scored relative to SCR. B2M was a neutral-target control in the source study, and tetracycline treatment began four days before differentiation. Thus, day 0 already reflects induction. Condition–day cell counts are given in Supplementary Table S1B. 
+
+Perturbation inputs and control conditions. 
+
+The primary RENGE perturbation input contained Q = 50 guide coordinates: two guides for each of the 23 gene targets and two guides for each of the AAVS1 and non-targeting control classes. Guide-capture unique molecular identifier (UMI) counts were normalized within each cell. For guide count gij ,the perturbation covariate was 
+
+uij ={︄ gij /∑︁ 50  
+
+> k=1
+
+gik ,∑︁ k gik > 0,
+
+0,∑︁ k gik = 0 . (8) The stored covariates preserve multiple detected guides by dividing each guide count by the row sum clipped below at one. Categorical condition assignments for temporal supervision follow the largest guide count, with ties resolved by the stored guide order. The 25 cells with zero guide counts have zero covariates and were assigned to the AAVS1 category by this rule. Target-transcript abundance was used descriptively. OT targets were constructed separately for AAVS1 and non-targeting controls at every day. Inference-time 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+substitutions used the measured control covariate, and external datasets used their respective condition encodings. 
+
+Structured neural differential equations 
+
+scAion models the evolution of a cell as the combined action of a synthesis-like driving term, a degradation-like restoring term and a shared residual field. The deterministic drift in Eq. 1 governs the primary temporal predictions, and a diagonal diffusion amplitude describes variability around this drift. Writing s
+
+for the integration variable and t for the profiled stage supplied to the model, the stochastic formulation is 
+
+dm = F (m, t, u ) ds + diag {β(m, t, u )} dW s, (9) 
+
+F (m, t, u ) = α(m, t, u ) − γ(m, t, u ) ⊙ m + fshared (m, t ), (10) where m is the cellular state, u the intervention covariate, ⊙ elementwise multiplication and Ws a standard Wiener process. Within each measured interval, t is held fixed while s advances by one model-time unit. Because m lies in signed expression coordinates, α acts as an effective drive and −γ ⊙ m as an effective restoring term, while fshared is independent of intervention identity. These coefficients are effective dynam-ical quantities rather than identified molecular synthesis and degradation rates; their correspondence to regulatory processes is evaluated in the controlled RNA simulations. Each component q ∈ { α, γ, β } is represented by a shared baseline, which depends on state and profiled time, and an intervention-specific shift, which describes how the intervention modifies that component. Two softplus transformations parameterize the baseline and the effective coefficient: 
+
+bq (m, t ) = softplus {hq (m, t )}, (11) 
+
+q(m, t, u ) = softplus {bq (m, t ) + ∆ q(m, t, u )}, (12) [∆ q(m, t, u )] r =
+
+> K
+
+∑︂ 
+
+> k=1
+
+ω(q) 
+
+> k
+
+(m, t )
+
+> Q
+
+∑︂ 
+
+> j=1
+> H
+
+∑︂ 
+
+> ℓ=1
+
+uj A(q)
+
+> k,j,r,ℓ
+
+ϕ(q)
+
+> k,ℓ
+
+(m, t ), r = 1 , . . . , d. (13) Here the state has dimension d, each component has K basis maps of width H, and the intervention covariate has dimension Q. A coupling tensor A(q) ∈ RK×Q×d×H maps the shared features ϕ(q) 
+
+> k
+
+∈ RH
+
+into state coordinates, weighted by component-specific softmax gates ω(q) 
+
+> k
+
+≥ 0 with ∑︁ k ω(q) 
+
+> k
+
+= 1. The basis maps and gates depend only on state and time, so intervention information enters solely through the coupling contraction: regulatory structure is shared across interventions, while each intervention coordinate has its own couplings. The inner softplus keeps the baseline positive, and the outer softplus converts the shifted baseline into a positive effective coefficient. Target–control comparisons use the measured control covariate uc.In RENGE, the networks receive a 46-dimensional input comprising the 30-dimensional expression state and a learned 16-dimensional day embedding. During integration, the networks evaluate the cur-rent state while the embedding is held fixed within each measured interval. Only the day-2 and day-3 embeddings, the source days of the two training transitions, receive direct learning signals; evaluation uses the saved embeddings and the original day-index mapping. The diffusion amplitude is estimated from endpoint residuals, and primary predictions integrate the deterministic drift. A separate paired unspliced/spliced implementation supports explicit RNA processing, and the pulse-informed adaptation uses the distinct kinetics described below. 
+
+Predictive value of explicit intervention information. 
+
+We asked when knowing the intervention improves prediction beyond what can be inferred from cellular state and time. Let Y be a subsequent cellular response with finite second moments, X the information available to both predictors, including measured state and time, and P additional information specifying the intervention identity or its pattern of activity. Under squared-error loss, the optimal predictors are the conditional means μX = E[Y | X] and μX,P = E[Y | X, P ], with minimum expected squared errors 
+
+R∗ 
+
+> X
+
+and R∗ 
+
+> X,P
+
+under the same joint distribution. Writing Y − μX = ( Y − μX,P ) + ( μX,P − μX ), the first term has conditional mean zero given ( X, P ), whereas the second is fixed given ( X, P ), so their inner product has expectation zero. Taking expected squared norms gives 
+
+R∗ 
+
+> X
+
+− R∗ 
+
+> X,P
+
+= E[︂ ∥E[Y | X, P ] − E[Y | X]∥22]︂ ≥ 0. (14) 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+Because E[μX,P | X] = μX , the gain can equivalently be written as E[tr Cov( μX,P | X)], the expected between-intervention variance of the mean response among cells that share the same state and time. At a given X, the state-only predictor therefore averages the intervention-specific mean responses according to the conditional distribution of P , and the gain from specifying the intervention is exactly the expected squared distance of those means from this average. The gain is strictly positive if and only if μX,P ̸ = μX
+
+with positive probability, that is, whenever interventions shift the expected response of cells that share a state and time. Because P can encode the timing of intervention activity as well as its identity, the same result applies to interventions delivered on different schedules; Extended Data Fig. 1a gives an analytical example in which two schedules with equal cumulative exposure yield a gain of 0.0399. The result concerns optimal predictors, and Fig. 1e tests the corresponding empirical question by comparing fitted state-only and intervention-conditioned neural ODEs on patterns of intervention activity withheld from training. 
+
+Structure and sensitivity of the perturbation operator. 
+
+In scAion, the intervention covariate u modifies each drift coefficient q ∈ { α, γ } separately. At fixed state m and time t, the shift before the outer softplus is linear in u, so Eq. 13 can be written as ∆q(m, t, u ) = Bq (m, t )u, where the jth column of Bq (m, t ) ∈ Rd×Q is ∑︁ k ω(q) 
+
+> k
+
+(m, t )A(q) 
+
+> k,j
+
+ϕ(q) 
+
+> k
+
+(m, t ) and 
+
+A(q) 
+
+> k,j
+
+∈ Rd×H couples the kth basis field to the jth intervention coordinate. This gives the compact representation in Eq. 3. Linearity in u means that a cell carrying several detected guides receives the covariate-weighted combination of the corresponding single-guide shifts, while the outer softplus makes each effective coefficient nonlinear in u. Comparing the fitted drift under a target intervention with that under the observed control at the same state and time cancels the shared residual exactly, yielding the instantaneous contrast in Eq. 2. Treating u as continuous, the local intervention sensitivity of the drift is 
+
+∂F ∂u = diag {σ(bα + Bαu)} Bα − diag {m ⊙ σ(bγ + Bγ u)} Bγ , (15) where σ is the logistic function (the derivative of softplus) and the arguments ( m, t ) are omitted. Sup-plementary Methods SM1 provides the full risk derivation, the intervention-timing example in Extended Data Fig. 1a, the intervention Jacobian and the identifiability analysis of the separate components. 
+
+Temporal supervision and model training 
+
+Neural architecture and optimization. 
+
+The primary RENGE architecture uses K = 4 basis maps per component, with feature width H = 128. All neural functions are multilayer perceptrons with two hidden layers, GELU activations and a linear output. The basis maps have hidden widths 256 and 256, output width 128 and dropout 0.2 after each hidden activation. The mixture gates have hidden widths 128 and 128 and four outputs. Synthesis-like and degradation-like baselines and the shared residual have hidden widths 256 and 256 and 30 outputs. The diffusion baseline has hidden widths 128 and 128. Baseline, residual and gate networks use no dropout. Day embeddings and coupling tensors are initialized from N (0 , 0.01 2) and N (0 , 0.02 2), respectively, and linear layers use default PyTorch initialization. We fitted five OT-supervised models for 60 epochs with AdamW (learning rate 10 −4, weight decay 2 × 10 −4 and batch size 512) [27]. All modules were trainable. NumPy and PyTorch seeds were 1–5. Each epoch uses a new PyTorch permutation and includes the final partial batch. Computations use float32, standard potentially nondeterministic operations and global gradient clipping at 0.3. Primary evaluation uses final-epoch checkpoints trained on the two successive training intervals, without day-5 checkpoint selection. 
+
+Within-condition optimal-transport supervision. 
+
+OT targets were constructed separately for each perturbation and control condition. Let xi and yj denote source and destination states at consecutive measured days, with uniform masses ai = 1 /n x and bj =1/n y . Squared Euclidean costs were divided by their median, and an entropy-regularized coupling was computed as 
+
+Cij = ∥xi − yj ∥22
+
+max {median i,j ∥xi − yj ∥22, 10 −8} , (16) Γ∗ = arg min 
+
+> Γ∈Π( a,b )
+
+⟨Γ, C ⟩ − εH (Γ) , (17) 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+H(Γ) = −∑︂ 
+
+> i,j
+
+Γij (log Γ ij − 1) , (18) where Π( a, b ) is the set of couplings with the specified source and destination marginals. The RENGE calculation used ε = 0.05 and 200 Sinkhorn iterations. A transition was retained only when both condition–day populations contained at least 20 cells. The training destination for source cell i was the row-normalized barycentre 
+
+m+ 
+
+> i
+
+=∑︁ j Γ∗ 
+
+> ij
+
+yj∑︁  
+
+> j
+
+Γ∗
+
+> ij
+
+. (19) Barycentric row sums are clipped below at 10 −30 before division. The displacement m+ 
+
+> i
+
+− xi links each source cell to its weighted destination in the next independently sampled population carrying the same intervention [10, 12]. 
+
+Training objective and numerical integration. 
+
+The primary RENGE model was trained to reproduce an integrated endpoint. Starting from each source cell mi, 0 = xi, the deterministic explicit Euler scheme advances the drift for one model-time unit: 
+
+mi,a +1 = mi,a + 0 .1F (mi,a , t i, u i), a = 0 , . . . , 9, (20) with the guide covariate and profiled-time embedding held fixed within the interval. The predicted desti-nation is ˆ︁ mi = mi, 10 , with residual ri = m+ 
+
+> i
+
+−ˆ︁ mi relative to the OT destination. The objective combined endpoint error, a residual-variance term, control consistency and shift regularization: 
+
+Lnext = 1
+
+Bd ∑︂ i∈B 
+
+∥ˆ︁ m i − m+ 
+
+> i
+
+∥22, (21) 
+
+Lvar = 1
+
+Bd ∑︂ i∈B 
+
+∥ri ⊙ ri − (βi ⊙ βi)S∥22, (22) 
+
+Lctrl = 1
+
+B∑︂ i∈B 
+
+1[i ∈ control] ∥∆αi∥2 + ∥∆γi∥2 + ∥∆βi∥2
+
+3 , (23) 
+
+L1 = |∆α| + |∆γ| + |∆β|
+
+3 , (24) 
+
+L = Lnext + 0 .03 Lvar + 0 .8Lctrl + 0 .02 L1. (25) Here B denotes the minibatch of size B, d = 30 and bars denote averages over cells and coordinates. The endpoint loss measures agreement with the OT barycentre. The residual-variance term fits squared endpoint residuals to the squared diffusion amplitude scaled by the integration duration ( S = 1 for OT and S = 0 .1 for velocity). The control loss penalizes shifts in control cells, averaging over the full minibatch. The L1 term regularizes the pre-softplus shifts across all cells. Diffusion amplitudes and shifts are evaluated at source states, and variance-loss gradients propagate through both diffusion and drift. Independent dropout masks are sampled at each component evaluation during rollout and regularization. At inference, we propagate measured starting cells using their intervention covariates, advance the day embedding at interval boundaries and compute population means at the destination. Each interval starts at the previous predicted endpoint, without resetting or refitting. All three developmental systems use ten Euler steps per measured interval, with one model-time unit per interval irrespective of the elapsed physical time. 
+
+Architectural comparison under changing interventions 
+
+Regulatory network families and observation design. 
+
+We simulated four-coordinate regulatory systems with two intervention identities. In production/removal networks, positive production and removal coefficients depend on state and intervention input. In shared-regulatory-kinetics networks, six sigmoid modules mediate production, with direct additive intervention inputs and shared removal coefficients. Each schedule specifies intervention activity over four successive half-unit intervals, using one-hot inputs when active and zero otherwise. Across four starting distributions, we fitted to 28 courses and evaluated 32 courses with four withheld schedules. Training uses independently 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+sampled 40-cell populations at five collection times, and reference means are computed from 384 cells per start. SM2 specifies the schedules, generators and population sampling. 
+
+Dynamical architectures. 
+
+We compared six architectures (Fig. 1e). The state-only neural ODE learns F (m, t ) = fθ (m, t ), and the conditioned neural ODE adds intervention information, F (m, t, u ) = fθ(m, t, u ). The conditioned affine field uses F (m, u ) = A(u)m + b(u) with affine dependence on u. The additive operator ODE uses 
+
+F (m, t, u ) = f0(m, t ) + Gθ (m, t )u, representing intervention action as a shift of the shared field. The PerturbODE-style ODE retains the module-mediated production and shared first-order decay structure of PerturbODE [16]. For the schedule-prediction task, its deterministic drift was adapted to accept the common intervention covariate: 
+
+FPO (m, u ) = σ[a ⊙ (mB − softplus( b))] A + uS − m ⊙ softplus( w).
+
+Here m and u = uP (t) are row vectors, σ is the sigmoid, and B and A map states to regulatory mod-ules and module activities to the drift. The terms uS and m ⊙ softplus( w) describe direct intervention inputs and shared removal. We fit this custom architecture using the common schedule-prediction pro-tocol, distinct from the published GRN-inference workflow. The figure uses the equivalent column-vector convention. Compact scAion uses Eq. 10 with two basis maps per active rate component and a scalar clock. The diffusion and learned embedding parameters are frozen. All five intervention-aware predictors use identical covariates, and the neural architectures have comparable trainable parameter counts. SM2 gives dimensions, parameter counts and initialization. 
+
+Model fitting, prediction and statistical evaluation. 
+
+We minimized mean squared coordinate error over 112 adjacent population-mean transitions, integrating from each observed source mean. All architectures used 160 full-batch Adam updates and final iterates. Prediction proceeded continuously from the reference mean at time zero. The production/removal confir-mation (networks 100–123) followed a separate development study, and the PerturbODE-style comparator was added retrospectively using the same data and targets. Independent ED1 cohorts (2400–2423 per family) are scored separately. SM2 describes the optimizer, integration and development protocol. Network-level MSE averages over fitting seeds, withheld schedules, intervention identities, starts, future times and coordinates. Networks receive equal weight, and the relative reduction for model M
+
+against comparator k is 100(1 − ¯LM / ¯Lk). Wins count strictly lower network-level errors. For paired network contrasts, we use simultaneous 95% Bonferroni-adjusted t intervals with the original contrast families (SM2). The common-budget comparisons assess performance under the specified fitting protocol. The retrospective module and conditioning contrasts in Fig. 1e are descriptive. 
+
+Temporal prediction and intervention specificity 
+
+Temporal evaluations fixed the final observation and varied the measured starting population:                     
+
+> Dataset Training transition(s) Starting populations Target time RENGE Days 2 →3 and 3 →4Days 4, 3 and 2 Day 5 Zebrafish 24 →36 hpf 36, 24 and 18 hpf 48 hpf Cardiac iPS2-seq Days 2 →6Days 6, 2 and 0 Day 12
+
+scAion was evaluated on 23 RENGE targets across five fits and on each external dataset across three fits. Zebrafish uses 9, 9 and 5 conditions at successive starts, with an additional fixed five-condition evaluation. Cardiac uses six conditions. All starts within a dataset predict the same later observation using fixed weights. Source-day persistence carries forward the measured starting response, and the last-training-response reference uses the final training-stage response for all starts. For ridge regression, rows of X and Y
+
+contain paired control-referenced training responses in the 30-dimensional state space. We fitted W =(X⊤X + I)−1X⊤Y (ridge coefficient one, no intercept) and reapplied the map for longer spans. The direct neural map learns an interval displacement g(z, e t, u ) using the same OT targets as scAion and returns z + g(z, e t, u ). Repeated application advances the day embedding once per interval. The 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+models use their respective architectures and fitting budgets. PRESCIENT and scDiffEq provide neural differential-equation references [11, 15]. SM3 describes their fitting settings and those of the direct map. 
+
+Response metrics and uncertainty. 
+
+For perturbation p and time t, the observed response was ρp,t = μp,t − μc,t , where μp,t is the population mean and c denotes the specified same-time control. Predicted responses were calculated from the cor-responding predicted perturbation and control means. To remove the response shared across evaluated targets, observed and predicted responses were centred separately: ˜︁ 
+
+ρp = ρp − 1
+
+|P| ∑︂ p′∈P 
+
+ρp′ ,˜︁ˆ︁ ρ p =ˆ︁ ρ p − 1
+
+|P| ∑︂ p′∈P ˆ︁ 
+
+ρ p′ . (26) Directional agreement is the target-wise Pearson correlation corr( ˜︁ˆ︁ ρ p,˜︁ ρ p) across state coordinates, aver-aged across targets and fits. Retention at start a is 100 Ra/R short . Magnitude uses predicted-to-observed Euclidean norm ratios, summarized by the mean of within-fit medians for the direct-map and fixed-cohort zebrafish comparisons. ED4 uses uncentred norms and the range of three fit medians. Measured reproducibility is estimated by constructing control-referenced, centred responses indepen-dently from disjoint halves of the target and control populations. Paired comparisons retain common eligible conditions, with pointwise 95% target- or condition-bootstrap intervals conditional on fitted mod-els. The fixed-cohort zebrafish analysis re-centres on the five common conditions. SM3 specifies resampling and additional scoring details. 
+
+RNA-velocity-derived supervision and population movement. 
+
+To examine the role of temporal supervision in RENGE, the transport-supervised procedure was compared with a procedure using RNA-velocity-derived pseudo-destinations. Velocities were estimated from spliced and unspliced layers using scVelo in stochastic mode and projected into the stored expression-state representation [17, 18]. For a source cell i with projected velocity vi, the 50 neighbours N (i) were selected from the pooled state space across conditions and days. The pseudo-destination was 
+
+sin = cos( mn − mi, v i) max {︃ ⟨mn − mi, v i⟩∥vi∥2
+
+, 0}︃ , (27) 
+
+win = exp(20 sin )∑︁   
+
+> n′∈N (i)
+
+exp(20 sin ′ ) , m+ 
+
+> i
+
+=∑︂  
+
+> n∈N (i)
+
+win mn. (28) The velocity-supervised models use one Euler step of 0.1 and variance duration 0.1. The OT models use ten steps of 0.1 and duration one. The comparison therefore evaluates the complete supervision procedures with the same field architecture. A sensitivity restricts velocity neighbours to the same condition and day (SM3). Across three intervals, we compare the velocity-derived displacements with measured centroid displacements for 23 targets and two controls (75 pairs). Cosine similarity measures direction and the Euclidean norm ratio measures magnitude. Mean magnitude ratios are calculated on the original scale, with individual ratios plotted logarithmically. The random-direction band is the Gaussian 95% reference for the mean of 25 independent isotropic-direction cosines in 30 dimensions (SM3). 
+
+Intervention-identity controls. 
+
+Wrong-target and control substitutions replace only the intervention covariate at inference, holding fitted weights, measured starting populations and integration fixed. Separately fitted shared-only models set all intervention shifts to zero throughout training, so shift-regularization terms vanish. We evaluated five shared-only fits in RENGE and three in each external dataset, using dataset-specific encodings. All controls were assessed by response direction and magnitude. 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+Perturbation fields and biological interpretation 
+
+Same-state perturbation fields. 
+
+The finite-step displacement for intervention p was ∆ mp(m, t ) = ˆ︁ mp(t + ∆ t) − m, with all interventions evaluated from the same source state and profiled time. The centred deflection field was 
+
+Dp(m, t ) = ∆ mp(m, t ) − 1
+
+|P| ∑︂ p′∈P 
+
+∆mp′ (m, t ). (29) Subtracting a common control displacement before centring leaves Dp unchanged, although shared dynamics can influence finite-step deflections as paths diverge. For Extended Data Fig. 2, we decomposed the transformed field into a reference structured field, a perturbation-specific contrast and the shared residual: 
+
+Fref = α(m, t, u c) − γ(m, t, u c) ⊙ m, (30) ∆Fp = [ α(m, t, u p) − α(m, t, u c)] − [γ(m, t, u p) − γ(m, t, u c)] ⊙ m. (31) The relative perturbation magnitude is the mean perturbation norm expressed as a percentage of the sum of the two mean reference norms. SM3 specifies the covariates and aggregation used for the component maps. 
+
+Matched-state evaluation and visualization. 
+
+Reference deflections use day-4 → 5 within-condition OT barycentres with interpolated same-day control displacements. After centring across targets within neighbourhoods, we compare predicted and reference fields by cosine similarity for matching and mismatching identities. A constant-vector reference uses each target’s mean fitted day-4 deflection, and a measured reference uses the day-4 response. SM4 describes local-only comparisons, sensitivity settings and the projection of displacements onto the common UMAP embedding [28]. 
+
+Developmental program scores and pathway enrichment. 
+
+The marker modules in Table S4 define five developmental programs and two state-associated programs. A maximal score of at least 0.20 and a margin of at least 0.05 over the next score define discrete assignments, with other cells classified as mixed or low-confidence. Program axes connect marker-defined centroids in the 30-dimensional state space. We calculate cosine projections of control-referenced responses onto these unit axes, averaging predicted cosines over the five fits. Agreement is measured by Pearson correlation across targets. SM4 specifies the marker-score calculation, axis orientations and reference controls. For RUNX1T1 and PRDM14, we compare measured same-day control-referenced response vectors by Euclidean distance and cosine similarity. Pathway enrichment is evaluated on guide-level log-expression responses relative to same-day controls. For a pathway S containing k of N background genes and response vector r, enrichment is 
+
+E(S, r ) = ∑︁ g∈S rank( rg ) − k(k + 1) /2
+
+k(N − k) − 12 . (32) The day-5 contrast subtracts the RUNX1T1 enrichment response from the PRDM14 response. SM4 specifies the pathway sets, pseudobulk transformation, gene background and guide-level summaries. 
+
+Cross-fit reproducibility. 
+
+Cross-fit reproducibility was evaluated using 1,200 common cellular states (300 per day on days 2–5), 23 perturbation targets and five independently fitted RENGE models. Centred perturbation-specific fields were compared by cosine similarity across the ten model-fit pairs, holding cellular states and profiled times fixed. Matched comparisons used the same perturbation identity, while mismatched comparisons used a fixed seven-position offset in the ordered target list. To examine the relative allocation of individual dynamic components, we calculated the component balance 
+
+Bp,s = Mα,p,s − Mγ,p,s 
+
+Mα,p,s + Mγ,p,s 
+
+,
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+where Mq,p,s denotes the mean absolute pre-softplus shift of component q for perturbation p in model fit 
+
+s, averaged over the common cellular states and 30 expression coordinates. Positive and negative values indicate larger synthesis-like and degradation-like coordinate shifts, respectively. Cross-fit field similar-ity and component balance quantify complementary properties of the learned dynamical representation (Extended Data Fig. 5a,b, respectively; Supplementary Methods SM4). 
+
+Transcriptional recovery after signal withdrawal 
+
+Dataset and evaluation design. 
+
+We used the Cook and Vanderhyden EMT time courses (GSE147405) [22], with DU145, A549, MCF7 and OVCA420 cells exposed to EGF, TGF β1 or TNF for seven days. Separate wells sampled at 0, 8, 24 and 72 h characterize recovery. Each DU145 held-signal fold fits two signals from run 1 and evaluates the third in run 2. The held-cell-line design uses DU145, A549 and MCF7 for development and OVCA420 run 2 for evaluation. Predictions start from measured withdrawal states with the permitted untreated ref-erence. Initial model choices preceded recovery scoring, and the comparative and distributional analyses retrospectively reuse these courses. EMT contrasts use matched untreated plate means. EMT-high frac-tions use thresholds estimated from development controls for each evaluation setting, with plate weighting (SM5). 
+
+Recovery-specific dynamical models. 
+
+scAion-R extends the structured modelling principle to the control-referenced population mean r(t)through an explicit relaxation process and a learned recovery correction (Eq. 5): 
+
+dr dt = −λhr + Fθ(r, t ), r(0) = rwithdrawal . (33) This equation summarizes recovery in physical time, with the relaxation rate λh expressed per hour. Setting the correction to zero gives the shared exponential reference, ˆ︁ 
+
+r(t) = r(0) exp( −λht). (34) In the implementation, define normalized time τ = t/ (72 h) and let x be the withdrawal response pro-jected onto the four development-fitted response directions and divided by the development coordinate scales. The normalized-time coefficient λ = (72 h) λh is dimensionless. The fitted response and its residual correction are 
+
+r(τ ) = x exp( −λτ ) + e(τ ),de dτ = −λe + softplus( d) − log 2 − λ expm1(tanh g) ⊙ r, 
+
+We initialized the learned correction at e(0) = 0. A neural network takes the current response r(τ ), with-drawal response x and normalized time τ and returns the four-dimensional vectors d and g, which modify the effective drive and relaxation terms, respectively. The response subspace was obtained from four right singular vectors of the development population-mean responses. These directions define the model coordi-nates independently of the biological program scores used for evaluation. Expression coordinates outside the response subspace follow the shared exponential relaxation. We estimate the shared relaxation coefficient on development courses and hold it fixed while learning the residual correction. The correction network is initialized to recover the exponential reference and fitted to weighted response-coordinate errors with a residual-displacement penalty. Recovery-specific scDiffEq-R, PRESCIENT-R and Neural ODE-R combine the same exponential reference with learned dynamical corrections. The first two incorporate released NeuralSDE and potential-gradient components, respec-tively. All use the same evaluation designs. SM5 specifies the architectures, optimizer and integration settings. 
+
+Mean recovery and program-specific scoring. 
+
+We evaluated recovery across three inducing signals, P = {EGF , TGF β1, TNF }, and four transcriptional programs. Figure 5c compares EMT, TNF/NF-κB signalling, TGF-β signalling and E2F targets at 8 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+and 24 h. For model M and program k, let sp,k (t) and ˆ︁ sM,p,k (t) be the measured and predicted control-referenced program scores. Prediction errors are averaged over signals and the recovery window Tw,
+
+EM,k (Tw) = 1
+
+|P||T w|∑︂ p∈P ∑︂ t∈T w
+
+[ˆ︁ s M,p,k (t) − sp,k (t)] 2 . (35) Relative MSE reduction is 100[1 − EM,k (Tw)/E exp ,k (Tw)]. Positive values favour the evaluated model over shared exponential recovery. We defined early recovery by the 8- and 24-h measurements ( Tw = {8, 24 } h) and late recovery by the 72-h measurement. Fig. 5d displays the measured and predicted EMT trajectories following TGF β1 withdrawal. 
+
+Population translation and matched-mean distributional scoring. 
+
+For the withdrawal population zi(0) with measured mean μ(0), population translation constructs ˆ︁ 
+
+zi(t) = ˆ︁ μ(t) + [ zi(0) − μ(0)] , (36) Translation preserves measured withdrawal-cell deviations at the saved scAion-R forecast mean ˆ︁ μ(t). For individual-cell evolution, we initialize the same two fitted scAion-R fields from each measured withdrawal cell, retaining the common withdrawal-mean context. With the resulting cell states wi(t), we compare ˆ︁ 
+
+μ(t) + [ wi(t) − w(t)], where w(t) is their plate-weighted mean. Both arms share the forecast mean. Spread is the square root of the predicted-to-measured weighted covariance-trace ratio. Distributional errors use weighted sliced Wasserstein distance in 12-PC space and weighted one-dimensional Wasserstein distance for EMT scores reconstructed in RNA space. Reductions compare mean distances across nine paired signal–time groups per cell line. SM5 specifies the evaluation bases, weighting, reconstruction and projection directions. 
+
+Mechanism annotation and component correspondence 
+
+Endpoint-matched simulations. 
+
+The stochastic generator models promoter switching, transcription, splicing, degradation and Hill feed-back in 30-gene networks. Each of ten targets receives paired synthesis and degradation interventions in both response directions (40 interventions and a control). Mean-field calibration matches expected final target total-RNA abundance, allowing stochastic trajectories and other genes to differ. We sample six timepoints and use 12 development networks to establish feature transformations and classifiers before generating 24 independent test networks. Baseline observations sample the same simulated paths at suc-cessive timepoints. Field fitting uses log-transformed total RNA and condition identities without linking cells across times. SM6 specifies calibration, sampling and generator settings. 
+
+Network-specific field fitting. 
+
+For each endpoint-matched network, we fitted scAion and a diagonal-augmented reference field to its observed total-RNA populations. Both models depend on cellular state and condition identity, without an explicit time input. We withheld the mechanism labels during field fitting. The training objective regresses the instantaneous drift at a source state against the average displacement rate estimated from successive measured populations: 
+
+Ldrift = 1
+
+Bd ∑︂ i∈B ⃦⃦⃦⃦ 
+
+Fθ(xi, u i) − ¯yi − xi
+
+∆ti⃦⃦⃦⃦ 
+
+> 22
+
+, d = 30 , (37) where ¯ yi is the within-condition OT barycentre and ∆ ti is the elapsed simulated observation interval. This objective evaluates the source-state drift directly. It is distinct from the integrated endpoint loss used in the developmental time courses. The scAion field has one mixture component and no explicit time input. The diagonal-augmented reference combines unrestricted neural channels with −du ⊙x, where du is an unconstrained condition-by-gene parameter. Both models use the same within-condition OT targets, randomized condition mappings and balanced sampling. We average features from two fits, keeping mechanism labels withheld during fitting, feature preparation and prediction. SM6 describes the model configurations and OT solver. 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+Component features and dimension matching. 
+
+The Fig. 6a–c classifiers use perturbation-minus-control contributions to the instantaneous drift, evaluated on common chronological control states. These use the transformed coefficients, distinct from the pre-softplus coordinate-magnitude summaries in Fig. 6d,e. At common control states, the contributions were ∆a(x, u ) = α(x, u ) − α(x, u c), (38) ∆r(x, u ) = −[γ(x, u ) − γ(x, u c)] ⊙ x, (39) ∆f (x, u ) = ∆ a(x, u ) + ∆ r(x, u ). (40) The shared residual cancels in these same-state contrasts. At each of six times, six summaries of each con-tribution describe target mean, variability and absolute magnitude, transcriptome RMS, and non-target mean and RMS. This gives 36 net, 72 separate-component and 108 combined features. All representations include the same 29 expression features describing target abundance and variability, transcriptome-wide responses and temporal slopes (SM6). We standardize expression and field blocks separately on devel-opment data. For matched comparisons, unwhitened PCA reduces field blocks to 36 PCs and a single scalar rescales their total training variance to 36. The matched field-augmented inputs have 65 features. Figure 6b uses matched representations, and Fig. 6c compares native and matched dimensions. 
+
+Classifier development and held-out-network evaluation. 
+
+We select logistic-regression hyperparameters by leave-one-development-network-out validation with class balancing and refit preprocessing within each fold. The selected transformations and coefficients are refitted on all 12 development networks and fixed before generating the test networks. Each test network provides its own fitted fields and observed expression features, while mechanism labels are reserved for scoring. AUROCs are calculated within each network and averaged equally over the 24 networks. SM6 provides the classifier configurations and prediction records. Three prespecified contrasts compare the matched scAion combined representation with expression alone, its own net drift and the diagonal combined representation. Let ˆ︁ ∆j denote the mean paired AUROC difference and ∆ ∗ 
+
+> j
+
+its paired whole-network bootstrap replicate. Simultaneous 95% intervals use 
+
+q0.95 = Q0.95 [︄ max 
+
+> j
+
+⃓⃓⃓⃓⃓ 
+
+∆∗ 
+
+> j
+
+−ˆ︁ ∆j
+
+sj⃓⃓⃓⃓⃓]︄ , CI j =ˆ︁ ∆j ± q0.95 sj , (41) Here sj is the bootstrap SD. We resample complete networks, retaining the original primary and secondary comparison families (SM6). Richer expression and earlier-window evaluations use development-fitted classifiers and the representation controls in SM7. 
+
+Seven-mechanism simulations and joint-coordinate classification. 
+
+A separate stochastic generator models seven mechanisms: synthesis, degradation, splicing, promoter bursting, two mixed mechanisms and upstream regulation. Twenty 30-gene networks contain 210 inter-ventions and a control each. We examine separate unspliced and spliced RNA measurements, total RNA and sparse RENGE-like observations with fewer times, fewer cells and count thinning. SM8 describes the sampling and generator settings. We fitted the deterministic field by regressing source-state drift against one-step within-condition OT displacement targets. The classifier features are the mean magnitudes of the pre-softplus perturbation shifts for the synthesis-like, degradation-like and stochastic-amplitude coordinates. For perturbation p and channel q, let C be the common control-state and profiled-time evaluation set. The coordinate magnitude is 
+
+Mq (p) = 1
+
+|C| ∑︂ (x,t )∈C 
+
+∥∆q(x, t, u p)∥2, q ∈ { α, γ, β }. (42) The representation contains no separate processing coordinate. Stochastic-amplitude-specific parameters receive no drift-loss updates, although shared representations can affect the evaluated amplitude feature. The field is fitted using RNA observations and condition identities. Mechanism labels enter a multino-mial logistic classifier evaluated by four-fold stratified condition-level cross-validation within each fitted network. We score macro one-versus-rest AUROC against a shuffled-label reference. Condition identities follow the stored simulation design and may retain class-associated structure (SM8). This evaluation is distinct from independent-network classification. 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+Biological correspondence of individual components. 
+
+For pure synthesis and degradation interventions, let Cq,r be the point-biserial correlation between the magnitude of coordinate q and the indicator for generating mechanism r. The coordinate-naming discriminant is 
+
+D = ( Cα, syn − Cα, deg ) + ( Cγ, deg − Cγ, syn ). (43) The individual contributions to the discriminant are defined as 
+
+Dα = Cα, syn − Cα, deg , Dγ = Cγ, deg − Cγ, syn .
+
+We denote D = Dα + Dγ by D in the figures. Positive contributions indicate intended correspondence, and a positive sum need not imply correspondence of both components. The two contributions, their sum and paired difference are evaluated within each network and summarized across the 20 networks with pointwise 95% network-bootstrap intervals (SM8). 
+
+Pulse-informed RNA kinetics 
+
+scEU-seq experiments and prediction target. 
+
+We used RPE1-FUCCI scEU-seq (GSE128365) [23], with six EU pulse durations between 15 and 180 min and a separate chase following approximately 22 h of labelling. FUCCI specifies cell-cycle phase. We pre-dict relative labelled, spliced RNA composition changes across 260 genes at 1, 2, 4 and 6 h after washout. The processed matrices lack ERCC features and a common absolute abundance calibration across chase samples. We therefore use relative RNA composition as the prediction outcome. SM9 describes the labelling conditions, count processing and gene selection. Let Lg (t) denote the labelled, spliced RNA abundance summary for gene g at chase time t in the selected set G. Its relative composition is 
+
+pg (t) = Lg (t)∑︁  
+
+> j∈G
+
+Lj (t) , |G| = 260 . (44) We scored the log-composition change yg (t) relative to withdrawal using the same transformation for all models. Supplementary Methods SM9 specifies background correction, phase and plate aggregation, the pseudocount and normalization used to calculate this outcome. 
+
+Pulse-informed model and reference predictors. 
+
+The pulse-fraction backbone uses gene-specific fractions derived from the 180-min pulse to construct an empirical prediction of subsequent labelled-RNA composition changes. The pulse-informed adaptation adds a log-scale correction derived from a structured precursor–mature kinetic model. In the notation of Eq. 7, ˆ︁ 
+
+yg (t) = ˆ︁ y pulse  
+
+> g
+
+(t) + ∆ θ,g (t), (45) The correction is obtained by combining learned-to-reference precursor–mature abundance ratios across phases and fitting seeds, normalizing to the predicted withdrawal abundance and taking gene-centred log changes. Setting it to zero recovers the empirical pulse reference. SM9 defines the empirical rate and the pooled kinetic correction. For each labelled or unlabelled RNA channel, let U and M be the precursor and mature RNA pools of a gene. Their kinetics are described by 
+
+dU dt = ws − (b + g)U, dM dt = bU − (r + g)M, 
+
+Here s, b and r denote production, maturation and removal, w the channel-specific production multiplier and g = log(2) /(22 h) the dilution rate. The positive gene-specific rates are modulated by cell-cycle phase. We fit reference kinetics on short pulses and freeze them while fitting the neural correction. Chase prediction starts from the preloaded labelled pools, using the analytical within-substep solution. Pulse-informed scDiffEq, PRESCIENT and neural ODE adapters use the common pulse-fraction reference and short-pulse fitting data. SM9 specifies the phase functions, preload and fitting procedures, as well as the observational-equivalence simulation in ED10. 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+Washout-switch evaluation and prediction scoring. 
+
+Backbone-relative prediction uses model-specific preloads. The switch comparison uses model-specific or common reference preload states. In the latter, we hold weights and initial pools fixed. In the common-reference-preload comparison, the switch sets the labelled-production multiplier w to zero instead of 0.4 in both kinetic terms. In the model-specific-preload comparison, the reference term remains at zero during chase and only the learned term is switched. The empirical backbone is unchanged in both comparisons. The switch represents cessation of new labelled RNA production, with continued maturation and removal of existing labelled RNA. Total cellular RNA synthesis can continue. We score the switch at 1 and 2 h. Gene-level predictions are compared with observed log-composition changes for the common enrolled gene set. Let ρk(t) denote the Spearman correlation between predicted and observed gene-level composi-tion changes for model k at chase time t, and ρpulse (t) the corresponding correlation for the pulse-fraction backbone. The transcript-ranking gain is ∆ρk(t) = ρk(t) − ρpulse (t). (46) Let MSE k(t) denote the mean squared error of the corresponding gene-level composition-change pre-dictions at time t. The percentage reduction in prediction error relative to the pulse-fraction backbone is 
+
+Gk(t) = 100 [︃ 1 − MSE k(t)MSE pulse (t)]︃ . (47) Positive gains indicate higher rank agreement or lower error. We evaluate ranks at 1, 2, 4 and 6 h, 1-h MSE reductions and full-course mean MSE. The original predictor was fixed before chase scoring, and subsequent comparative analyses are retrospective. Pointwise 95% intervals use paired resampling of the 260 genes, quantifying variation across genes within the experiment (SM9). 
+
+# Data availability 
+
+The experimental single-cell datasets analysed in this study are publicly available. The RENGE human induced pluripotent stem cell perturbation dataset was obtained from the Gene Expression Omnibus (GEO; GSE213069), the zebrafish embryonic perturbation atlas from GEO (GSE202639), and the human cardiac differentiation dataset from ArrayExpress (E-MTAB-14065) and its associated Zenodo record (15731884). The epithelial–mesenchymal transition and signal-withdrawal dataset was obtained from GEO (GSE147405). The RPE1-FUCCI single-cell metabolic RNA-labelling dataset was obtained from GEO (GSE128365). The scAion research data and Source Data, including trained model checkpoints, simulation data, saved predictions, numerical results and associated reproduction documentation, are planned for release on Zenodo, subject to redistribution clearance. 
+
+# Code availability 
+
+The scAion software is planned for public release on GitHub under the MIT licence and will be archived on Zenodo upon journal publication. 
+
+# Author contributions 
+
+B.J.P. and J.W. conceived the study, formulated the research questions and designed the overall method-ological framework. B.J.P. and J.W. developed the scAion framework and designed the computational and biological investigations. L.L. and Y.L. contributed to methodological development, computational anal-yses and evaluation of the framework. B.J.P. and J.W. interpreted the results and drafted the manuscript. All authors contributed to critical revision of the manuscript and approved the final version. 
+
+# Funding 
+
+This work was supported by the Australian Research Council (ARC) Centre of Excellence for the Math-ematical Analysis of Cellular Systems (CE230100001), an ARC Discovery Project grant (DP220101388), and a National Health and Medical Research Council (NHMRC) Ideas Grant (GNT2027770). 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+# Competing interests 
+
+The authors declare no competing interests. 
+
+# Acknowledgements 
+
+We acknowledge the National Computational Infrastructure (NCI), Australia, for providing high-performance computing resources. We thank the researchers who generated and made publicly available the single-cell perturbation and RNA-labelling datasets used in this study. 
+
+# References 
+
+[1] Norman, T. M. et al. Exploring genetic interaction manifolds constructed from rich single-cell phenotypes. Science 365 , 786–793 (2019). [2] Replogle, J. M. et al. Mapping information-rich genotype–phenotype landscapes with genome-scale Perturb-seq. Cell 185 , 2559–2575.e28 (2022). [3] Ishikawa, M. et al. RENGE infers gene regulatory networks using time-series single-cell RNA-seq data with CRISPR perturbations. Communications Biology 6, 1290 (2023). [4] Saunders, L. M. et al. Embryo-scale reverse genetics at single-cell resolution. Nature 623 , 782–791 (2023). [5] Balmas, E. et al. Single cell transcriptional perturbome in pluripotent stem cell models. Molecular Systems Biology 22 , 2 (2026). Published online 10 December 2025. [6] Lotfollahi, M., Wolf, F. A. & Theis, F. J. scGen predicts single-cell perturbation responses. Nature Methods 16 , 715–721 (2019). [7] Lotfollahi, M. et al. Predicting cellular responses to complex perturbations in high-throughput screens. Molecular Systems Biology 19 , e11517 (2023). [8] Bunne, C. et al. Learning single-cell perturbation responses using neural optimal transport. Nature Methods 20 , 1759–1768 (2023). [9] Roohani, Y., Huang, K. & Leskovec, J. Predicting transcriptional outcomes of novel multigene perturbations with GEARS. Nature Biotechnology 42 , 927–935 (2024). [10] Schiebinger, G. et al. Optimal-transport analysis of single-cell gene expression identifies develop-mental trajectories in reprogramming. Cell 176 , 928–943.e22 (2019). [11] Yeo, G. H. T., Saksena, S. D. & Gifford, D. K. Generative modeling of single-cell time series with PRESCIENT enables prediction of cell trajectories with interventions. Nature Communications 12 ,3222 (2021). [12] Tong, A., Huang, J., Wolf, G., van Dijk, D. & Krishnaswamy, S. TrajectoryNet: A dynamic optimal transport network for modeling cellular dynamics . Proceedings of the 37th International Conference on Machine Learning , Vol. 119 of Proceedings of Machine Learning Research , 9526–9536 (PMLR, 2020). URL https://proceedings.mlr.press/v119/tong20a.html. [13] Huguet, G. et al. Manifold interpolating optimal-transport flows for trajectory inference . Advances in Neural Information Processing Systems , Vol. 35, 29705–29718 (2022). URL https://pmc.ncbi. nlm.nih.gov/articles/PMC10312391/. [14] Sha, Y., Qiu, Y., Zhou, P. & Nie, Q. Reconstructing growth and dynamic trajectories from single-cell transcriptomics data. Nature Machine Intelligence 6, 25–39 (2024). [15] Vinyard, M. E. et al. Learning cell dynamics with neural differential equations. Nature Machine Intelligence 7, 1969–1984 (2025). 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+[16] Lin, Z. et al. Interpretable neural ODEs for gene regulatory network discovery under perturbations .
+
+Proceedings of the 43rd International Conference on Machine Learning (2026). URL https://arxiv. org/abs/2501.02409v6. Version consulted: arXiv:2501.02409v6, 29 May 2026; first preprint posted in 2025. [17] La Manno, G. et al. Rna velocity of single cells. Nature 560 , 494–498 (2018). [18] Bergen, V., Lange, M., Peidli, S., Wolf, F. A. & Theis, F. J. Generalizing rna velocity to transient cell states through dynamical modeling. Nature Biotechnology 38 , 1408–1414 (2020). [19] Xu, Z., Sziraki, A., Lee, J., Zhou, W. & Cao, J. Dissecting key regulators of transcriptome kinetics through scalable single-cell RNA profiling of pooled CRISPR screens. Nature Biotechnology 42 ,1218–1223 (2024). [20] Tong, A. et al. Improving and generalizing flow-based generative models with minibatch optimal transport. Transactions on Machine Learning Research (2024). URL https://arxiv.org/abs/2302. 00482. [21] Rohbeck, M. et al. Modeling complex system dynamics with flow matching across time and con-ditions . The Thirteenth International Conference on Learning Representations (2025). URL https://openreview.net/forum?id=hwnObmOTrV. [22] Cook, D. P. & Vanderhyden, B. C. Context specificity of the EMT transcriptional response. Nature Communications 11 , 2142 (2020). [23] Battich, N. et al. Sequencing metabolically labeled transcripts in single cells reveals mRNA turnover strategies. Science 367 , 1151–1156 (2020). [24] Kholodenko, B. N. et al. Untangling the wires: A strategy to trace functional interactions in signaling and gene networks. Proceedings of the National Academy of Sciences 99 , 12841–12846 (2002). [25] Virshup, I., Rybakov, S., Theis, F. J., Angerer, P. & Wolf, F. A. anndata: Access and store annotated data matrices. Journal of Open Source Software 9, 4371 (2024). [26] Wolf, F. A., Angerer, P. & Theis, F. J. SCANPY: large-scale single-cell gene expression data analysis. 
+
+Genome Biology 19 , 15 (2018). [27] Loshchilov, I. & Hutter, F. Decoupled weight decay regularization . International Conference on Learning Representations (2019). URL https://arxiv.org/abs/1711.05101. [28] McInnes, L., Healy, J., Saul, N. & Grossberger, L. UMAP: Uniform manifold approximation and projection. Journal of Open Source Software 3, 861 (2018). 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+10 −4 10 −3 10 −2 10 −1 1Withheld-schedule MSE per network (log scale) 
+
+89.8% lower MSE 
+
+24/24 networks 
+
+98.8% lower MSE 
+
+24/24 networks 
+
++ perturbation information 
+
+scAion 63.2% lower MSE 
+
+23/24 networks 
+
+scAion 58.4% lower MSE 
+
+24/24 networks 
+
+scAion 98.3% lower MSE 
+
+24/24 networks 
+
+a Perturbations act as dynamic operators 
+
+Shared dynamics 
+
+control-conditioned field 
+
+early profiled time late 
+
+Perturbation-conditioned 
+
+the operator of P shifts the field 
+
+early profiled time late 
+
+P
+
+Δ( m, t)
+
+b RNA balance structures the cellular dynamics 
+
+Biological principle 
+
+RNA synthesis and degradation gene 
+
+synthesis 
+
+RNA 
+
+degradation 
+
+change = synthesis − degradation × RNA 
+
+Effective model components 
+
+α Synthesis-like drive 
+
+α(m, t, P), shifted by P 
+
+γ Degradation-like restoring 
+
+−γ(m, t, P) ¯ m, shifted by P 
+
+f Shared progression 
+
+fshared (m, t), common to all 
+
+β Stochastic extension 
+
+Diffusion amplitude β
+
+Structured neural differential equation 
+
+dm dt = α(m, t, P) − γ(m, t, P) ¯ m + fshared (m, t)
+
+c Perturbation-specific modelling 
+
+When perturbation information improves prediction 
+
+same state m and time t, different perturbations 
+
+P1
+
+P2
+
+state-only f(m, t): one prediction 
+
+R* 
+
+> X
+
+− R* 
+
+> X,P
+
+=  k [Y|X, P] − [Y|X] k2 ≥ 0 
+
+P-specific contrast 
+
+target P vs observed control C at the same ( m, t)
+
+ΔFP(m, t) = ( αP − αC) − m ¯ (γP − γC)
+
+α synthesis-like γ removal-like f fshared cancels 
+
+d Learning and using perturbation operators 
+
+Inputs Temporal supervision 
+
+OT within each perturbation 
+
+Perturbation operator 
+
+shared basis, P-specific coupling 
+
+Structured drift 
+
+fitted to transport targets 
+
+Three uses 
+
+of the fitted operators 
+
+cell state m
+
+profiled time tt1 t2 t3 tk
+
+guide covariate uP
+
+time t time t + 1 
+
+★ barycentric target m+
+
+> i
+
+uP
+
+A(q) coupling for P basis Á(q) 
+
+> k
+
+(m, t)× × × ×weights ω(q) 
+
+> k
+
+(m, t), ∑ 
+
+> k
+
+ωk = 1 Σk
+
+ΔqP(m, t)state- and time-dependent shift 
+
+q = softplus{ bq + Δ qP}
+
+α synthesis-like 
+
+γ degradation-like 
+
+β stochastic (optional) 
+
+dm dt =α −γ ¯ m +fshared 
+
+Fit to the barycentric targets 
+
+k ^mi − m+ 
+
+> i
+
+k2 + regularisation 
+
+1 Temporal prediction 2 Matched-state comparison 3 Separate components 
+
+control 
+
+P
+
+P1
+
+P2
+
+same states; centred Dp
+
+α −γ ¯ m
+
+net drift 
+
+e Perturbation conditioning and structured dynamics support prediction under unseen intervention schedules 
+
+Three levels of perturbation modelling under a common evaluation protocol 
+
+m, t state, time u u = uP(t): perturbation input NN neural network fit predict withheld 24 production/removal networks common budget: 160 Adam updates 
+
+State-only dynamics Perturbation-conditioned dynamics Explicit perturbation operators 
+
+State-only neural ODE 
+
+fθ(m, t), no uum, t NN( m, t) F
+
+Conditioned affine ODE 
+
+A(u) m + b(u)
+
+um affine in m F
+
+Conditioned neural ODE 
+
+fθ(m, t, u)
+
+um, t NN( m, t, u) F
+
+Additive operator ODE Perturbation-dependent shift in net drift 
+
+um, tG(m, t) uf0(m, t) F
+
+PerturbODE-style Module-mediated regulation; direct u input; shared decay 
+
+umS u Aσ {a ¯ (Bm − b)} 
+
+w ¯ m − F
+
+scAion 
+
+Component-resolved perturbation operators 
+
+State- and time-dependent shifts in synthesis-like α and degradation-like γum, tα(m, t, u)
+
+γ(m, t, u) ¯ mfshared (m, t)
+
+− F
+
+(identity and activity) preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint Fig. 1 scAion learns perturbations as structured dynamic operators in time-resolved single-cell screens. a, Perturbations redirect cellular dynamics. scAion represents each intervention as a dynamic operator that modifies a shared cellular field through state- and time-dependent shifts, ∆( m, t ). Schematic trajectories illustrate how different dynamics can arise from the same starting states. 
+
+b, RNA synthesis and degradation motivate structured dynamics. The balance between RNA production and removal motivates the decomposition of the drift into synthesis-like drive α, degradation-like restoration −γ ⊙ m and shared cellular progression fshared . These are effective contributions in the reduced expression space. The structured formulation additionally accommodates stochastic variability through a diffusion-amplitude component β.
+
+c, Mathematical properties of perturbation-specific modelling. Left, interventions can produce distinct responses from the same state and time. The reduction in optimal squared-error prediction risk is R∗ 
+
+> X
+
+− R∗ 
+
+> X,P
+
+= E∥E[Y | X, P ] − E[Y | X]∥22, where X denotes available state information, P intervention information and Y the subsequent response. The reduction is positive when intervention information changes the conditional mean response on a set of positive probability. Right, the instantaneous target– control contrast at a matched state and time is ∆ FP = ( αP − αC ) − m ⊙ (γP − γC ), separating the two perturbation-dependent contributions as the shared field cancels. 
+
+d, Learning and interrogating perturbation operators. Cellular state, profiled time and guide covariates define the model inputs. Within-condition optimal transport links successive sampled popu-lations to provide barycentric training targets. Shared neural basis fields, state–time mixture weights and perturbation-specific couplings determine the component shifts. Integration of the fitted field sup-ports temporal prediction, matched-state comparison of interventions and analysis of separate dynamic contributions. 
+
+e, Perturbation conditioning and structured dynamics support prediction under unseen intervention schedules. Six architectures are fitted to adjacent population-mean transitions and eval-uated on four withheld schedules in 24 production/removal networks. Intervention-aware models receive the same time-dependent covariate u = uP (t) encoding intervention identity and activity. The neural architectures have comparable parameter counts and use a common optimization budget of 160 Adam updates. Each point represents the MSE of one network, averaged across fitting seeds and test courses; boxes show medians and interquartile ranges, whiskers span the observed network minimum and max-imum, and diamonds denote arithmetic means. Explicit conditioning reduces mean MSE by 98.8% for the conditioned neural ODE relative to the state-only neural ODE. scAion reduces mean MSE by 98.3%, 63.2%, 58.4% and 89.8% relative to the conditioned affine, conditioned neural, additive operator and PerturbODE-style ODEs, with improvements in 24, 23, 24 and 24 networks, respectively. 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+day 4 (1-day span) day 3 (2-day span) day 2 (3-day span) 
+
+Source day (span to day 5) 
+
+0.0 0.2 0.4 0.6 0.8 
+
+> Pair-specific correlation,  r
+
+0.197 0.199 0.402 0.403 0.435 
+
+day 4 (1-day span) day 3 (2-day span) day 2 (3-day span) 
+
+Source day (span to day 5) 
+
+020 40 60 80 100 120 140 160 
+
+> Correlation retained (% of one-day value)
+
+38 68 74 81 103 
+
+a Fixed target, earlier sources 
+
+day 2 
+
+train 
+
+day 3 
+
+train 
+
+day 4 
+
+held out 
+
+day 5 (fixed target) 
+
+1-day span 2-day span 3-day span 
+
+b Response-direction prediction c Correlation retained across spans 
+
+Methods (B, C, F, G) 
+
+scAion Persistence (baseline) Ridge (baseline) scDiffEq (published) PRESCIENT (published) day 4 (1-day span) day 3 (2-day span) day 2 (3-day span) 
+
+Source day (span to day 5) 
+
+0.0 0.2 0.4 0.6 0.8 
+
+> Pair-specific correlation,  r
+
+0.579 0.421 0.455 0.436 0.361 0.435 
+
+day 4 (1-day span) day 3 (2-day span) day 2 (3-day span) 
+
+Source day (span to day 5) 
+
+10 −2 
+
+10 −1 
+
+10 0
+
+10 1
+
+10 2
+
+> Predicted / observed response magnitude
+> Observed magnitude = 1
+
+1.0× 0.97× 16× 0.84× 14× 0.71× 
+
+scAion transport field Iterated direct map 
+
+d Direct map vs transport: direction e Direct map vs transport: magnitude 36 hpf (12 h span) 24 hpf (24 h span) 18 hpf (30 h span) 
+
+Source time (span to 48 hpf) 
+
+−0.6 −0.3 0.0 0.3 0.6 0.9 
+
+> Pair-specific correlation,  r
+
+-0.305 -0.136 0.007 0.060 0.334 
+
+day 6 (6-day span) day 2 (10-day span) day 0 (12-day span) 
+
+Source day (span to day 12) 
+
+−0.2 0.0 0.2 0.4 0.6 
+
+> Pair-specific correlation,  r
+
+-0.044 0.000 0.052 0.068 0.365 
+
+f Zebrafish: prediction to 48 hpf 
+
+18 hpf 24 hpf 36 hpf 48 hpf (fixed target) 
+
+train held out 
+
+g Cardiac: prediction to day 12 
+
+day 0 day 2 day 6 day 12 (fixed target) 
+
+train held out not used for not used for supervised fitting supervised fitting preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint Fig. 2 Perturbation operators retain predictive response directions across extended time spans. a, Temporal reuse of learned perturbation operators. Models fitted to RENGE day-2 → 3 and day-3 → 4 transitions predict a common day-5 response from measured populations at days 4, 3 and 2 using the same fitted parameters. The fixed endpoint transition is withheld from supervised fitting; the expression representation uses all profiled days. 
+
+b,c, scAion retains predictive agreement across developmental stages. Comparison of scAion, source-day persistence, ridge regression, scDiffEq and PRESCIENT across 23 RENGE targets. Directional agreement is measured by target-wise Pearson correlation between predicted and measured perturbation-minus-control responses, centred across targets. b, mean correlations, with scAion averaged across five fits; c, correlations relative to each method’s one-interval value. scAion retains 103% of its shortest-span correlation at the longest span. Persistence carries the measured source-day response forward unchanged. 
+
+d,e, Dynamical integration maintains response direction and scale. The direct neural map and OT-trained scAion field learn from the same transport targets using their respective architectures and training budgets. Repeated application is evaluated by response correlation (d) and the predicted-to-observed response-norm ratio (e). scAion maintains ratios of 0.97, 0.84 and 0.71 across the three spans, while the direct map produces approximately 16- and 14-fold responses over two and three intervals. Magnitude curves summarize the mean of five fit-level medians; the dashed line marks equal norms. 
+
+f,g, Temporal reuse extends across biological systems. Independently fitted models predict the zebrafish 48-hpf response (f) from 36, 24 and 18 hpf after training on 24 → 36 hpf, and human cardiac day-12 responses (g) from days 6, 2 and 0 after training on day-2 → 6. The earlier 18-hpf zebrafish and day-0 cardiac stages and the fixed endpoint transitions were outside supervised fitting. The expression representations include all retained days within their respective datasets. Zebrafish predictions use nine conditions at the first two starts and five at 18 hpf (open markers); cardiac predictions use six conditions. scAion results average three fits per system. Error bars in b,c,f,g indicate 95% target- or condition-bootstrap intervals conditional on the fitted models. 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+UMAP 1 UMAP 2 
+
+Control 
+
+UMAP 1 UMAP 2 
+
+Within-snapshot velocity target Cross-timepoint transport target 
+
+−0.2 0.0 0.2 0.4 0.6 0.8 1.0 
+
+> Pair-specific response correlation (Pearson  r)
+
+0.155 
+
+> 95% CI 0.067 –0.239
+
+0.421 
+
+> 95% CI 0.314 –0.524
+
+2 → 3 3 → 4 4 → 5
+
+Interval (days) 
+
+−0.4 
+
+−0.3 
+
+−0.2 
+
+−0.1 0.0 0.1 0.2 
+
+> Cosine to measured movement
+> Mean cosine = -0.158 74/75 condition –intervals negative
+
+2 → 3 3 → 4 4 → 5
+
+Interval (days) 
+
+10 −3
+
+10 −2
+
+10 −1
+
+10 0
+
+> ‖ Velocity target  ‖ /
+> ‖ Measured movement  ‖
+> Mean ratio = 0.052 5.2% of measured movement
+
+a Optimal transport defines the cross-timepoint supervision target 
+
+Consecutive timepoints are coupled within each condition; measured days 2 –5 share one UMAP. day 2 
+
+training (2 → 3) 
+
+day 3 
+
+training (3 → 4) 
+
+day 4 
+
+held out (4 → 5) 
+
+day 5 
+
+day 2 cells day 3 cells day 4 cells day 5 cells (held out) 
+
+Other-condition cells OT displacement (training target) 
+
+OT barycentric target (2 → 3) OT barycentric target (3 → 4) 
+
+b Transport improves held-out prediction 
+
+Same architecture; day 4 → 5 held out, 23 perturbations (five fits). 
+
+c Velocity is much smaller than measured movement −0.1 0.0 0.2 0.4 0.6 
+
+> Pair-specific correlation,  r
+
+−0.8 −0.4 0.0 0.4 0.8 
+
+> Pair-specific correlation,  r
+
+−0.4 0.0 0.4 0.8 
+
+> Pair-specific correlation,  r
+
+day 4 (1-day span) day 3 (2-day span) day 2 (3-day span) 
+
+Source day (span to day 5) 
+
+0.05 0.1 0.5 12
+
+> Predicted / observed response norm
+
+36 hpf (12 h span) 24 hpf (24 h span) 18 hpf (30 h span) 
+
+Source time (span to 48 hpf) 
+
+0.2 0.5 125
+
+> Predicted / observed response norm
+
+day 6 (6-day span) day 2 (10-day span) day 0 (12-day span) 
+
+Source day (span to day 12) 
+
+0.02 0.1 15
+
+> Predicted / observed response norm
+
+Correct perturbation identity separates response direction from magnitude 
+
+d RENGE e Zebrafish crispants f Cardiac differentiation 
+
+Response direction Response magnitude Response direction Response magnitude Response direction Response magnitude 
+
+Correct operator Shared-only (retrained) Control covariate (inference-time) Wrong-target covariate (inference-time) RUNX 1T1 perturbation 
+
+> Persistence reference = 0.592
+
+Velocity and measured population movement 
+
+> Directional agreement with measured movement
+
+preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint Fig. 3 Cross-timepoint supervision and perturbation identity shape predicted cellular responses. a, Cross-timepoint transport supplies temporal supervision. Control and RUNX1T1 -perturbed RENGE populations illustrate within-condition optimal transport (OT) on a common UMAP. Arrows connect source cells to barycentric targets for day-2 → 3 and day-3 → 4; the day-4 → 5 transition is held out from supervised fitting. The shared expression representation includes all profiled days. 
+
+b, Transport supervision improves later response prediction. OT-supervised scAion achieves a mean day-5 response correlation of 0.421 from day 4, compared with 0.155 for velocity-supervised scAion. Points and connecting lines pair the same 23 targets, averaging five fits per procedure. Boxes summa-rize medians and interquartile ranges; mean markers show 95% target-bootstrap intervals. The dashed reference is day-4 persistence (0.592). Both procedures use the same architecture and their respective supervision and integration settings. 
+
+c, Measured population movement informs the choice of temporal supervision. Velocity-derived displacements are compared with measured centroid movement across 75 condition–transition pairs. Cosine similarities (left) and Euclidean norm ratios (right) reveal a mean directional agreement of 
+
+−0.158 and a mean magnitude of 5.2% of measured movement. The grey band denotes the analytic 95% Gaussian random-direction reference for the mean of 25 cosines in 30 dimensions, calculated separately for each transition. 
+
+d–f, Perturbation identity specifies the direction of cellular change. In RENGE (d), zebrafish (e) and cardiac differentiation (f), correct, wrong-target and control covariates are evaluated using the same fitted weights and starting cells. Shared-only models, where shown, are separately fitted with zero perturbation-specific shifts. Upper plots show centred response correlations; lower plots show predicted-to-observed response-norm ratios on logarithmic scales. Correct operators retain directional agreement even when mismatched operators produce responses of similar magnitude. Magnitude curves average fit-level medians, with faint points denoting target means and open points denoting fit medians. Directional intervals are 95% target- or condition-bootstrap intervals. 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+day 2 
+
+day 3 
+
+day 4 
+
+day 5 
+
+−0.2 0 0.2 0.4 0.6 0.8 Cosine to held-out day 4 →5 deflection 0 0.5 1Matched − mismatched 
+
+−2 0 2
+
+−202scAion prediction (z) 
+
+−2 0 2 −2 0 2 −2 0 2 −2 0 22 3 4 5
+
+−1
+
+−0.5 02 3 4 500.04 0.08 2 3 4 500.05 0.1 2 3 4 500.05 0.1 
+
+2 3 4 500.5 11.5 2 1.66 
+
+2 3 4 500.25 0.5 0.75 1 0.91 
+
+0 0.05 
+
+Δ enrichment Endoderm Neural tube E2F targets UPR +0.046 +0.002 +0.059 +0.047 
+
+a Construction of perturbation-specific fields 
+
+RUNX1T1 field Across-target mean Centred field 
+
+# − =
+
+b Matched identity predicts the held-out direction 
+
+POU5F1 
+
+RUNX1T1 PRDM14 
+
+NANOG SOX2 FOXH1 ETV4 ZNF90 ZNF649 PDLIM1 MYCN LIN28A ZIC3 TRIM24 ZNF398 ID1 JARID2 NR5A2 ETS2 MYC TRIM25 ZIC2 VENTX 
+
+matched mismatched paired gain 
+
+c Developmental programs 
+
+Definitive endoderm Neural Pluripotency Mesoendoderm Axial mesoderm Other / mixed 
+
+d Predicted and measured program projections, 23 targets 
+
+Def. endoderm r = 0.89 
+
+Neural r = 0.89 
+
+Pluripotency* r = 0.85 
+
+Mesoendoderm r = 0.64 
+
+Axial mesoderm r = 0.11 
+
+Measured response (z; standardized cosine to program axis) 
+
+e RUNX1T1 and PRDM14 responses converge to day 4 and separate at day 5 RUNX1T1 PRDM14 single guides (2 per target) Pluripotency marker-score shift Neural tube rank-enrichment shift Endoderm formation rank-enrichment shift E2F targets rank-enrichment shift Day Separation Z30 distance Direction cosine Day Day 5, PRDM14 − RUNX1T1 
+
+Day 2 Day 3 Day 4 Day 5 UMAP 1 UMAP 2 preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint Fig. 4 Perturbation-specific fields connect cellular dynamics with developmental responses. a, Centred fields reveal perturbation-specific redirection. Subtracting the across-target mean displacement from the RUNX1T1 -conditioned field at matched states and times reveals its predicted redirection within the shared RENGE cell-state landscape. 
+
+b, Learned fields retain perturbation identity. Predicted deflections are compared with reference deflections estimated from the held-out day-4 → 5 populations. Matched and mismatched target com-parisons yield a mean cosine gain of 0.170 (95% CI, 0.060–0.302) across 23 targets, each averaged over five fits. Target-level gains are shown alongside the paired cosines. 
+
+c,d, Predicted directions align with developmental programs. c, expression-based assignments to five developmental programs on the shared UMAP. d, standardized cosine projections of predicted and measured responses onto common program-associated axes. Each point represents one of 23 targets, and 
+
+r is the across-target Pearson correlation. Pluripotency ∗ uses the axis from the equally weighted mean of the four differentiation-program centroids towards the pluripotency centroid. Agreement is particularly strong for neural, definitive-endoderm and pluripotency programs. 
+
+e, Related perturbations develop distinct late biological responses. Measured RUNX1T1 and 
+
+PRDM14 responses show declining pluripotency and evolving neural-tube, endoderm and E2F readouts (left); small points indicate individual guides. Their complete control-referenced response vectors converge through day 4 and separate on day 5 while retaining high directional cosine similarity (middle). Day-5 pathway-enrichment contrasts (right) are the PRDM14 minus RUNX1T1 control-referenced responses; positive values indicate higher enrichment under PRDM14 .
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+0 8 24 72 Hours after withdrawal 050 100 EMT contrast retained (%)  88% 100% 
+
+0 8 24 72 Hours after withdrawal 050 100 EMT-high cells (%)  79 19 92 56 
+
+−10 0 10 20 EMT TNF/NF-κB signalling TGFβ signalling E2F targets 
+
++2.1 −5.4 −8.1 +16.7 
+
+0 20 40 60 
+
++60.6 +28.0 +49.3 +12.7 
+
+0 8 24 72 Hours after withdrawal 0.05 0.10 0.15 0.20 EMT score relative to untreated 
+
+All model forecasts lie within 0.003 of shared exponential 
+
+Early recovery 
+
+0 8 24 72 Hours after withdrawal 0.1 0.2 0.3 
+
+scAion-R 
+
+Early recovery 
+
+PC1 PC2 
+
+PC1 PC2 
+
+spread 29% of measured 
+
+PC1 PC2 
+
+spread 100% of measured 
+
+8 24 72 Hours after withdrawal 20 40 60 80 100 Predicted / measured spread (%) 
+
+43.9% 99.2% 
+
+spread lost 
+
+Population translation Individual-cell evolution 
+
+8 24 72 Hours after withdrawal 
+
+34.1% 103.2% 
+
+spread lost 
+
+DU145 OVCA420 00.2 0.4 0.6 0.8 Sliced Wasserstein 
+
+−44.1% 
+
+9/9 groups lower 
+
+−29.9% 
+
+9/9 groups lower 
+
+DU145 OVCA420 00.02 0.04 0.06 0.08 EMT-score  W1
+
+−19.3% 
+
+9/9 groups lower 
+
+−17.8% 
+
+6/9 groups lower 
+
+a Extending scAion to signal-withdrawal recovery 
+
+Experiment 
+
+DU145 prostate 
+
+A549 lung 
+
+MCF7 breast 
+
+OVCA420 ovarian EGF, TGFβ1 or TNF, 7 d withdrawal (0 h) 8 24 72 h scRNA-seq of separately sampled wells at each time Held out: one signal (DU145); the cell line (OVCA420) 
+
+Recovery after withdrawal 
+
+conceptual trajectories untreated state measured withdrawal state r(0) = initial condition shared relaxation 8 h 24 h 72 h scAion-R 
+
+scAion-R 
+
+dr /dt = − λr + Fθ(r, t)
+
+Shared relaxation towards untreated state Learned recovery dynamics 
+
+Fθ = 0: shared exponential recovery 
+
+b EMT-associated expression persists after withdrawal 
+
+DU145 (97–344 cells) OVCA420 (18–36 cells) TGFβ1 withdrawal TGFβ1 withdrawal 
+
+c Structured recovery dynamics improve early programme prediction 
+
+scAion-R scDiffEq-R PRESCIENT-R Neural ODE-R 
+
+DU145 (held-out signal) OVCA420 (held-out cell line) 
+
+MSE reduction vs shared exponential (%) 
+
+d Predicting EMT persistence and recovery after TGFβ1 withdrawal 
+
+Measured scAion-R scDiffEq-R PRESCIENT-R Neural ODE-R Shared exponential 
+
+DU145 (held-out signal) OVCA420 (held-out cell line) 
+
+e Separating population motion from cellular variation improves distributional prediction 
+
+Population translation 
+
+learned mean motion (scAion-R) 
+
+withdrawal cells zi(0) starting-cell variation preserved 
+
+μ(0) 
+
+^μ(t)
+
+^zi(t) = ^μ(t) + [ zi(0) − μ(0) ] 
+
+Geometry of recovering populations Measured Individual-cell evolution Population translation 
+
+measured 2-SD outline 
+
+Population spread Distributional error, 9 signal–time groups (EGF, TGFβ1, TNF × 8, 24, 72 h) 
+
+Individual-cell evolution (matched mean) Population translation 8 h 24 h 72 h 
+
+DU145 OVCA420 Global (12 PCs) EMT score (full RNA) preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint Fig. 5 Structured recovery dynamics capture transcriptional persistence and cellular heterogeneity. a, Adapting scAion to recovery after signal withdrawal. Four human cancer cell lines, DU145 (prostate), A549 (lung), MCF7 (breast) and OVCA420 (ovarian), are profiled at 0, 8, 24 and 72 h after withdrawal of EGF, TGF β1 or TNF following seven days of exposure. scAion-R combines shared relaxation towards the untreated state, −λr , with learned recovery dynamics, Fθ(r, t ), initialized from measured withdrawal states. Setting Fθ = 0 gives shared exponential recovery. Evaluation holds out one inducing signal in DU145 or the OVCA420 cell line, together with the second experimental run. 
+
+b, EMT expression persists during early recovery. Following TGF β1 withdrawal, DU145 and OVCA420 retain 88% and approximately 100% of their initial EMT contrasts at 24 h. Left, plate-weighted mean contrasts relative to untreated cells, normalized to withdrawal; right, plate-weighted EMT-high fractions using development-control thresholds specific to each evaluation setting. Sampled cell counts at 0, 8, 24 and 72 h are 228, 218, 344 and 97 for DU145 and 18, 22, 18 and 36 for OVCA420. 
+
+c, Structured recovery dynamics improve early program prediction. scAion-R, scDiffEq-R, PRESCIENT-R and Neural ODE-R are compared by percentage reduction in MSE relative to shared exponential recovery across three signals at 8 and 24 h. scAion-R achieves the largest reductions across EMT, TNF/NF-κB signalling, TGF-β signalling and E2F targets in held-out OVCA420 (60.6%, 28.0%, 49.3% and 12.7%, respectively). 
+
+d, Learned recovery dynamics capture early EMT persistence. Measured and predicted TGF β1EMT contrasts relative to untreated cells. Learned predictors closely follow shared exponential recovery in DU145, while scAion-R captures more of the sustained early response in OVCA420. Shared relaxation captures the subsequent attenuation of EMT-associated expression. 
+
+e, Separating mean motion from cellular variation improves population prediction. Popula-tion translation combines the saved scAion-R forecast mean ˆ︁ μ(t) with the measured withdrawal deviations 
+
+zi(0) − μ(0). The representative population geometry shows DU145 at 72 h after TGF β1 withdrawal; the accompanying spread curves summarize the evaluated signal courses. The PC display includes the mea-sured two-standard-deviation outline. In the across-signal summary, translation reaches 99.2% and 103.2% of the measured spread at 72 h in DU145 and OVCA420, respectively. At matched predicted means, trans-lation improves global sliced Wasserstein distance (12 PCs) in all nine signal–time groups in both cell lines, reducing mean error by 44.1% in DU145 and 29.9% in OVCA420. Full-RNA EMT-score Wasser-stein distances decrease by 19.3% and 17.8%, respectively. Points and paired lines represent signal–time groups; symbols distinguish recovery times. The recovery comparisons use previously examined recovery courses. 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+0 2 4 6Time after intervention Target RNA synthesis ↑ degradation ↓ 0 2 4 6Time after intervention synthesis ↓ degradation ↑ Expression Expression + net drift Expression + net drift + separate components 
+
+0.7 0.8 0.9 1.0 
+
+> Synthesis vs degradation AUROC (24 new networks)
+
+0.800 0.812 0.856 
+
+19/24 networks improved 17/24 networks improved 
+
+Net drift Separate comp. Net drift Separate comp. 
+
+0.7 0.8 0.9 1.0 
+
+> AUROC, with expression features in both arms
+
+0.812 → 0.851 17/24 improved 
+
+0.812 → 0.852 17/24 improved Both RNA compartments Total RNA RENGE-like sparse 
+
+0.4 0.5 0.6 0.7 0.8 0.9 
+
+> Macro-AUROC, 7 mechanisms
+
+0.777 0.772 0.685 
+
+Both RNA compartments Total RNA RENGE-like sparse 
+
+−2 −1 012
+
+> Naming discriminant  D
+
++0.72 
+
+19/20 > 0 
+
++0.86 
+
+19/20 > 0 
+
+−1.05 
+
+0/20 > 0 intended reversed 
+
+1 2 4 6Hours after washout 00.05 0.10 0.15 Gain in Spearman ρ vs pulse backbone 
+
+−10 −5 0 +5 MSE reduction vs pulse backbone (%) 
+
+scAion 
+
+scDiffEq PRESCIENT Neural ODE 1 h 2 h 00.2 0.4 0.6 Spearman ρ 1 h 2 h 
+
+a Endpoint-matched interventions with distinct dynamics 
+
+Paired interventions on each of 10 target genes (2 mechanisms × 2 directions) 
+
+Higher final level Lower final level 
+
+○ same expected final level ▼ six observation times 
+
+Evaluation on new networks (30 genes; 40 interventions + control; 6 times) 12 development networks Features and linear classifiers fixed 
+
+24 new test networks 
+
+scAion fields learned, mechanisms withheld AUROC per network 
+
+b Separate dynamic components improve mechanism annotation 
+
+c The advantage persists after dimension matching 
+
+Native (72 vs 36 features) Dimension-matched (36 vs 36) Components better Net drift better Mean 
+
+d Joint coordinates distinguish seven mechanisms 
+
+e Component naming depends on the RNA measurements 
+
+Mechanism labels Shuffled labels Chance Mean ± 95% CI Dataset (30-gene networks) 
+
+f Structured RNA dynamics improve early prediction after label washout 
+
+Learning and modifying RNA kinetics 
+
+RPE1-FUCCI 
+
+EU pulses 
+
+15 60 120 180 min ̂
+
+yg(t) =̂ y pulse  
+
+> g
+
+(t) + Δ θ, g(t)
+
+Pulse-fraction backbone Learned kinetic correction 
+
+Labelling EU After washout EU production maturation removal precursor mature 
+
+Structured kinetic operator Chase (evaluation) EU ~22 h washout 0 1 2 4 6 h Labelled, spliced RNA composition 
+
+Transcript ranking gain over the pulse backbone 1 h prediction-error reduction 
+
+Pulse-informed scAion Pulse backbone Pulse-informed scDiffEq Pulse-informed PRESCIENT Pulse-informed neural ODE 
+
+Contribution of the washout switch 
+
+Model-specific preload Common initial state 
+
+Switch disabled Switch enabled preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint Fig. 6 Structured RNA dynamics support mechanism annotation and early kinetic prediction. a, Distinct regulatory mechanisms can produce matched RNA endpoints. Paired synthesis and degradation interventions in 30-gene stochastic networks are calibrated to match expected final target-RNA abundance in both response directions (ten targets, 40 interventions and a control per network; six observation times). Twelve development networks establish feature transformations and linear classifiers; scAion fields are fitted to observed RNA trajectories in 24 new test networks with mechanism labels withheld. Curves illustrate the endpoint-matching principle. 
+
+b,c, Separate dynamic components provide informative features for mechanism classifica-tion. b, linear classification of synthesis and degradation interventions using expression alone, expression plus net perturbation-associated drift, or expression plus drift and separate synthesis-like and degradation-like contributions evaluated at common control states. The field-augmented inputs contain the same 29 expression features and 36 development-fitted field PCs with matched training variance. Mean AUROC increases from 0.800 to 0.812 and 0.856, with the combined representation improving performance in 19/24 and 17/24 networks relative to expression and expression plus drift, respectively. c, the separate compo-nents and net drift are compared with identical expression features, before (72 versus 36 field features) and after dimension and variance matching (36 PCs each). The component representation retains its advantage in the same 17 networks, achieving mean AUROCs of 0.851 and 0.852 versus 0.812. Points and lines pair networks; mean markers and intervals summarize classification performance. Panel b displays marginal 95% intervals for each absolute network mean. 
+
+d,e, RNA measurements shape mechanism information and component interpretation. Aseparate seven-mechanism simulation examines both RNA compartments, total RNA and RENGE-like sparse observations (reduced times, cells and count detection). d, macro-AUROC from classifier-stage holdout of conditions within each of 20 fitted 30-gene networks, using the joint magnitudes of the pre-softplus synthesis-like, degradation-like and stochastic-amplitude shifts. The stochastic-amplitude-specific parameters receive no updates from the drift-fitting objective, while the evaluated coordinate magnitudes can depend on shared state and time representations. Grey boxes show shuffled-label references. e, the naming discriminant D = ( Cα, syn − Cα, deg ) + ( Cγ, deg − Cγ, syn ) combines point-biserial associations for pure synthesis and degradation interventions. Positive values favour the intended biological assignments in aggregate, and negative values indicate reversal. Joint coordinates retain mechanism information under sparse observations while the naming correspondence changes. Boxes show medians and interquartile ranges, points represent datasets, and black markers indicate means and 95% dataset-bootstrap intervals. The dashed line in d marks chance AUROC. 
+
+f, Explicit kinetic structure improves early prediction after label washout. Short EU pulses in RPE1-FUCCI cells inform a pulse-fraction backbone and a learned, cell-cycle-conditioned precursor– mature kinetic correction. The backbone comparison uses model-specific preloads. The structured model switches off newly labelled RNA production at washout while retaining maturation and removal of labelled RNA. Predictions are scored on relative labelled, spliced RNA composition changes across 260 genes at 1, 2, 4 and 6 h after washout. Middle, pulse-informed scAion, scDiffEq, PRESCIENT and neural ODE are compared by gain in Spearman correlation over the pulse backbone and percentage reduction in 1-h composition MSE. scAion provides the largest rank gains at 1 and 2 h (approximately 0.14 and 0.08) and reduces 1-h MSE by 4.5%. The 1-h MSE reductions are shown with pointwise 95% paired gene-bootstrap intervals. The intervals use 2,000 common resamples of the 260 genes and quantify across-gene sampling variation conditional on the evaluated experiment. Right, enabling the washout switch increases mean rank agreement at 1 and 2 h under both initialization schemes. The paired interval for the common-initial-state 2-h gain includes zero. The common-state comparison fixes the fitted weights and reference preload pools and switches the labelled-production input in both kinetic terms. The model-specific-preload comparison switches only the learned term, with the reference term held at zero labelled production during chase. These retrospective comparisons reveal the predictive value of representing a defined change in labelled-RNA kinetics. 
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
+
+# Extended Data 
+
+Extended Data Fig. 1 0 1 2Time 1.0 1.2 1.4 1.6 
+
+> m(t)
+
+early late 1.632 1.432 1.233 10 −4 10 −3 10 −2 10 −1 
+
+Withheld-schedule MSE 
+
+lowest mean 
+
+mean 10 −4 10 −3 10 −2 10 −1 
+
+Withheld-schedule MSE 
+
+lowest mean 0.4 0.6 0.8 1.0 
+
+> m2
+
+0 0.5 1 1.5 20.3 0.6 0.9 1.2 
+
+> m4
+
+0 0.5 1 1.5 2 0 0.5 1 1.5 2 0 0.5 1 1.5 2
+
+a Intervention timing shapes responses 
+
+Early Late Schedule-blind error 0.0399 
+
+b Simulation design and compared architectures 
+
+Training 
+
+0000 1111 1100 0011 
+
+0 1 2
+
+Withheld 
+
+1001 0110 0100 1110 
+
+0 1 2
+
+Production/removal networks 
+
+primary benchmark 
+
+Shared regulatory kinetics 
+
+scope control Same protocol for all six architectures 24 networks per family Parameters 
+
+State-only neural ODE 744 F = fθ(m, t)State-only 
+
+Conditioned affine ODE 60 F = A(u) m + b(u)Conditioned neural ODE 748 F = fθ(m, t, u)
+
+Perturbation-conditioned 
+
+Additive operator ODE 750 F = f0(m, t) + Gθ(m, t) u
+
+PerturbODE-style ODE 752 F = Aσ {a ¯ (Bm − b)} + Su − w ¯ m
+
+scAion 748 
+
+Explicit operators 
+
+F = αθ(m, t, u) − γθ(m, t, u) ¯ m + fshared (m, t)
+
+synthesis-like degradation-like shared 
+
+c Production/removal networks primary benchmark d Shared regulatory kinetics scope control 
+
+State-only neural ODE Conditioned affine ODE Conditioned neural ODE Additive operator ODE PerturbODE-style ODE 
+
+scAion 
+
+e Representative withheld-schedule rollouts 
+
+1001 0110 0100 1110 
+
+> Production/removal
+> network 2420
+> Shared kinetics
+> network 2417
+
+Time 
+
+reference start State-only neural ODE Conditioned neural ODE PerturbODE-style ODE scAion 
+
+preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint Extended Data Fig. 1 Predictive contributions of perturbation conditioning and architec-tural structure across regulatory systems. a, Analytical example of intervention timing. The system ˙m = 1 + s(t) − m starts at m(0) = 1. Unit intervention activity is applied during the first or second half of the two-unit observation interval, with equal cumulative exposure. The analytical endpoint values are 1.232544 and 1.632121. With equally probable schedules, the optimal common endpoint prediction is 1.432332 and the minimum squared prediction error is 0.039915. Knowledge of the intervention schedule and generating dynamics recovers both endpoints exactly. 
+
+b, Simulation design and compared dynamical architectures. Four binary activity masks define the training schedules and four different complete masks define the withheld schedules. Active masks are applied to each of two intervention identities, and the inactive training schedule is included once. Six architectures are evaluated under a common schedule-prediction protocol on 24 networks per generating family. Five architectures receive the time-dependent intervention covariate encoding identity and activity. The PerturbODE-style ODE uses module-mediated production, direct intervention inputs and shared decay coefficients, while scAion learns separate perturbation-dependent synthesis-like and degradation-like contributions. The neural architectures have comparable trainable parameter counts, as indicated. Production/removal networks provide the primary benchmark, and shared regulatory kinetics provide a complementary scope control. 
+
+c,d, Predictive performance across regulatory systems. Withheld-schedule MSEs for the six archi-tectures on production/removal networks (c) and networks governed by shared regulatory kinetics (d). Each point represents one network, boxes summarize medians and interquartile ranges, whiskers span the observed network minimum and maximum, and open diamonds indicate arithmetic means across the 24 networks. Errors are displayed on logarithmic scales. scAion achieves the lowest mean MSE on produc-tion/removal networks, while the conditioned neural ODE achieves the lowest mean MSE under shared regulatory kinetics. The two generating families illustrate how the predictive contributions of architec-tural structure depend on the underlying regulatory dynamics. 
+
+e, Representative predictions under withheld intervention schedules. Population-mean trajecto-ries for coordinate m2 of production/removal network 2420 (top) and coordinate m4 of shared-regulatory-kinetics network 2417 (bottom). Predictions from the state-only neural ODE, conditioned neural ODE, PerturbODE-style ODE and scAion are compared with the corresponding simulated reference trajectories under four withheld intervention schedules. Orange and grey strips indicate active and inactive intervals. Open circles denote the common initial states, black curves show the reference trajectories, and coloured markers and lines show the predicted population means at successive observation times. Within each generating family, the displayed example is the 12th of 24 networks ordered by across-schedule variance of the reference means. The chosen coordinate has the greatest across-schedule variance. The displayed trajectories correspond to the first intervention and starting distribution.                  
+
+> preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint day 2 n = 4,660 day 3 n = 6,079 day 4 n = 7,573 day 5 n = 6,863 020 40 60 80
+> Mean drift norm (PCA units / day)
+> 62.23 34.16 16.33 14.91
+> 26.36 25.61 10.23 4.69
+> day 2 n = 4,660 day 3 n = 6,079 day 4 n = 7,573 day 5 n = 6,863 012345
+> Mean drift norm (PCA units / day)
+> 0.55 ± 0.11 0.50 ± 0.14 2.39 ± 0.69 1.70 ± 0.33
+> 23/23 ↑ 23/23 ↓
+> day 2 n = 4,660 day 3 n = 6,079 day 4 n = 7,573 day 5 n = 6,863 04812 16
+> Perturbation / shared norm (%)
+> 0.6% 0.8% 9.0% 8.7%
+> days 4–5: ≈10× the day-3 ratio
+> Reference structured drift Shared residual drift Individual targets (n = 23) Target mean ± s.d. RUNX1T1
+> UMAP 1 UMAP 2  day 2 day 3 day 4 day 5
+> 20 40 60 Mean drift norm (PCA units / day)
+> day 2 day 3 day 4 day 5
+> 510 Mean drift norm (PCA units / day)
+> day 2 day 3 day 4 day 5
+> 15 30 Mean drift norm (PCA units / day)
+> day 2 day 3 day 4 day 5
+> 456Mean diffusion amplitude (PCA units / √day)
+
+a Shared drift is larger on every day; perturbation-specific drift rises from day 3 to 4 in all 23 targets   
+
+> a1 Shared components a2 Perturbation-specific drift a3 Perturbation-to-shared ratio
+
+b Where each component of the fitted RUNX1T1 dynamics acts on the joint UMAP of days 2–5    
+
+> Reference structured drift Perturbation-specific drift Shared residual drift Diffusion amplitude
+
+Extended Data Fig. 2 Organization of fitted cellular dynamics across profiled stages. a, Component magnitudes across profiled stages. The fitted RENGE dynamics comprise reference structured drift, shared residual drift and perturbation-specific drift. All 23 target operators are evaluated on common measured states within each day (4,660, 6,079, 7,573 and 6,863 cells on days 2–5). a1, mean Euclidean norms of the reference structured and shared residual drifts. a2, perturbation-specific drift norms for individual targets (faint curves) and their mean ± target standard deviation; RUNX1T1 is highlighted. a3, the target-averaged perturbation norm expressed as a percentage of the sum of the two mean reference norms. The percentage is 0.8%, 9.0% and 8.7% on days 3, 4 and 5, respectively. Variation bars summarize differences among targets. Norms are calculated in the 30-dimensional expression-state representation, and the time units follow the original model convention. 
+
+b, Spatial organization of the fitted dynamics. Streamlines on the common days 2–5 UMAP show reference structured drift at the observed control covariate, perturbation-specific drift for RUNX1T1 
+
+relative to that control, and the perturbation-independent shared residual. Colour indicates mean drift norm in the expression-state space. The diffusion amplitude is displayed as a scalar field with its own scale and units; this auxiliary quantity is fitted through the residual-variance objective, while the primary response predictions integrate deterministic drift. 
+
+preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint Extended Data Fig. 3 day 4 (1-day span) day 3 (2-day span) day 2 (3-day span) 
+
+Source day (span to day 5)                                                   
+
+> ETS2 ETV4 FOXH1 ID1 JARID2 LIN28A MYC MYCN NANOG NR5A2 PDLIM1 POU5F1 PRDM14 RUNX1T1 SOX2 TRIM24 TRIM25 VENTX ZIC2 ZIC3 ZNF398 ZNF649 ZNF90
+> +0.04 +0.00 −0.01 −0.02 −0.14 −0.13 +0.15 −0.01 −0.15 +0.08 +0.09 −0.11 +0.22 −0.37 +0.18 +0.18 −0.03 −0.19 +0.15 +0.09 +0.22 +0.23 +0.33 −0.00 +0.30 −0.06 −0.18 +0.02 −0.28 −0.11 +0.14 +0.17 −0.08 +0.09 +0.02 −0.19 +0.15 +0.05 −0.25 +0.20 +0.02 −0.31 +0.20 −0.02 −0.15 +0.36 +0.18 −0.11 +0.55 +0.08 +0.39 +0.27 +0.50 −0.34 +0.22 +0.05 −0.33 +0.10 −0.39 −0.18 −0.19 −0.08 +0.15 +0.06 +0.16 +0.04 +0.13 +0.11 +0.13
+> −0.6 −0.3 0.0 +0.3 +0.6 day 4 (1-day span) day 3 (2-day span) day 2 (3-day span)
+
+Source day (span to day 5) 
+
+> 0.5 12510 20
+> Predicted / observed response norm (log scale)
+> 1.07 16.25 13.89 0.97 0.84 0.71
+> equal norms
+> Direct map, mean of 5 fits scAion field, mean of 5 fits Individual fits
+
+The direct map’s direction advantage fades with span 
+
+> Mean Δr Direct map higher
+> +0.158
+> 21/23
+> +0.019
+> 14/23
+> −0.074
+> 6/23
+
+Δr  
+
+> ← scAion higher direct map higher →
+
+Reusing the direct map inflates response magnitude in every fit a b
+
+Extended Data Fig. 3 Response direction and magnitude across successive prediction intervals. a, Target-level response direction. Direct neural map and transport-supervised scAion predictions of the common day-5 RENGE response from days 4, 3 and 2. Both approaches learn from the day-2 → 3 and day-3 → 4transport targets and reuse their fitted parameters over successive intervals. Heatmap entries give the direct-map-minus-scAion Pearson correlation difference for each of the 23 targets, averaged over five fits. Purple and blue indicate higher correlations for the direct map and scAion, respectively. Column annotations give the mean difference and the number of targets with higher direct-map correlation. 
+
+b, Response magnitude across independently fitted models. Predicted-to-observed response-norm ratios for the same three starting days, displayed on a logarithmic scale. Thin curves represent individual fits, each summarized by the median ratio across targets; thick curves give the mean of the five fit-level medians. The horizontal reference at one denotes equal response norms. Direct-map ratios are 1.07, 16.25 and 13.89; scAion ratios are 0.97, 0.84 and 0.71. Every span includes the held-out day-4 → 5 transition. 
+
+preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint Extended Data Fig. 4 36 hpf (12-h span) 24 hpf (24-h span) 18 hpf (30-h span)          
+
+> Source time (span to 48 hpf)
+> −0.6 −0.4 −0.2 00.2 0.4 0.6 0.8
+> Pair-specific correlation,  r
+> −0.6 −0.3 00.3 0.6 0.9
+> Δr, scAion − measured reference
+> 36 hpf (12-h span) 24 hpf (24-h span) 18 hpf (30-h span)
+> 36 hpf (12-h span) 24 hpf (24-h span) 18 hpf (30-h span)
+> Source time (span to 48 hpf)
+> 00.5 1.0 1.5 2.0 2.5 3.0 3.5
+> Predicted / observed response norm
+> Observed norm scAion: range of 3 fit medians (not a confidence interval)
+> scAion (3 fits) Source-day persistence Last-training response Condition Stored 95% interval
+
+Fixed cohort: scAion retains direction All six paired intervals include zero Predicted norm exceeds observed from 24 h  
+
+> n = 5 conditions at every start vs source-day persistence vs last-training response
+
+a b c
+
+Extended Data Fig. 4 Temporal prediction in a fixed zebrafish perturbation cohort. 
+
+Three scAion models trained on the zebrafish 24 → 36-hpf transition predict the 48-hpf response from the same five conditions at 36, 24 and 18 hpf: egr2b , epha4a , mafba , mafba-mut and noto-mut . The two mafba conditions represent distinct interventions of the same gene. 
+
+a, Directional prediction in a fixed cohort. Target-centred Pearson correlations between predicted and measured response vectors. scAion is compared with source-day persistence and a fixed last-training-response reference using the measured 36-hpf response. Small points represent conditions; lines and intervals summarize means and pointwise 95% condition-bootstrap intervals. 
+
+b, Paired differences relative to measured-response references. Condition-level correlation differences between scAion and each reference. Square and triangle markers indicate mean differences from source-day per-sistence and the last-training response, respectively; all six intervals include zero. 
+
+c, Response magnitude. Predicted-to-observed uncentred response-norm ratios, summarized by the mean of three fit-level medians. Points and whiskers show individual fit medians and their range. Measured-reference curves give single condition medians. The line at one denotes equal response norms. Intervals in a and b use 20,000 paired condition-bootstrap draws. 
+
+preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint Extended Data Fig. 5 −0.8 −0.4 00.4 0.8 Matched Mismatched −0.4 00.4 0.8     
+
+> Cross-fit cosine similarity
+> −0.4 −0.2 00.2 0.4 Fit 1 Fit 2 Fit 3 Fit 4 Fit 5 0510 15 20 23
+> Targets
+> 518 914 23 518 14 9
+
+a Perturbation-specific directions reproduce across independent fits   
+
+> ETS2 ETS2 ETV4 ETV4 FOXH1 FOXH1 ID1 ID1 JARID2 JARID2 LIN28A LIN28A MYC MYC MYCN MYCN NANOG NANOG NR5A2 NR5A2 PDLIM1 PDLIM1 POU5F1 POU5F1 PRDM14 PRDM14 RUNX1T1 RUNX1T1 SOX2 SOX2 TRIM24 TRIM24 TRIM25 TRIM25 VENTX VENTX ZIC2 ZIC2 ZIC3 ZIC3 ZNF398 ZNF398 ZNF649 ZNF649 ZNF90 ZNF90
+> Perturbation target (second fit) Perturbation target (first fit)
+> Cross-fit cosine similarity Matched (diagonal) Mismatched (+7 offset) n = 23 targets
+> Mean 0.666 Mean 0.007
+> Median, IQR Mean, 95% CI Target; whiskers 1.5 × IQR
+
+b Reproducible field directions coexist with fit-dependent component allocation     
+
+> Balance changes sign across fits for 19 of 23 targets Fit 1 Fit 2 Fit 3 Fit 4 Fit 5
+> ETS2 ETV4 FOXH1 ID1 JARID2 LIN28A MYC MYCN NANOG NR5A2 PDLIM1 POU5F1 PRDM14 RUNX1T1 SOX2 TRIM24 TRIM25 VENTX ZIC2 ZIC3 ZNF398 ZNF649 ZNF90
+> Relative component balance Synthesis-like shift larger Degradation-like shift larger Degradation-like shift larger (balance < 0) Synthesis-like shift larger (balance > 0)
+
+Extended Data Fig. 5 Reproducibility of perturbation-specific directions and dynamic component allocation. a, Perturbation-specific directions reproduce across independent fits. Five independently initialized scAion models are evaluated at the same 1,200 cellular states, comprising 300 states per profiled day across days 2–5. Left, cosine similarities between centred perturbation-specific fields. The axes index perturbation targets in the first and second fits of each pair; the heatmap averages the ten fit-pair comparisons. Outlined diagonal entries indicate matched perturbation identities, and dots indicate mismatched identities defined by a fixed seven-position offset in the ordered target list. Right, matched and mismatched cross-fit similarities across 23 targets, with means of 0.666 and 0.007, respectively. Boxes show medians and interquartile ranges, whiskers extend to the most extreme observations within 1.5 times the interquartile range, and black markers indicate means and 95% target-bootstrap confidence intervals. 
+
+b, Reproducible field directions coexist with fit-dependent component allocation. Left, relative com-ponent balance, ( Mα − Mγ )/(Mα + Mγ ), across 23 perturbation targets and five independent fits, where Mα and 
+
+Mγ denote the mean absolute pre-softplus synthesis-like and degradation-like coordinate shifts across common cellular states and expression coordinates. Right, numbers of targets with larger synthesis-like or degradation-like shifts in each fit. Component balance changes sign across fits for 19 of the 23 targets, revealing distinct patterns of reproducibility at the field and component levels. 
+
+preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint Extended Data Fig. 6 SOX17 CXCR4 GATA6 PAX6 SOX1 OTX2 POU5F1 NANOG UTF1 FOXA2 GSC CER1 TBXT EOMES MIXL1 MKI67 TOP2A CENPF HSPA5 HSP90AA1 DDIT3   
+
+> Definitive endoderm Neural Pluripotency Mesoendoderm Axial mesoderm Cell-cycle/stress Stress/proteostasis
+> −1.5 01.5
+
+One measured state space for days 2–5       
+
+> Day 2 n = 4,660 Day 3 n = 6,079
+> Day 4 n = 7,573 Day 5 n = 6,863 UMAP 1 UMAP 2
+
+Every program is found on all four profiled days 
+
+> Definitive endoderm
+> n = 1,386
+> Neural
+> n = 2,114
+> Pluripotency
+> n = 2,384
+> Mesoendoderm
+> n = 452
+> Axial mesoderm
+> n = 1,193
+> Cell-cycle/stress
+> n = 4,674
+> Stress/proteostasis
+> n = 3,472 Other measured cells, incl. mixed/unassigned (n = 9,500)
+
+Marker expression in the assigned program groups, all days pooled   
+
+> Mean gene z-score Fraction expressing 25% 50% 100%
+
+a bc
+
+Extended Data Fig. 6 Developmental programs across the measured cell-state landscape. a, Shared measured-state embedding. UMAP of all 25,175 retained RENGE cells coloured by profiled day. 
+
+b, Expression-based program assignments. Cells assigned to definitive endoderm, neural, pluripotency, mesoendoderm, axial mesoderm, cell-cycle/stress and stress/proteostasis are highlighted on the same embedding. Grey points represent other measured cells. Assignments require a maximal program score of at least 0.20 and a margin of at least 0.05 over the next score; panel annotations give assigned-cell counts pooled across days. 
+
+c, Marker expression in assigned program groups. Colour denotes mean gene-standardized log expression, and dot size denotes the fraction of cells with detected expression, across all profiled days. Rows are assigned program groups and columns are representative marker genes. 
+
+preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint 2 3 4 5                                                       
+
+> Day
+> 025 50 75 100
+> Cells (%)
+> 227 341 480 476 2345
+> Day
+> 176 212 291 245 2345
+> Day
+> 120 171 211 198 2345
+> Day
+> −0.2 00.2 0.4
+> Mean program score
+> 2345
+> Day
+> 2345
+> Day
+> 2345
+> Day
+> 2345
+> Day
+> 2345
+> Day
+> 2345
+> Day
+> +0.33 +0.23 −0.16 +0.19 +0.09 +0.08 +0.03 +0.47 +0.29 −0.30 +0.48 +0.32 +0.14 +0.08
+> −0.4 −0.2 00.2 0.4
+> Control RUNX1T1 PRDM14
+> n cells Assigned program
+> Mixed/low-confidence Stress/proteostasis Cell-cycle/stress Axial mesoderm Definitive endoderm Mesoendoderm Neural Pluripotency
+
+Program scores diverge from control, with the largest late gains for PRDM14 in mesoderm programs          
+
+> Control RUNX1T1 PRDM14
+> Developmental programs State/process programs
+> Def. endoderm Neural Pluripotency Mesoendoderm Axial mesoderm Cell-cycle/ stress Stress/ proteostasis
+
+Day-5 shifts relative to control share their sign and are larger for PRDM14 in all seven programs 
+
+> RUNX1T1 PRDM14
+> Perturbed − control, day 5
+
+abc
+
+By day 5, both perturbations reduce pluripotency-assigned fractions and enlarge neural and endoderm fractions Extended Data Fig. 7 Measured developmental responses to RUNX1T1 and PRDM14 
+
+perturbations. a, Marker-assigned fractions across profiled days. Fractions of measured control, RUNX1T1 -perturbed and PRDM14 -perturbed cells assigned to the seven marker-defined programs or mixed/low-confidence groups at days 2–5. Cell counts are shown above each stacked bar. Each bar represents the complete sampled population. 
+
+b, Continuous developmental and state-program scores. Mean measured expression-program scores for control and both perturbation populations at each profiled day. Developmental programs comprise definitive endoderm, neural, pluripotency, mesoendoderm and axial mesoderm; state/process programs comprise cell-cycle/stress and stress/proteostasis. Lines connect separately sampled population means, with scales shared within the corresponding readout groups. 
+
+c, Day-5 responses relative to control. Mean program-score differences between each perturbed pop-ulation and same-day control. The two perturbations exhibit concordant signs across the seven programs, with larger absolute differences for PRDM14 .
+
+preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint Extended Data Fig. 8 Richer trajectories Trajectories + kinetics scAion components + drift 0.6 0.7 0.8 0.9 1.0       
+
+> Network AUROC
+> Expression + Net drift + Components + drift 0.6 0.7 0.8 0.9 1.0
+> Network AUROC
+> Expression + Net drift + Components + drift
+> Expression + Net drift + Components + drift
+
+a Dynamic components improve classification beyond richer expression features   
+
+> 0.804 0.804 0.856
+> Gain vs richer trajectories +0.052 (16/24 improved) Gain vs trajectories + kinetics +0.052 (17/24 improved) Distribution of the 24 networks (lines: median and quartiles) Network; grey lines join the same network across representations Mean of the 24 networks, joined across representations (value above)
+
+b Dynamic components support mechanism annotation using earlier observations       
+
+> Baseline
+> 0.795 0.812 0.836
+> Gain vs expression +0.041 (20/24 improved) Gain vs net drift +0.024 (16/24 improved)
+> Independent temporal populations
+> 0.821 0.847 0.909
+> Gain vs expression +0.088 (24/24 improved) Gain vs net drift +0.062 (24/24 improved)
+> Broader RNA kinetics
+> 0.734 0.741 0.784
+> Gain vs expression +0.050 (19/24 improved) Gain vs net drift +0.043 (21/24 improved)
+
+Extended Data Fig. 8 Structured dynamic components support mechanism annotation across expression representations and observation windows. a, Dynamic components improve classification beyond richer expression features. Linear classification of endpoint-matched synthesis and degradation interventions across 24 previously evaluated regulatory networks. Richer trajectory features, trajectory and conventional kinetic features, and separate scAion components with net drift are compared using identical shared expression features and 65 inputs after dimension matching. The component-augmented representation achieves a mean AUROC of 0.856, compared with 0.804 for both reference representations, with improvements in 16 and 17 of the 24 networks, respectively. 
+
+b, Dynamic components support mechanism annotation using earlier observations. Mech-anism classification using measurements through simulation time 4 across three simulation regimes: baseline dynamics, independently sampled temporal populations and broader between-gene variation in RNA kinetics. Each regime comprises 24 evaluation networks and uses its own development-fitted lin-ear classifiers. Retaining separate components together with net drift improves classification across all three regimes, with the largest gains observed under independently sampled temporal populations. In both panels, half-violins summarize network-level AUROC distributions, with internal lines indicating medians and quartiles. Points represent individual networks, grey lines connect the same networks across feature representations, and connected black markers indicate arithmetic means. Mean AUROCs and paired gains are annotated. 
+
+preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint Both RNA compartments Total RNA RENGE-like sparse 
+
+> −1.5 −1.0 −0.5 00.5 1.0
+
+Synthesis-like correspondence varies with RNA observation coverage              
+
+> +0.609 +0.107
+> 17/20
+> +0.713 +0.142
+> 20/20
+> −1.131 +0.085
+> 0/20 Mean
+> Dα>Dγ
+> Component contribution to the naming discriminant
+> Synthesis-like component
+> Dα=Cα, syn −Cα, deg
+> Degradation-like component
+> Dγ=Cγ, deg −Cγ, syn
+> Mean and 95% dataset-bootstrap CI Simulated network (n = 20) Same network Zero contribution
+
+Extended Data Fig. 9 RNA measurements shape the biological correspondence of individ-ual dynamic components. 
+
+Individual synthesis-like and degradation-like contributions to the coordinate-naming discriminant, D =
+
+Dα +Dγ , across 20 simulated 30-gene regulatory networks under three RNA observation regimes: separate measurements of unspliced and spliced RNA, total RNA abundance and RENGE-like sparse observa-tions. The component contributions are defined as Dα = Cα, syn − Cα, deg and Dγ = Cγ, deg − Cγ, syn , where 
+
+C denotes the point-biserial association between coordinate magnitude and mechanism identity. Posi-tive values indicate correspondence with the intended biological assignment of the respective component. Boxes show medians and interquartile ranges, with whiskers extending to the most extreme observa-tions within 1.5 times the interquartile range. Points represent individual simulated networks, and grey lines connect the two component contributions from the same network. Black markers and intervals indi-cate arithmetic means and pointwise 95% dataset-bootstrap confidence intervals. Mean contributions are annotated above each distribution, and counts below each observation regime indicate the number of net-works in which Dα > D γ . The synthesis-like component provides the principal positive correspondence under both-compartment and total-RNA measurements, with its correspondence reversing under sparse observations. 
+
+preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint Extended Data Fig. 10 0 30 60 90 120         
+
+> Exposure duration (min)
+> 0.01 0.02 0.03 0.04
+> Flux per baseline RNA per min  Production Removal 030 60 90 120
+> Exposure duration (min)
+> 0.9 1.0 1.1 1.2 1.3
+> Total RNA / baseline
+> 030 60 90 120
+> Exposure duration (min)
+> −1.00 −0.75 −0.50 −0.25 0
+> Labelled RNA log change vs matched WT and baseline
+
+a Distinct RNA production and removal dynamics 
+
+b Identical total-RNA trajectories c Distinct labelled-RNA responses   
+
+> Original dynamics (solid, filled) Alternative dynamics (dashed, open) Total-RNA-only prediction
+
+Extended Data Fig. 10 RNA labelling distinguishes regulatory dynamics with identical total-RNA trajectories. a, Distinct RNA production and removal dynamics. Two simulated regulatory scenarios exhibit different RNA production and removal fluxes. Solid and dashed curves represent the original and alterna-tive dynamics, respectively. Adding the same time-dependent flux to production and removal preserves their net contribution to RNA abundance. Fluxes are expressed per baseline RNA abundance per minute. 
+
+b, Identical total-RNA trajectories. The two regulatory scenarios generate identical total-RNA trajectories despite differences in their individual production and removal dynamics. RNA abundance is expressed relative to its baseline level, with markers indicating the displayed observation times. Filled and open markers denote the original and alternative dynamics, respectively. 
+
+c, Distinct labelled-RNA responses. The labelled-RNA pool reflects RNA production and survival during the labelling interval, revealing differences between the two regulatory scenarios. Labelled-RNA responses are expressed as log changes relative to the matched wild-type and baseline reference. The total-RNA-only predictor generates the same prediction for both scenarios because their total-RNA inputs are identical. The black curve shows the total-RNA-only prediction. The simulated chemical references include measurement noise. This constructed example uses the first course of archived simulation 310000 through 120 min. These simulated responses illustrate the complementary regulatory information provided by RNA-labelling measurements. 
+
+preprint (which was not certified by peer review) is the author/funder. All rights reserved. No reuse allowed without permission. The copyright holder for this this version posted December 17, 2026. ;https://doi.org/10.64898/2026.12.16.774672 doi: bioRxiv preprint
