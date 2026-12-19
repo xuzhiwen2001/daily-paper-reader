@@ -1,0 +1,877 @@
+Title: Hierarchical Cross-Modal Distillation for Cancer Survival Prediction from Whole Slide Images
+
+URL Source: https://arxiv.org/pdf/2612.26724v1
+
+Published Time: Thu, 17 Dec 2026 03:35:35 GMT
+
+Number of Pages: 10
+
+Markdown Content:
+This work has been submitted to the IEEE for possible publication. Copyright may be transferred without notice, after which this version may no longer be accessible. 
+
+# Hierarchical Cross-Modal Distillation for Cancer Survival Prediction from Whole Slide Images 
+
+Kaiwen Sun, Qing Xia, Hui Sun, Wenji Wang, Lixing Tan, Yuting Guo, Jiahao Cui, and Shuai Li 
+
+Abstract — Integrating whole slide images (WSIs) with genomic profiles improves cancer survival prediction, yet the high cost and limited availability of genomic sequencing hinder multimodal clinical deployment. Ex-isting approaches for missing genomics either rely on memory-bank retrieval and generative completion, or con-fine training-time transfer to genomics reconstruction and aggregated representations, leaving fine-grained, position-matched patch supervision underexplored. To address this limitation, we propose Hierarchical Cross-modal Distilla-tion (HCD), a teacher–student framework leveraging paired pathology–genomics data to transfer multimodal prognos-tic knowledge from a frozen teacher to a pathology-only student at complementary slide and patch levels. Specifi-cally, Slide Prognostic Distillation (SPD) aligns global rep-resentations via centered, temperature-scaled distribution matching to transfer holistic prognostic cues. Meanwhile, Masked Patch Representation Distillation (MPRD) masks a random subset of patches and reconstructs the corre-sponding genomics-informed teacher representations from visible tissue context to capture fine-grained morphology– molecular interactions. After joint optimization with sur-vival supervision, the teacher and auxiliary distillation mod-ules are discarded, leaving a lightweight WSI-only model free of external memory banks or genomics reconstruction at inference. Across five TCGA datasets, HCD achieves the highest overall C-index (0.6781) among WSI-only inference methods, surpassing the undistilled TransMIL baseline (0.6573) and ablation variants using SPD or MPRD alone on every dataset. Kaplan–Meier and attention analyses further confirm clearer risk stratification and sharper focus on discriminative cellular and architectural patterns. 
+
+Index Terms — Cancer survival prediction, computational pathology, cross-modal knowledge distillation, missing ge-nomics, whole slide image. 
+
+I. I NTRODUCTION 
+
+# SURVIVAL prediction is a critical task in cancer prognosis, aiming to estimate patients’ survival risks [1]. Histopatho-logical images, digitized as whole slide images (WSIs), pro-vide rich visual information on histological features, cellular 
+
+This work was supported by National Natural Science Foundation of China (62525204) and Beijing Natural Science Foundation (L2602193). 
+
+(Corresponding author: Qing Xia.) 
+
+Kaiwen Sun, Qing Xia, Hui Sun, Wenji Wang, Lixing Tan, Jia-hao Cui, and Shuai Li are with the State Key Laboratory of Vir-tual Reality Technology and Systems, Beihang University, Beijing 100191, China (e-mail: kevinsun@buaa.edu.cn; xiaqing@buaa.edu.cn; bitsunhui@gmail.com; wangwenji@buaa.edu.cn; lexontran@163.com; cuijh@buaa.edu.cn; lishuai@buaa.edu.cn). Yuting Guo is with the School of Computer Science and Technology, Beijing Information Science and Technology University, Beijing 102206, China (e-mail: guoyuting@bistu.edu.cn). 
+
+organization, and morphological phenotypes, serving as the gold standard for cancer diagnosis [2]. However, their gi-gapixel scale and weak slide-level labels make fully supervised learning impractical, motivating weakly supervised multiple instance learning (MIL), which represents each WSI as a bag of patches and aggregates patch features into slide-level representations [3]–[6]. Early MIL methods relied on mean or max pooling, ignoring spatial and structural relationships among patches. Attention-based MIL methods [7]–[9] instead learn to weight informative instances during aggregation, while Transformer-based models explicitly capture patch–patch cor-relations and tissue heterogeneity [10]. Although pathology-only models have achieved promis-ing results, genomics data provide complementary prognostic information by revealing molecular-level cancer characteris-tics underlying tissue morphology [11], [12]. Accordingly, recent multimodal approaches integrate WSIs with genomic or transcriptomic profiles to construct comprehensive patient representations and improve prognostic stratification [4], [5], [13], [14]. However, these methods assume that both pathol-ogy and genomics modalities are available at inference. In clinical practice, genome sequencing is often unavailable due to its high cost, resulting in missing-modality scenarios that hinder multimodal deployment. Leveraging paired pathology– genomics data during training to strengthen WSI-only survival analysis models therefore offers a practical strategy to over-come this clinical deployment bottleneck. To reduce reliance on genomics at inference while retaining the benefits of multimodal training, existing studies explore three main strategies: memory-based retrieval, generative com-pletion, and cross-modal knowledge transfer. Memory-based methods store paired pathology–genomics features or risk-relevant prototypes and query them at test time to compensate for missing genomics [15], [16]. However, the retrieval effi-cacy of memory banks depends on the coverage of training data and may fail to capture rare pathology–genomics asso-ciations in historical records [15], besides requiring external banks to be retained at inference. Generative completion methods instead synthesize missing genomics representations directly from histopathology: LD-CVAE [17] reconstructs functional genomics via a conditional latent differentiation variational autoencoder, whereas MUST [18] employs con-ditional latent diffusion models to generate high-quality ge-nomics representations. Nevertheless, these strategies remain challenging because genotype-associated tissue regions may occupy only a small fraction of a gigapixel slide [19], [20], different genes encode distinct biological functions [17], 
+
+1arXiv:2612.26724v1 [cs.CV] 16 Dec 2026 and high-dimensional feature generation may produce noisy pseudo-features that degrade downstream performance [18]. Cross-modal knowledge-transfer methods leverage paired ge-nomics data to guide pathology representation learning during training, while requiring only WSIs at inference. Specifically, G-HANet [21] reconstructs genomics from WSIs via a cross-modal associating branch to distill histo-genomic associa-tions, whereas DML [22] transfers softened predictions and aggregated tumor- and microenvironment-specific subspace representations from a multimodal teacher. However, these methods rely on direct cross-modal reconstruction or ag-gregated distillation targets rather than aligning correspond-ing WSI patch representations with genomics-informed local targets, thereby underutilizing fine-grained histopathological information within tissue patches. To address this issue, we propose Hierarchical Cross-modal Distillation (HCD), a teacher–student framework that transfers multimodal prognostic knowledge at complemen-tary slide and patch levels while requiring only WSIs at inference. After training on paired pathology and genomics data, a frozen multimodal teacher jointly encodes WSI patch tokens and genomics tokens through cross-modal attention to produce a fused global slide representation and genomics-contextualized pathology patch representations. At the slide level, Slide Prognostic Distillation (SPD) aligns global teacher and student representations through centering and temperature-scaled distribution matching, providing slide-level prognostic supervision. At the patch level, Masked Patch Representation Distillation (MPRD) randomly masks a subset of student patches and trains the student to reconstruct the corresponding genomics-informed teacher patch representations, which in-tegrate patient-level molecular context from paired genomics with unmasked WSI patches via cross-modal attention. To-gether with survival supervision, these objectives encourage the student to learn both global prognostic knowledge and corresponding local tissue representations. After training, the multimodal teacher and auxiliary distillation modules are discarded, leaving a lightweight pathology-only student that predicts survival outcomes without genomics input or external memory banks. Overall, our contributions are summarized as follows: (1) We propose Hierarchical Cross-modal Distillation (HCD) for survival prediction with missing genomics, transferring mul-timodal prognostic knowledge from paired training data to a pathology-only student without genomics reconstruction or an external memory bank at inference. (2) We introduce two complementary distillation objectives: Slide Prognostic Distillation (SPD) aligns slide-level distributions to convey global prognostic information, whereas Masked Patch Repre-sentation Distillation (MPRD) reconstructs genomics-informed teacher patch representations at masked positions to guide local feature learning. (3) Five-fold cross-validation across five TCGA datasets demonstrates that HCD achieves the highest overall C-index (0.6781) among evaluated WSI-only methods, consistently outperforming the undistilled TransMIL baseline (0.6573), while component ablations and qualitative analyses confirm the complementary contributions of slide- and patch-level supervision. 
+
+II. R ELATED WORK 
+
+A. WSI-based Cancer Survival Prediction 
+
+Existing WSI-based survival prediction models largely build upon weakly supervised MIL backbones [20]. Attention-based methods such as ABMIL [7] and DeepAttnMISL [8] learn permutation-invariant attention weights over patches or phe-notype clusters for slide-level aggregation, while CLAM [9] adds instance-level clustering constraints to sharpen discrim-inative region selection. Subsequent works further address limited slide supervision and tissue heterogeneity via double-tier pseudo-bag distillation (DTFD-MIL [23]) and mixture-of-experts routing (PAMoE [24]). To jointly capture mor-phological and spatial dependencies across patches, Trans-MIL [10] integrates two Nystr¨ om self-attention layers with a pyramid position encoding generator (PPEG) to model pathological WSIs. Beyond strong unimodal prognostic perfor-mance, TransMIL retains spatially contextualized patch tokens alongside a global class token, making it an ideal pathology-only student backbone for hierarchical distillation. 
+
+B. Multimodal Cancer Survival Prediction 
+
+Multimodal survival models integrate histopathology with molecular profiles via bilinear fusion, cross-modal attention, or structured representation learning. Early fusion approaches such as Pathomic Fusion [25] and Porpoise [26] apply gated Kronecker products to capture pairwise cross-modal interac-tions. To associate tissue regions with molecular profiles effi-ciently, MCAT [3] introduces genomics-guided co-attention, later extended via optimal transport in MOTCat [13] and biological pathway tokens in SurvPath [5]. More recently, PIBD [27] and CCL [28] refine multimodal embeddings through prototypical information bottlenecking and cohort-individual cooperative learning, respectively. Among cross-modal attention architectures, CMTA [4] employs parallel encoder–decoder streams with cross-modal translation and alignment to exchange complementary information. Crucially, its pathology decoder yields genomics-contextualized patch embeddings aligned with original patch positions alongside a fused slide representation, naturally supplying the dual-granularity teacher targets for HCD. 
+
+C. Survival Prediction with Missing Genomics 
+
+Methods for survival prediction under missing genomics fall into inference-time compensation and training-time cross-modal knowledge transfer. Inference-time compensation ap-proaches retain memory bank retrieval, generative completion, or prompting modules to provide surrogate genomics features from WSIs during testing. Specifically, M 2Surv [15] retrieves paired pathology–genomics representations from a cross-slide memory bank, whereas ProSurv [16] derives missing fea-tures from risk-relevant modality-specific prototype banks. Generative completion methods instead synthesize molecular embeddings directly from histopathology: LD-CVAE [17] reconstructs function-specific genomic representations via a conditional latent differentiation variational autoencoder, while MUST [18] decouples cross-modal contextualized and 
+
+> 2
+
+Cross-modal attention 
+
+(b) Stage I: multimodal teacher   
+
+> Pathology encoder Genomics encoder
+> Pathology decoder Genomics decoder
+> Fusion
+> zT
+> MLP
+> h(k)
+> Lsurv
+> T
+
+(c) Stage II: distillation to a pathology -only student 
+
+Multimodal teacher:   
+
+> GGenomics
+> encoder
+
+aG 
+
+> Genomics
+> decoder
+
+âG  
+
+> PPathology
+> encoder
+
+aP 
+
+> Pathology
+> decoder
+
+âP
+
+UT
+
+> Cross-modal
+> attention
+
+(aG + âG) / 2 
+
+(aP + âP) / 2 
+
+MLP 
+
+Pa thology -only student: 
+
+> Masked bag
+> Full bag
+> Pathology
+> encoder
+
+s Projector Ag 
+
+> MLP
+
+Lsurv  
+
+> S
+
+LS = Lsurv  + λSPD  LSPD  + λMPRD  LMPRD 
+
+> S
+
+LT = Lsurv + α L align 
+
+> T
+
+…
+
+# 7.1 
+
+ÛSProjector  Ap MPRD  LMPRD  
+
+> zT
+> zS
+
+SPD  LSPD 
+
+> SNV
+> RNA -seq
+> CNV
+
+(a) Data preprocessing 
+
+Genomic profiles  Gene groups GPatient WSI  np patches 
+
+> …
+
+Patch bag  P 6 functional groups 
+
+SNN 
+
+Feature 
+
+Extractor 
+
+Patch bag P Gene groups G
+
+(d) Inference (pathology only) 
+
+Student 
+
+Survival MLP 
+
+WSI patch  Omics-aware patch  Predicted patch  Genomic group  Slide embedding  Class token  Masked patch 
+
+Frozen  Trainable  Forward pass  MPRD  SPD 
+
+Patient WSI  np patches 
+
+> …
+
+Patch bag  P
+
+Feature 
+
+Extractor Fig. 1. Overview of the proposed hierarchical cross-modal distillation (HCD) framework. (a) Preprocessing encodes WSIs into patch bags P and paired genomic profiles into functional gene groups G. (b) Stage I trains a multimodal teacher on paired (P, G ). (c) Stage II freezes the teacher to supervise a pathology-only student at the slide (SPD) and patch (MPRD) levels. (d) At inference, the teacher and auxiliary modules are discarded for WSI-only survival prediction. 
+
+modality-specific components to generate missing features via conditional latent diffusion. Alternatively, DisPro [29] distills unimodal knowledge into learnable prompts combined with multimodal prompting in a language model. Although flexi-ble under incomplete modalities, these approaches maintain auxiliary compensation modules at deployment and remain sensitive to retrieval gaps or noisy synthetic surrogates. In contrast, cross-modal knowledge-transfer methods lever-age paired genomics exclusively during training to deploy a lightweight WSI-only network at inference. G-HANet [21] couples its hyper-attention survival branch with an auxiliary cross-modal associating branch that reconstructs functional genomics from WSIs during training to guide pathology representation learning. Most closely related to our teacher– student paradigm, DML [22] employs disentangled subspace distillation to transfer softened outcome predictions alongside aggregated tumor- and microenvironment-specific representa-tions from a multimodal teacher to a WSI-only student. How-ever, both frameworks confine cross-modal supervision to aux-iliary genomics reconstruction, prediction logits, or aggregated subspace embeddings, leaving position-matched supervision across pathology patches underexplored. HCD bridges this gap by unifying centered slide-level distribution matching (SPD) with position-matched masked patch reconstruction (MPRD), enabling the student to capture genomics-contextualized local representations from visible tissue morphology without auxil-iary modules at inference. 
+
+III. M ETHOD 
+
+A. Overview and Problem Formulation 
+
+As illustrated in Fig. 1, the HCD framework comprises data preprocessing, multimodal teacher learning, hierarchical cross-modal distillation, and WSI-only inference. Initially, WSIs are converted into bags of pathology features, while paired 
+
+3genomic profiles are organized into functional groups and encoded as genomics tokens. The paired inputs are then fed into a CMTA multimodal teacher to learn prognostic represen-tations under survival and cross-modal alignment supervision. Subsequently, the teacher is frozen, and its learned represen-tations are transferred to a pathology-only TransMIL student through two complementary distillation modules. Specifically, SPD aligns the global feature distributions of the teacher and student to provide slide-level prognostic supervision. MPRD further provides patch-level supervision by reconstructing teacher patch representations at the corresponding masked positions in the student. The student is optimized using the survival loss together with the two distillation losses. During inference, the teacher and genomics branch are discarded, enabling WSI-only survival prediction.  
+
+> 1) Problem Formulation:
+
+Let D = {(Pi, G i, c i, t i)}Ni=1 de-note a cohort of N patients, where Pi is the WSI, Gi is the paired genomic profile available during training, ci ∈ { 0, 1}
+
+is the right-censoring indicator, and ti ∈ R+ is the overall survival time (in months). Here, ci = 0 indicates an observed death event, whereas ci = 1 indicates a right-censored obser-vation. Following standard discrete-time survival modeling [3], [4], we discretize the continuous survival time into K non-overlapping intervals indexed by k ∈ { 1, . . . , K }, mapping each ti to a discrete time-interval label yi ∈ { 1, . . . , K }.Given a patient’s paired (Pi, G i) for the multimodal teacher and Pi alone for the pathology-only student, our goal is to estimate the conditional hazard probability hi(k) ∈ (0 , 1) for each interval k ∈ { 1, . . . , K }, which represents the probability of death occurring in the k-th interval. Accordingly, the survival function is computed as Si(k) = ∏︁ ku=1 (1 − hi(u)) . 
+
+> 2) Pathology Feature Embedding:
+
+Due to the gigapixel res-olution of WSIs, we adopt the MIL formulation to represent each patient as a bag of tissue patches. Following CLAM [9], we first remove non-tissue regions and divide each WSI into non-overlapping 256 × 256 pixel patches. Subsequently, we employ a pretrained ResNet50 encoder [30] to extract a feature vector from each patch, which is further projected into a d-dimensional embedding using learnable fully connected (FC) layers. For patient i, the WSI is represented as Pi =
+
+{pi1, pi2, . . . , pi,n p } ∈ Rnp×d, where np is the number of patches.    
+
+> 3) Genomics Feature Embedding:
+
+Genomics data (e.g., RNA-seq, CNV, SNV) are typically quantified as numerous tabular attributes. Following previous work [3], [4], we group genomic profiles into six functional categories: 1) Tumor Suppressor Genes, 2) Oncogenes, 3) Protein Kinases, 4) Cell Differentiation Markers, 5) Transcription Factors, and 6) Cytokines and Growth Factors. We then employ a Self-Normalizing Network (SNN) [31] to extract a d-dimensional embedding for each group. For patient i, the genomics data are represented as Gi = {gi1, gi2, . . . , gi,n g } ∈ Rng ×d, where 
+
+ng = 6 is the number of genomics groups. 
+
+B. Teacher–Student Architecture  
+
+> 1) Multimodal Teacher:
+
+Given paired pathology and ge-nomics data, the CMTA teacher [4] produces a global prognos-tic representation for slide-level distillation and a genomics-informed representation for each pathology patch. As shown in Fig. 1(b), each modality encoder uses two Nystr¨ om self-attention layers. The pathology encoder includes PPEG be-tween the layers to encode patch positions. For patient i, the encoders produce class token representations aP 
+
+> i
+
+and aG 
+
+> i
+
+, along with patch embeddings HP 
+
+> i
+
+and genomic group embeddings 
+
+HG 
+
+> i
+
+. To capture complementary information from pathology and genomics, we apply a cross-modal attention module to the patch and genomic group embeddings to obtain 
+
+CP 
+
+> i
+
+= CA( HP 
+
+> i
+
+, H G 
+
+> i
+
+, H G 
+
+> i
+
+),CG 
+
+> i
+
+= CA( HG 
+
+> i
+
+, H P 
+
+> i
+
+, H P 
+
+> i
+
+), (1) where CP 
+
+> i
+
+aggregates genomics information for each pathol-ogy patch and CG 
+
+> i
+
+aggregates patch features for each genomic group. Two parallel decoders then translate these features into cross-modal representations. Both decoders use two self-attention layers, with PPEG in the pathology patch branch to encode positional information. We average the decoder class tokens ˆ︁ aP 
+
+> i
+
+and ˆ︁ aG 
+
+> i
+
+with their respective encoder class tokens. We employ a multilayer perceptron (MLP) to fuse the concatenated pathology and genomics features into a slide-level prognostic representation: 
+
+zT 
+
+> i
+
+= MLP (︃ aP 
+
+> i
+
++ˆ︁ aP
+
+> i
+
+2 ⊕ aG 
+
+> i
+
++ˆ︁ aG
+
+> i
+
+2)︃ , (2) where ⊕ denotes feature concatenation. The teacher’s sur-vival head takes zT 
+
+> i
+
+∈ Rd as input. During distillation, this representation provides global prognostic supervision for the pathology-only student through SPD. For patch-level supervision, we decode the cross-attention output CP 
+
+> i
+
+to obtain U T 
+
+> i
+
+= {uT
+
+> i1
+
+, . . . , uT 
+
+> i,n p
+
+}, a sequence of cross-modal embeddings aligned with the original patch posi-tions, where uT 
+
+> ij
+
+∈ Rd denotes the genomics-informed teacher representation of the j-th patch. In MPRD, the student uses the visible tissue context to predict the teacher’s genomics-informed representation of each masked patch.  
+
+> 2) Pathology-Only Student:
+
+The student uses TransMIL [10] to learn slide- and patch-level representations from the WSI alone. We prepend a learnable class token to the patch em-beddings and encode the sequence with two Nystr¨ om self-attention layers, applying PPEG between the two layers to encode positional information. For patient i, the class token si
+
+denotes the slide-level prognostic representation, and the patch token vS 
+
+> ij
+
+denotes the representation of the j-th original patch. For distillation, we project the slide and patch representations from the student’s latent space into the teacher’s feature space using MLP projectors Ag and Ap, respectively: 
+
+zS 
+
+> i
+
+= Ag (si), uS 
+
+> ij
+
+= Ap(vS 
+
+> ij
+
+). (3) Given all tissue patches from a WSI, the student uses the class token si to predict survival outcomes (Fig. 1(c)). SPD matches the feature distributions obtained from the projected class token zS 
+
+> i
+
+and the teacher’s slide representation zT 
+
+> i
+
+. For MPRD, we mask a subset of patches on the same slide. The student uses the visible tissue context to predict the teacher representation uT 
+
+> ij
+
+for each masked patch j.
+
+> 4
+
+Teacher  zT Teacher p T   
+
+> Centering
+> zT− c
+> Softmax
+> /τT
+> FIFO queue
+> |Q| = 256
+> EMA
+
+c
+
+> Center
+
+Student  zS 
+
+> Softmax
+> /τS
+> Student p S
+
+ℒSPD 
+
+> Cross -entropy
+> sg(· )
+
+Full  patch bag 
+
+Gen e groups 
+
+> CMTA teacher
+
+Masked patch bag 
+
+> TransMIL
+
+Omics -aware tokens U T 
+
+> nppatches
+> Projected tokens Û S
+> Matched masked
+> positions only
+
+ℒMPRD 
+
+> Masked MSE
+> sg(·)
+
+(a) Slide Prognostic Distillation (SPD)  (b) Masked Patch Representation Distillation (MPRD) 
+
+# v8 .3 Fig. 2. Overview of the hierarchical distillation modules in HCD. (a) Slide Prognostic Distillation (SPD) aligns the student slide distribution pS with the teacher’s centered, temperature-scaled distribution pT via cross-entropy. (b) Masked Patch Representation Distillation (MPRD) reconstructs genomics-informed teacher tokens U T from visible context, minimizing MSE between ˆU S and U T solely at masked positions. sg( ·) denotes stop-gradient. 
+
+C. Slide Prognostic Distillation 
+
+The multimodal teacher’s fused slide representation zT
+
+> i
+
+encodes global prognostic information from both histopatho-logical morphology and molecular profiles. To transfer this knowledge to the pathology-only student, SPD first converts the full-bag teacher representation zT 
+
+> i
+
+and the projected student representation zS 
+
+> i
+
+into probability distributions using teacher centering and temperature scaling, following DINO [32] (Fig. 2(a)): 
+
+pT 
+
+> i
+
+= sg [︃ softmax (︃ zT 
+
+> i
+
+− c
+
+τT)︃]︃ ,
+
+pS 
+
+> i
+
+= softmax (︃ zS
+
+> i
+
+τS)︃ , (4) where c ∈ Rd denotes the running center of teacher rep-resentations, τT, τ S > 0 are temperature hyperparameters controlling the sharpness of the respective distributions, and 
+
+sg( ·) denotes the stop-gradient operator. Here, subtracting c
+
+mitigates persistent feature offsets in the multimodal teacher, while temperature scaling modulates distribution sharpness to highlight salient feature dimensions. For each patient i, we use the teacher distribution pT 
+
+> i
+
+as the target for the student distribution pS 
+
+> i
+
+on the same slide. The resulting cross-entropy loss is 
+
+LSPD = −
+
+> d
+
+∑︂ 
+
+> ℓ=1
+
+pT 
+
+> iℓ
+
+log pS
+
+> iℓ
+
+, (5) where ℓ indexes the d feature dimensions. The student thus learns from the WSI alone which dimensions of the slide representation the multimodal teacher emphasizes for that patient. Because patient-wise MIL training precludes reliable batch-level statistics, we estimate the running center c using a first-in, first-out (FIFO) queue Q that stores recent global teacher representations from training patients. At each optimization step, after computing pT 
+
+> i
+
+with the current center, we enqueue 
+
+zT 
+
+> i
+
+into Q and update c via an exponential moving average (EMA): 
+
+c ← mc + (1 − m) 1
+
+|Q| ∑︂ z∈Q 
+
+z, (6) where m ∈ [0 , 1) is the momentum coefficient. Throughout distillation, only the queue Q and center c are updated on the teacher side, while all parameters of the multimodal teacher remain strictly frozen. 
+
+D. Masked Patch Representation Distillation 
+
+Complementary to the global slide supervision in SPD, the multimodal teacher’s patch tokens U T 
+
+> i
+
+encode genomics-informed local representations for each tissue patch. To trans-fer this local knowledge, we introduce MPRD, which trains the pathology-only student to reconstruct the corresponding teacher patch representations from masked pathology inputs (Fig. 2(b)). Specifically, for patient i, we randomly mask patches in the bag with probability r ∈ (0 , 1) to form a masked index set Mi, and replace their input patch embeddings with a shared learnable mask token emask ∈ Rd:˜︁ 
+
+eij ={︄ emask , j ∈ M i,
+
+eij , j / ∈ M i, (7) where eij ∈ Rd denotes the student’s input embedding of the 
+
+j-th patch. During training, the frozen teacher processes the unmasked full pathology bag together with the paired genomics tokens to generate the target patch sequence U T 
+
+> i
+
+. Concurrently, the student encodes the masked bag into patch tokens ˆ︁ vS 
+
+> ij
+
+and maps them through Ap to obtain projected patch represen-tations ˆ︁ uS 
+
+> ij
+
+= Ap(ˆ︁ vS 
+
+> ij
+
+) at each patch position j. To distill genomics-informed local context into the student, we supervise patch reconstruction at the masked positions by minimizing a masked mean squared error (MSE) loss: 
+
+LMPRD = 1
+
+d|M i|∑︂ j∈M i⃦⃦ˆ︁ 
+
+uS 
+
+> ij
+
+− sg( uT 
+
+> ij
+
+)⃦⃦ 22 , (8) where |M i| denotes the number of masked patches for patient 
+
+i, and the reconstruction error is averaged over all masked positions and feature dimensions. 
+
+5By withholding input features at the masked positions, MPRD prevents trivial identity mapping and forces the stu-dent’s self-attention and PPEG layers to infer genomics-informed representations from surrounding visible tissue mor-phology. In this way, patient-level molecular context is distilled into patch-level representations without requiring spatially resolved genomics measurements, directly complementing the global alignment of SPD. While combining global alignment with masked patch reconstruction draws inspiration from self-supervised masked image modeling (e.g., iBOT [33]), HCD adapts this paradigm to cross-modal survival prediction by using a frozen multimodal teacher to transfer molecularly contextualized knowledge to a pathology-only student. 
+
+E. Training Objective and Inference  
+
+> 1) Survival Supervision:
+
+For patient i, the teacher and stu-dent estimate the conditional hazards hi(k) from their slide representations ( zT 
+
+> i
+
+and si) through separate survival heads. We leverage the negative log-likelihood (NLL) loss [34] as the loss function of the survival prediction: 
+
+Lsurv = − (1 − ci) log (︁ Si(yi − 1) hi(yi))︁ 
+
+− ci log Si(yi), (9) where Si(0) = 1 . We denote the resulting teacher and student survival losses as LTsurv and LSsurv , respectively.  
+
+> 2) Two-Stage Training:
+
+In Stage I, we train the multimodal teacher on paired pathology and genomics data by combining 
+
+LTsurv with a cross-modal alignment loss [4]. Specifically, the cross-modal decoder class tokens ˆ︁ aP 
+
+> i
+
+and ˆ︁ aG 
+
+> i
+
+are aligned with the corresponding intra-modal encoder class tokens aP 
+
+> i
+
+and aG
+
+> i
+
+via an L1 norm loss: 
+
+Lalign = 1
+
+d(︂ ∥ˆ︁ aP 
+
+> i
+
+− aP 
+
+> i
+
+∥1 + ∥ˆ︁ aG 
+
+> i
+
+− aG 
+
+> i
+
+∥1)︂ . (10) The total loss function of the multimodal teacher is: 
+
+LT = LTsurv + αLalign , (11) where α is a positive hyperparameter for balancing the con-tribution of the alignment loss. In Stage II, we freeze the trained teacher and optimize the pathology-only student under the joint objective 
+
+LS = LSsurv + λSPD LSPD + λMPRD LMPRD , (12) where λSPD and λMPRD are hyperparameters balancing the slide- and patch-level distillation losses, respectively. During training, the frozen teacher encodes the paired inputs to produce the slide- and patch-level distillation targets, while the student computes LSsurv and LSPD from the full bag and 
+
+LMPRD from the masked bag. Only the student branch is updated via backpropagation.  
+
+> 3) WSI-Only Inference:
+
+At inference, given the WSI bag Pi
+
+of a test patient i, the trained student estimates the conditional hazards hi(k) and survival probabilities Si(k) in a single for-ward pass (Fig. 1(d)). The patient-level risk score is computed as 
+
+Ri = −
+
+> K
+
+∑︂ 
+
+> k=1
+
+Si(k), (13) where higher values indicate higher mortality risk. With the teacher and all auxiliary distillation modules discarded after training, HCD enables lightweight WSI-only survival predic-tion free of genomic profiling or extra inference overhead. 
+
+IV. E XPERIMENTS AND RESULTS 
+
+A. Datasets and Evaluation Metrics  
+
+> 1) Datasets:
+
+The Cancer Genome Atlas (TCGA) is a public database that contains paired histopathological WSIs, genomic profiles, and clinical survival data from cancer patients. Specif-ically, five TCGA datasets are used in our experiments: Blad-der Urothelial Carcinoma (BLCA) ( n = 373 ), Breast Invasive Carcinoma (BRCA) ( n = 956 ), Glioblastoma Multiforme and Lower-Grade Glioma (GBMLGG) (n = 569 ), Lung Adenocarcinoma (LUAD) ( n = 453 ), and Uterine Corpus Endometrial Carcinoma (UCEC) ( n = 480 ).   
+
+> 2) Evaluation Metrics:
+
+The concordance index (C-index) [35] is a metric used to evaluate the performance of survival analysis models, measuring the ability of a model to correctly order pairs of patients in terms of their predicted survival risks. The C-index can be formulated as C-index =∑︁ 
+
+> Ni=1
+
+∑︁ Nj=1 I(ti < t j ) I(Ri > R j ) (1 − ci)∑︁ 
+
+> Ni=1
+
+∑︁ Nj=1 I(ti < t j ) (1 − ci) ,
+
+(14) where N is the number of patients, I(·) denotes the in-dicator function, ti and ci are the survival time and right censorship status, and Ri is the predicted risk score. The mean C-index with its standard deviation (std) across five-fold cross-validation, along with the overall average across the five datasets, is reported for a comprehensive performance comparison. 
+
+B. Implementation Details 
+
+Following CLAM [9], tissue regions are segmented at 20 ×
+
+magnification and cropped into non-overlapping 256 × 256 
+
+patches, which are embedded into 1024-dimensional feature vectors via an ImageNet-pretrained ResNet50 [30]. Our frame-work is implemented in PyTorch on a single NVIDIA H100 GPU with K = 4 discrete survival intervals. In Stage I, the CMTA teacher [4] is trained for 30 epochs using SGD with an initial learning rate of 1 × 10 −3 and weight decay of 1 × 10 −5. In Stage II, the frozen teacher supervises the pathology-only TransMIL student [10] for 20 epochs using Lookahead-RAdam with an initial learning rate of 2 × 10 −4
+
+and weight decay of 1×10 −5. Across all datasets, SPD adopts the default DINO [32] settings of τT = 0 .04 , τS = 0 .1, and 
+
+m = 0 .9, with a FIFO queue size of |Q| = 256 . For a fair comparison, all compared methods are evaluated on identical five-fold cross-validation splits generated with a fixed random seed of 1. 
+
+C. Comparison with State-of-the-Art Methods 
+
+Table I compares HCD with three groups of survival predic-tion methods on five TCGA datasets: pathology-only methods use WSIs for both training and inference, missing-modality           
+
+> 6TABLE I C-INDEX (MEAN ±SD) COMPARISON ACROSS FIVE TCGA COHORTS . I N EACH COLUMN ,BLUE MARKS THE BEST MULTIMODAL MODEL ;BOLD AND UNDERLINING MARK THE BEST AND SECOND -BEST WSI-ONLY INFERENCE METHODS ,RESPECTIVELY .
+
+Method BLCA BRCA GBMLGG LUAD UCEC Overall 
+
+> Multimodal models
+
+MCAT [3] 0.666 ± 0.029 0.654 ± 0.030 0.841 ± 0.027 0.666 ± 0.016 0.657 ± 0.045 0.697 
+
+MOTCat [13] 0.669 ± 0.029 0.676 ± 0.021 0.836 ± 0.025 0.671 ± 0.038 0.673 ± 0.042 0.705 
+
+CMTA [4] 0.675 ± 0.025 0.631 ± 0.026 0.854 ± 0.022 0.658 ± 0.028 0.711 ± 0.047 0.706 
+
+SurvPath [5] 0.649 ± 0.021 0.653 ± 0.038 0.816 ± 0.021 0.655 ± 0.020 0.669 ± 0.043 0.688 
+
+Porpoise [26] 0.636 ± 0.024 0.652 ± 0.042 0.834 ± 0.017 0.647 ± 0.031 0.695 ± 0.032 0.693 
+
+CCL [28] 0.663 ± 0.035 0.689 ± 0.066 0.829 ± 0.026 0.675 ± 0.013 0.683 ± 0.038 0.708 
+
+PIBD [27] 0.634 ± 0.029 0.636 ± 0.028 0.817 ± 0.038 0.628 ± 0.063 0.687 ± 0.072 0.680 
+
+> Pathology-only models
+
+TransMIL [10] 0.571 ± 0.039 0.621 ± 0.042 0.788 ± 0.036 0.631 ± 0.048 0.676 ± 0.033 0.657 
+
+ABMIL [7] 0.544 ± 0.056 0.571 ± 0.041 0.746 ± 0.038 0.580 ± 0.070 0.623 ± 0.059 0.613 
+
+CLAM-SB [9] 0.555 ± 0.028 0.579 ± 0.048 0.781 ± 0.036 0.583 ± 0.053 0.654 ± 0.025 0.630 
+
+CLAM-MB [9] 0.565 ± 0.027 0.578 ± 0.032 0.776 ± 0.034 0.582 ± 0.072 0.609 ± 0.082 0.622 
+
+DeepAttnMISL [8] 0.504 ± 0.042 0.524 ± 0.043 0.734 ± 0.029 0.548 ± 0.050 0.597 ± 0.059 0.581 
+
+PAMoE [24] 0.581 ± 0.009 0.593 ± 0.012 0.794 ± 0.015 0.546 ± 0.040 0.659 ± 0.069 0.635 
+
+DTFD-MIL [23] 0.546 ± 0.021 0.609 ± 0.059 0.792 ± 0.023 0.585 ± 0.066 0.656 ± 0.045 0.638 
+
+> Missing-modality methods
+
+G-HANet [21] 0.595 ± 0.010 0.633 ± 0.042 0.800 ± 0.026 0.613 ± 0.035 0.696 ± 0.039 0.668 
+
+LD-CVAE (MCAT) [17] 0.586 ± 0.015 0.604 ± 0.027 0.731 ± 0.008 0.600 ± 0.038 0.653 ± 0.044 0.635 
+
+LD-CVAE (SurvPath) [17] 0.573 ± 0.013 0.614 ± 0.024 0.744 ± 0.039 0.579 ± 0.034 0.649 ± 0.036 0.632 
+
+HCD 0.600 ± 0.042 0.639 ± 0.032 0.802 ± 0.029 0.654 ± 0.051 0.695 ± 0.034 0.678 
+
+methods use paired WSIs and genomics during training and only WSIs at inference, and multimodal models use both modalities for training and inference.  
+
+> 1) Comparison with Pathology-Only Baselines:
+
+As shown in Table I, HCD achieves a higher mean C-index than all pathology-only baselines on each of the five TCGA datasets. The largest gain over the strongest pathology-only baseline occurs on LUAD, where HCD achieves a C-index of 0.654 compared with 0.631 for TransMIL. On GBMLGG, HCD achieves 0.802, exceeding the best pathology-only result of 0.794 from PAMoE. Compared with TransMIL, the strongest pathology-only baseline overall, HCD improves the overall C-index from 0.657 to 0.678, an absolute gain of 0.021. Both models use the same TransMIL architecture and WSI-only inference procedure, suggesting that the performance gain comes from multimodal distillation during training.  
+
+> 2) Comparison with Missing-Modality Methods:
+
+Among the missing-modality methods in Table I, HCD achieves the high-est overall C-index (0.678), followed by G-HANet (0.668). Specifically, HCD obtains a higher mean C-index than G-HANet on four of the five datasets, with the largest gain on LUAD (0.654 vs. 0.613), while remaining comparable on UCEC (0.695 vs. 0.696). Compared with the generative baselines, HCD also surpasses both LD-CVAE (MCAT) and LD-CVAE (SurvPath) on every dataset, improving upon their overall C-indices (0.635 and 0.632) by 0.043 and 0.046, respectively. These results suggest that our hierarchical dis-tillation framework transfers multimodal prognostic knowl-edge more effectively than missing-modality completion (LD-CVAE) or cross-modal association during training (G-HANet).  
+
+> 3) Comparison with Multimodal Models:
+
+In Table I, the multimodal models achieve overall C-indices ranging from 0.680 for PIBD to 0.708 for CCL, serving as a full-modality reference with paired genomics available at inference. Notably, HCD closes 42.9% of the overall performance gap between the undistilled TransMIL baseline and the CMTA teacher (0.706), narrowing it from 0.049 to 0.028. Moreover, using WSIs alone, HCD attains an overall C-index of 0.678, comparable to that of full-modality PIBD (0.680), and surpasses it on three of the five datasets—BRCA (0.639 vs. 0.636), LUAD (0.654 vs. 0.628), and UCEC (0.695 vs. 0.687). Although clear differences remain on BLCA and GBMLGG, where genomic profiles provide stronger complementary prognostic information, these results highlight the potential of HCD to ap-proach multimodal prognostic performance without requiring genomics during inference. 
+
+D. Ablation Study 
+
+Table II evaluates the contribution of each distillation mod-ule across four configurations of the TransMIL student: the undistilled baseline, SPD alone, MPRD alone, and full HCD. All four use the same TransMIL architecture and require only WSIs at inference. The multimodal CMTA teacher is included for reference.  
+
+> 1) Individual Effects of SPD and MPRD:
+
+Compared with the undistilled baseline (0.6573), SPD alone raises the overall C-index to 0.6628 ( +0 .0055 ), improving performance on four of the five datasets (up to +0 .0168 on LUAD) with a slight decrease on BRCA ( −0.0029 ). MPRD alone yields gains on all five datasets and increases the overall C-index to 0.6646 (+0 .0073 ), with the largest improvement on BLCA ( +0 .0205 ). Moreover, the relative strengths of the two modules vary across datasets: MPRD outperforms SPD on BLCA, BRCA,                 
+
+> 7TABLE II ABLATION STUDY OF SPD AND MPRD WITH A CMTA TEACHER (REFERENCE )AND TRANS MIL STUDENT ACROSS FIVE TCGA COHORTS (MEAN ±
+> SD). B OLD AND UNDERLINING DENOTE THE BEST AND SECOND -BEST WSI-ONLY STUDENT RESULTS ,RESPECTIVELY .
+
+Model SPD MPRD BLCA BRCA GBMLGG LUAD UCEC Overall CMTA 0.6750 ± 0.0249 0.6305 ± 0.0263 0.8540 ± 0.0222 0.6577 ± 0.0279 0.7110 ± 0.0472 0.7056 
+
+TransMIL – – 0.5709 ± 0.0385 0.6211 ± 0.0420 0.7879 ± 0.0364 0.6309 ± 0.0481 0.6755 ± 0.0331 0.6573 
+
+SPD ✓ – 0.5789 ± 0.0242 0.6182 ± 0.0406 0.7893 ± 0.0343 0.6477 ± 0.0441 0.6800 ± 0.0305 0.6628 
+
+MPRD – ✓ 0.5914 ± 0.0330 0.6295 ± 0.0442 0.7932 ± 0.0282 0.6325 ± 0.0378 0.6762 ± 0.0216 0.6646 
+
+HCD ✓ ✓ 0.6002 ± 0.0421 0.6393 ± 0.0321 0.8017 ± 0.0294 0.6544 ± 0.0506 0.6949 ± 0.0340 0.6781 0.00 0.25 0.50 0.75 1.00 0 50 100 150 
+
+P-value = 1.3e-2 
+
+> High risk Low risk
+
+BLCA    
+
+> 0.00 0.25 0.50 0.75 1.00 050 100 150
+
+P-value = 1.1e-3    
+
+> High risk Low risk
+> 080 160 240
+
+P-value = 3.0e-2 
+
+> High risk Low risk
+
+BRCA    
+
+> 080 160 240
+
+P-value = 1.2e-4    
+
+> High risk Low risk
+> 060 120 180
+
+P-value = 0.0 
+
+> High risk Low risk
+
+GBMLGG    
+
+> 060 120 180
+
+P-value = 0.0    
+
+> High risk Low risk
+> 080 160 240
+
+P-value = 2.7e-4 
+
+> High risk Low risk
+
+LUAD    
+
+> 080 160 240
+
+P-value = 0.0    
+
+> High risk Low risk
+> 060 120 180
+
+P-value = 0.0 
+
+> High risk Low risk
+
+UCEC    
+
+> 060 120 180
+
+P-value = 0.0 
+
+> High risk Low risk
+> TransMIL HCD
+
+Time (months)     
+
+> Fig. 3. Kaplan–Meier curves for TransMIL (top) and HCD (bottom) across five TCGA cohorts. Each fold’s median predicted risk defines the high-risk (red) and low-risk (blue) groups. Bands indicate 95% confidence intervals and plus signs mark right censoring. A displayed log-rank p-value of 0.0 denotes p < 10 −4.
+
+and GBMLGG, whereas SPD achieves higher C-indices on LUAD and UCEC. This contrast suggests that slide-level rep-resentation alignment and masked patch reconstruction transfer different prognostic information from the multimodal teacher. 
+
+2) Complementarity of Joint Distillation: Combining both distillation modules, HCD achieves the highest mean C-index among all student configurations across all five datasets, reaching an overall C-index of 0.6781. Relative to the undis-tilled baseline, HCD achieves consistent gains ranging from 
+
++0 .0138 on GBMLGG to +0 .0293 on BLCA, with an over-all improvement of +0 .0208 . Furthermore, HCD surpasses the stronger single distillation module configuration on each dataset by +0 .0067 (LUAD) to +0 .0149 (UCEC), outperform-ing SPD alone by +0 .0153 and MPRD alone by +0 .0135 
+
+overall. These results demonstrate that SPD and MPRD pro-vide complementary slide- and patch-level supervision, jointly improving WSI-only survival prediction. 
+
+E. Kaplan–Meier Survival Analysis 
+
+To further evaluate the prognostic stratification capability of HCD, we perform Kaplan–Meier survival analysis comparing HCD with the undistilled TransMIL baseline across all five TCGA cohorts (Fig. 3). Specifically, within each validation fold, patients are partitioned into low- and high-risk groups based on the median predicted risk score, and the resulting risk assignments are aggregated across all five folds to plot the survival curves. Furthermore, we apply the log-rank test to quantify the statistical significance of survival differences between the two groups. While both models achieve statistically significant separa-tion ( p < 0.05 ) across all five cohorts, HCD yields clearer survival stratification and lower log-rank p-values, particularly on cohorts where the pathology-only baseline is weaker. Specifically, HCD lowers the log-rank p-value by more than an order of magnitude on BLCA (from 1.3 × 10 −2 to 1.1 ×
+
+10 −3) and by over two orders of magnitude on BRCA (from 
+
+3.0×10 −2 to 1.2×10 −4), widening the separation between the two risk groups on BLCA and eliminating the survival curve overlap observed in TransMIL during mid-to-late follow-up on BRCA. On LUAD, HCD further reduces the p-value from 
+
+2.7 × 10 −4 to below 10 −4, while preserving clear, highly significant separation ( p < 10 −4) on GBMLGG and UCEC. Consistent with the C-index improvements in Tables I and II, these results confirm that hierarchical cross-modal distillation improves WSI-only survival analysis performance. 
+
+F. Qualitative Attention Analysis 
+
+To examine how hierarchical cross-modal distillation in-fluences spatial attention in the pathology-only student, Fig. 4 compares WSI attention heatmaps and paired high-magnification regions of interest (ROIs) between the undis-tilled TransMIL baseline and HCD across five TCGA valida-
+
+8Case H&E overview TransMIL HCD TransMIL ROI HCD ROI 
+
+(a) BLCA  
+
+> TCGA-CF-A1HR High risk AB
+
+(b) BRCA  
+
+> TCGA-AN-A0XT High risk
+> AB
+
+(c) GBMLGG  
+
+> TCGA-E1-A7YI High risk A B
+
+(d) LUAD 
+
+> TCGA-55-8510 Low risk
+> AB
+
+(e) UCEC   
+
+> TCGA-AP-A0LT High risk ABFig. 4. Patch attention maps for TransMIL and HCD in one validation case per TCGA cohort. Colors indicate within-slide attention percentiles. H&E crops show regions ranked higher by TransMIL (A, blue box) or HCD (B, red box). Risk labels use HCD’s median predicted risk within each validation fold.
+
+tion cases, one from each cancer type. For fair visualization, patch attention scores from each model are normalized to within-slide percentiles, and two matched 256 × 256 -pixel patches are highlighted at identical coordinates: Region A (blue), ranked higher by TransMIL, and Region B (red), ranked higher by HCD. At the slide level, the contrast between the two models is clearest in the UCEC example (Fig. 4(e)), where patches in the lower stromal region rank highly in TransMIL, whereas HCD assigns higher ranks to patches in the more densely cellular upper region. Closer inspection of the paired high-magnification ROIs re-veals a consistent morphological contrast across the four cases classified as high risk by HCD (BLCA, BRCA, GBMLGG, and UCEC). In these slides, Region A consists predominantly of paucicellular eosinophilic stroma, wavy fibrous bundles, or aligned fibrillary tissue, whereas Region B contains denser cellular clusters with more prominent nuclear pleomorphism. In the BLCA and BRCA examples (Fig. 4(a)–(b)), patches containing enlarged, hyperchromatic nuclei rank below the 2nd percentile in TransMIL and above the 98th percentile in HCD. Similarly, in GBMLGG (Fig. 4(c)), patches with densely packed, variably shaped nuclei rank higher in HCD than patches with aligned elongated nuclei in eosinophilic tissue. In UCEC (Fig. 4(e)), TransMIL ranks interlacing fibrous bundles with sparse nuclei higher (Region A), whereas HCD assigns higher ranks to crowded cells arranged around small lumen-like spaces (Region B). In contrast, the LUAD case classified as low risk by HCD (Fig. 4(d)) shows that HCD does not uniformly favor hypercellular patches. Whereas TransMIL assigns higher ranks to patches of tightly packed, uniform round-to-oval nuclei (Region A), HCD prioritizes patches with thin-walled, curved septa enclosing open alveolar-like airspaces (Region B), il-lustrating that its attention extends beyond cellular density to open parenchymal architecture. Taken together with the consistent C-index gains (Tables I and II) and clearer Kaplan– Meier risk stratification (Fig. 3), these qualitative observations indicate that hierarchical cross-modal distillation guides the pathology-only student away from sparse stromal regions toward more distinctive cellular and architectural patterns, providing visual support for the effectiveness of HCD over the undistilled TransMIL baseline. 
+
+V. C ONCLUSION 
+
+In this paper, we proposed Hierarchical Cross-modal Distil-lation (HCD), a teacher–student framework leveraging paired 
+
+> 9
+
+WSIs and genomics during training to improve WSI-only sur-vival prediction. Guided by a frozen multimodal teacher, HCD unifies Slide Prognostic Distillation (SPD) for global distribu-tion alignment and Masked Patch Representation Distillation (MPRD) for position-matched masked patch reconstruction, discarding all auxiliary modules after training for lightweight inference. Across five TCGA datasets, HCD achieves the highest overall C-index (0.6781) among evaluated WSI-only methods, consistently outperforming TransMIL (0.6573) and single-objective variants, while Kaplan–Meier and attention analyses confirm clearer risk stratification and discriminative spatial attention. Future work will validate HCD on multicen-ter cohorts and extend it to flexible missing-modality scenarios in both training and inference. 
+
+REFERENCES 
+
+[1] Y. Lee et al. , “Derivation of prognostic contextual histopathological features from whole-slide images of tumours via graph deep learning,” 
+
+Nature Biomedical Engineering , vol. 6, no. 12, pp. 1452–1466, 2022. [2] N. Kumar, R. Gupta, and S. Gupta, “Whole slide imaging (wsi) in pathology: current perspectives and future directions,” Journal of digital imaging , vol. 33, no. 4, pp. 1034–1040, 2020. [3] R. J. Chen et al. , “Multimodal co-attention transformer for survival prediction in gigapixel whole slide images,” in Proceedings of the IEEE/CVF international conference on computer vision , pp. 4015–4025, 2021. [4] F. Zhou and H. Chen, “Cross-modal translation and alignment for survival analysis,” in Proceedings of the IEEE/CVF International Con-ference on Computer Vision , pp. 21485–21494, 2023. [5] G. Jaume, A. Vaidya, R. J. Chen, D. F. Williamson, P. P. Liang, and F. Mahmood, “Modeling dense multimodal interactions between biolog-ical pathways and histology for survival prediction,” in Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition ,pp. 11579–11590, 2024. [6] K. Sun, Y. Guo, Y. He, Z. Liu, J. Cui, and S. Li, “Genomics-aware multimodal self-supervised learning for cancer survival prediction,” in 
+
+2025 IEEE International Conference on Bioinformatics and Biomedicine (BIBM) , pp. 2817–2824, IEEE, 2025. [7] M. Ilse, J. Tomczak, and M. Welling, “Attention-based deep multiple instance learning,” in International conference on machine learning ,pp. 2127–2136, PMLR, 2018. [8] J. Yao, X. Zhu, J. Jonnagaddala, N. Hawkins, and J. Huang, “Whole slide images based cancer survival prediction using attention guided deep multiple instance learning networks,” Medical Image Analysis , vol. 65, p. 101789, 2020. [9] M. Y. Lu, D. F. Williamson, T. Y. Chen, R. J. Chen, M. Barbieri, and F. Mahmood, “Data-efficient and weakly supervised computational pathology on whole-slide images,” Nature biomedical engineering ,vol. 5, no. 6, pp. 555–570, 2021. [10] Z. Shao et al. , “Transmil: Transformer based correlated multiple instance learning for whole slide image classification,” Advances in neural information processing systems , vol. 34, pp. 2136–2147, 2021. [11] M. Yang et al. , “A multi-omics machine learning framework in predict-ing the survival of colorectal cancer patients,” Computers in biology and medicine , vol. 146, p. 105516, 2022. [12] M. Qu et al. , “Boundary-guided learning for gene expression prediction in spatial transcriptomics,” in 2024 IEEE International Conference on Bioinformatics and Biomedicine (BIBM) , pp. 445–450, IEEE, 2024. [13] Y. Xu and H. Chen, “Multimodal optimal transport-based co-attention transformer with global structure consistency for survival prediction,” in Proceedings of the IEEE/CVF international conference on computer vision , pp. 21241–21251, 2023. [14] B. Fu et al. , “Hsfsurv: A hybrid supervision framework at individual and feature levels for multimodal cancer survival analysis,” Medical Image Analysis , p. 103810, 2025. [15] M. Qu et al. , “Memory-augmented incomplete multimodal survival prediction via cross-slide and gene-attentive hypergraph learning,” in 
+
+International Conference on Medical Image Computing and Computer-Assisted Intervention , pp. 318–327, Springer, 2025. [16] F. Liu et al. , “Prototype-guided cross-modal knowledge enhancement for adaptive survival prediction,” in International Conference on Medical Image Computing and Computer-Assisted Intervention , pp. 522–532, Springer, 2025. [17] J. Zhou, J. Tang, Y. Zuo, P. Wan, D. Zhang, and W. Shao, “Robust multimodal survival prediction with conditional latent differentiation variational autoencoder,” in 2025 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pp. 10384–10393, IEEE, 2025. [18] K. Kim and D. Hwang, “Must: Modality-specific representation-aware transformer for diffusion-enhanced survival prediction with missing modality,” in Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , pp. 30312–30321, 2026. [19] X. Zhu, J. Yao, F. Zhu, and J. Huang, “Wsisa: Making survival prediction from whole slide histopathological images,” in 2017 IEEE Conference on Computer Vision and Pattern Recognition (CVPR) , pp. 6855–6863, IEEE, 2017. [20] G. Campanella et al. , “Clinical-grade computational pathology us-ing weakly supervised deep learning on whole slide images,” Nature medicine , vol. 25, no. 8, pp. 1301–1309, 2019. [21] Z. Wang, Y. Zhang, Y. Xu, S. Imoto, H. Chen, and J. Song, “Histo-genomic knowledge association for cancer prognosis from histopathol-ogy whole slide images,” IEEE Transactions on Medical Imaging ,vol. 44, no. 5, pp. 2170–2181, 2025. [22] Y. Zhang, X. Wang, A. Liu, L. Yu, and C. Li, “Disentangled multi-modal learning of histology and transcriptomics for cancer characterization,” 
+
+IEEE Transactions on Medical Imaging , 2026. [23] H. Zhang et al. , “Dtfd-mil: Double-tier feature distillation multiple instance learning for histopathology whole slide image classification,” in 2022 IEEE/CVF Conference on Computer Vision and Pattern Recog-nition (CVPR) , pp. 18780–18790, IEEE, 2022. [24] J. Wu et al. , “Learning heterogeneous tissues with mixture of experts for gigapixel whole slide images,” in 2025 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pp. 5144–5153, IEEE, 2025. [25] R. J. Chen et al. , “Pathomic fusion: an integrated framework for fusing histopathology and genomic features for cancer diagnosis and prognosis,” IEEE transactions on medical imaging , vol. 41, no. 4, pp. 757–770, 2020. [26] R. J. Chen et al. , “Pan-cancer integrative histology-genomic analysis via multimodal deep learning,” Cancer cell , vol. 40, no. 8, pp. 865–878, 2022. [27] Y. Zhang, Y. Xu, J. Chen, F. Xie, and H. Chen, “Prototypical infor-mation bottlenecking and disentangling for multimodal cancer survival prediction,” in International Conference on Learning Representations ,vol. 2024, pp. 36854–36876, 2024. [28] H. Zhou, F. Zhou, and H. Chen, “Cohort-individual cooperative learning for multimodal cancer survival analysis,” IEEE Transactions on Medical Imaging , vol. 44, no. 2, pp. 656–667, 2024. [29] Y. Xu, F. Zhou, C. Zhao, Y. Wang, C. Yang, and H. Chen, “Distilled prompt learning for incomplete multimodal survival prediction,” in 2025 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pp. 5102–5111, IEEE, 2025. [30] K. He, X. Zhang, S. Ren, and J. Sun, “Deep residual learning for image recognition,” in Proceedings of the IEEE conference on computer vision and pattern recognition , pp. 770–778, 2016. [31] G. Klambauer, T. Unterthiner, A. Mayr, and S. Hochreiter, “Self-normalizing neural networks,” Advances in neural information process-ing systems , vol. 30, 2017. [32] M. Caron et al. , “Emerging properties in self-supervised vision trans-formers,” in 2021 IEEE/CVF international conference on computer vision (ICCV) , pp. 9630–9640, IEEE, 2021. [33] J. Zhou et al. , “ibot: Image bert pre-training with online tokenizer,” 
+
+arXiv preprint arXiv:2111.07832 , 2021. [34] S. G. Zadeh and M. Schmid, “Bias in cross-entropy-based training of deep survival networks,” IEEE transactions on pattern analysis and machine intelligence , vol. 43, no. 9, pp. 3126–3137, 2020. [35] F. E. Harrell, R. M. Califf, D. B. Pryor, K. L. Lee, and R. A. Rosati, “Evaluating the yield of medical tests,” Jama , vol. 247, no. 18, pp. 2543– 2546, 1982. 
+
+10

@@ -1,0 +1,199 @@
+Title: ADAPT: Aggregate, Defer, and Align for Reliable Phenotype Screening under Treatment and Experiment Shift
+
+URL Source: https://arxiv.org/pdf/2612.16337v1
+
+Published Time: Fri, 11 Dec 2026 02:23:41 GMT
+
+Number of Pages: 6
+
+Markdown Content:
+# ADAPT: Aggregate, Defer, and Align for Reliable Phenotype Screening under Treatment and Experiment Shift 
+
+Junsu Lim 
+
+OUTTA junsu.lim@outta.ai 
+
+Kyeonghun Kim 
+
+OUTTA kyeonghun.kim@outta.ai 
+
+Jieun Lee 
+
+Sangmyung University 202215066@sangmyung.kr 
+
+Sewon Park 
+
+Sungkyunkwan University lia0723@g.skku.edu 
+
+Youngung Han 
+
+Seoul National University yuhan@snu.ac.kr 
+
+Eunseob Choi 
+
+GIST eunseobchoi@gm.gist.ac.kr 
+
+Ken Ying-Kai Liao 
+
+NVIDIA AI Technology Center kenyingkail@nvidia.com 
+
+Hyuk-Jae Lee 
+
+Seoul National University hyukjae@snu.ac.kr 
+
+Nam-Joon Kim †
+
+Seoul National University knj01@snu.ac.kr 
+
+Abstract —Screening unseen treatments by cell morphology requires deciding not only which response group a sample belongs to, but also whether the prediction can be trusted and how many images are worth acquiring. We treat this as a policy that accepts a prediction, averages more replicate wells, or defers the sample for re-measurement, and we evaluate it on 37 immune and vascular stimuli from the public RxRx2 HUVEC Cell Painting data with entire treatments held out. A 6 KB Logistic model on the released embeddings reaches a balanced accuracy (BA) of 0.442, although chemokine and angiogenic responses are nearly indistinguishable. Under treatment shift, averaging six replicate wells raises BA by 0.049 (paired 95% CI 0.005–0.096), and nested confidence-based deferral raises the BA of accepted predictions by 0.100 (0.048–0.120) at 53% coverage. Averaging three wells and deferring the least confident quarter of conditions reaches, on the accepted conditions, accuracy comparable to six wells with half the imaging; stopping early well by well performs worse. Under experiment shift, where a model trained on one HUVEC experiment is tested on the other, both controls lose most of their benefit. Centering each experiment on its untreated control wells needs no labels; it reduces the area under the balanced-error– coverage curve by 0.059 (0.026–0.085) and restores a selective operating point for the source-calibrated threshold, but brings no detectable aggregation gain. Using three instead of six raw-image channels lowers BA from 0.398 to 0.362 with almost no change in inference compute, so the benefit of fewer channels lies in staining, acquisition, and storage cost. 
+
+Index Terms —Cell Painting, high-content screening, treatment shift, selective prediction, batch effects, lightweight inference. 
+
+I. I NTRODUCTION 
+
+Cell Painting converts cellular responses to perturbations into multiplexed images that support mechanism-oriented screening, but its signal can be confounded by experimental and imaging variation [1], [2]. In the immune phenomics work associated with RxRx2, soluble factors with related function 
+
+> †
+
+Corresponding author. 
+
+showed related morphology [3]. A practical screening pipeline must therefore decide not only which response group is pre-dicted, but whether the prediction is reliable enough to act on. The question sharpens as assays move toward compact, lower-cost imagers: each fluorescence channel adds a stain, light source, filter set, and exposure time, so channel count drives device cost, acquisition time, and data volume. Moreover, every new screening run is a new experimental batch, so a model trained on earlier runs always faces experiment shift in addition to novel treatments. Image-based profiling has moved from hand-crafted fea-tures toward learned representations [4]–[6], and established workflows rely on replicate reproducibility, batch correction, and normalization to control wells [1], [2], [4], [7]. Batch effects are strong enough that the related RxRx1 dataset was released specifically to benchmark their correction [8]. In a separate line of work, selective classification allows a model to abstain when its confidence is low [9], [10], which in turn requires well-calibrated probabilities [11]. Screening a previously unseen soluble factor brings these strands together in one operational question: when should a low-cost prediction be accepted, averaged across additional wells, or deferred for re-measurement? We are not aware of a published baseline for this decision with entire treatments held out, so we compare the controls with one another rather than with a prior method. Our contribution is therefore a screening policy rather than a new classifier (Fig. 1), evaluated on stimuli never seen during training. We contribute: 1) an expert-reviewed four-group mapping of 37 stimuli (Table I) with group-specific reporting that exposes biases hidden by aggregate scores; 2) a treatment-held-out evaluation of replicate-well aggregation, plate and control-well centering, and nested confidence-based deferral, individually and as a combined aggregate-then-defer arXiv:2612.16337v1 [cs.LG] 10 Dec 2026 TABLE I EXPERT -REVIEWED MAPPING OF THE 37 R XRX2 TREATMENTS (NAMES AS IN THE RXRX2 METADATA ). Group n Treatments Interferons (I/II) 5 IFN-alpha-A, IFNB-1, IFNE, IFN-omega, IFN-gamma IL-1/TNF family 8 IL-1-alpha, IL-1-beta, TNF-alpha, TNF-beta, IL-18, IL-33, IL-36-gamma, TL-1A CXC/CC chemokines 16 ENA-78, GCP-2, GRO-alpha, GRO-B, GRO-gamma, IL-8, IP-10, I-TAC, CCL-1, CCL14a, CCL21, CCL28, CCL-4, MCP-1, MCP-2, MCP-3 Angiogenic/vascular 8 Angiopoietin-1, -2, -4, VEGF-165, VEGFC, VEGF-D, EG-VEGF, PLGF-4 
+
+policy, with paired confidence intervals, reported separately under treatment shift and under experiment shift; and 3) a raw-image 6/3/2-channel ablation that separates acquisition burden from inference cost. The individual controls are established practice [4]; our aim is to quantify how far each can be trusted under treatment and experiment shift when applied to unseen stimuli. Because the policy does not depend on a particular classifier, we deliberately use compact models (Logistic Regression and XGBoost on released embeddings, MobileNetV3-Small on raw images) that could run on the low-cost computer attached to a compact imager. Section II describes the data and protocols, Section III reports results under both kinds of shift, and Section IV discusses limitations. II. M ATERIALS AND METHODS 
+
+A. Data and functional labels 
+
+We use released RxRx2 HUVEC metadata and image em-beddings [12], and the raw six-channel images of all sites of the analysed treatments. Functional labels were curated by the authors and verified by a professor of pharmacy (Table I); type-III interferons (IL-28A, IL-28B, IL-29) were excluded because of limited expected HUVEC responsiveness. Each treatment is applied at six concentrations in two experiments (HUVEC-1, HUVEC-2), giving 444 conditions with six replicate wells each and 10,642 image sites on 24 plates. 
+
+B. Evaluation protocols and models 
+
+All experiments hold out entire treatments. Embedding experiments use five-fold stratified group cross-validation with treatment as the group. Raw-image experiments use one fixed split of 23 training, 5 validation, and 9 test treatments, covering every group, because repeated CNN training was computationally impractical; absolute scores from the two protocols are not directly comparable. We report macro-F1, balanced accuracy (BA), and expected calibration error (ECE). Confidence intervals use a treatment-level cluster bootstrap (1,000 resamples); comparisons evaluate both settings on the same resampled treatments, giving paired intervals. On embeddings we benchmark standardized, class-weighted Logistic Regression; XGBoost [13] with and without class weighting, to expose the effect of class imbalance (250 trees, depth 4, learning rate 0.06, row and column subsampling 0.85); and a small MLP (64 and 32 hidden units, class-balanced resampling, early stopping). Latency is measured per site on a laptop CPU (Intel Core Ultra 7 255H) together with the serialized model size. For raw images, we fine-tune ImageNet-pretrained MobileNetV3-Small [14] whose first convolution is replaced by a C-channel layer initialized from the channel-averaged RGB filter scaled by 3/C , with a four-way classifier. Sites are resized to 224 × 224 , augmented with random flips and 90 ◦ rotations, and sampled with class-balanced weights. Training uses AdamW (learning rate and weight decay 10 −4), batch size 32, and up to 25 epochs with early stopping (patience 5) on validation performance. Six channels are compared with DNA/RNA/mitochondria and DNA/mitochondria subsets, fixed before inspecting test results; six- and three-channel models use two seeds, and the two-channel model is exploratory with one. 
+
+C. Reliability analyses Replicate aggregation. Using the Logistic model, we first average the sites of each well and then average k wells into one embedding per condition. For k ∈ { 1, 2, 3} the wells are drawn at random ten times, and k = 6 uses all wells. To see where extra wells help most, we also report a low and a high stratum, formed by the two lowest and the two highest of each treatment’s six concentrations. 
+
+Plate awareness. We test whether wells of the same con-dition are more similar on the same plate than across plates, and we evaluate plate centering, which subtracts each plate’s mean embedding and needs no labels. 
+
+Deferral. We use class-weighted XGBoost because it was the best-calibrated model (ECE 0.013, versus 0.030 without weighting). A site is accepted when its maximum class proba-bility exceeds a threshold τ and is otherwise deferred [10]. To choose τ without touching the test treatments, each outer fold withholds one training treatment per group as a calibration set. On a grid from 0.40 to 0.80 in steps of 0.05, we take the lowest 
+
+τ whose calibration-set error (site-level 1−accuracy) is at most 0.40 and apply it unchanged to the test fold. We score deferral by the BA of the accepted sites, equivalently the balanced error 1 − BA , so that it cannot look better simply by keeping majority-group sites. The unweighted model is reported for comparison. 
+
+Experiment shift. Within the same treatment-held-out folds, we train on one HUVEC experiment and test on the other, in both directions. Raw embeddings are compared with two label-free centerings of each experiment: subtracting the mean of all its analysed sites, or subtracting the mean of its untreated control (EMPTY) sites, of which there are about 3,790 per experiment. The second option does not depend on which treatments a batch contains. We repeat aggregation and nested deferral in this setting, taking the calibration treatments and τ
+
+from the source experiment only. Because the resulting cover-age differs between representations, we also compare deferral at matched coverage and by the area under the balanced-error– coverage curve between 20% and 100% coverage (AURC). 1 HUVEC plate                    
+
+> 37 stimuli × 6 conc. IFN IL-1/TNF Chemo Angio
+> 2Cell Painting
+> six stains, 4 sites / well
+> 3Representation
+> released embedding (128-d, 6 ch) CNN 6 / 3 / 2 ch
+> 4Classi fi er
+> 4 groups + con fi dence
+> 5Reliability controls
+> experiment centering well aggregation con fi dence ≥τ
+> 6Decision
+> Accept Aggregate Defer
+> re-measure
+> DNA ER Actin RNA Mito Golgi
+> raw centered τ
+
+Fig. 1. Reliability-aware screening pipeline (steps 1–6). Top: stimulated HUVEC wells (plate schematic; colour and marker shape encode the functional group, grey wells are untreated controls) are imaged with six Cell Painting stains (one TNF-α site shown; blue outlines mark the DNA/RNA/mitochondria subset) and represented either by released 128-d embeddings from all six channels (real embeddings of eight sites) or by a CNN on a 6/3/2-channel subset. Bottom: classifier confidences pass through the reliability controls, illustrated with real data: embeddings of HUVEC-1 (grey) and HUVEC-2 (orange) before and after per-experiment centering, averaging of replicate wells, and the distribution of class-weighted XGBoost confidences with threshold τ . The decision plate routes predictions to accept, aggregate more wells, or defer for re-measurement; the components are evaluated individually and combined as a fixed-k
+
+aggregate-then-defer policy (Sec. III-D), with sequential well-by-well routing as a comparison. All evaluations hold out entire treatments. Images from RxRx2 [12]. 
+
+Combined policy. Here each condition is imaged one well at a time and classified by a class-weighted Logistic model trained on random averages of one to six wells of the training conditions. A fixed-k policy averages k wells and then defers the least confident conditions; its threshold is set on the pooled test confidences to reach a target coverage, so this analysis is not nested. A sequential policy instead stops at the first 
+
+k whose confidence reaches τ and defers the condition if six wells are not enough. Cost is the mean number of wells imaged per condition, averaged over ten random well orders. 
+
+Diagnostics. To examine the main confusion, we train a three-class variant that merges the chemokine and angiogenic groups and a binary chemokine-versus-angiogenic classifier. III. R ESULTS 
+
+A. Embedding baselines and group-specific behavior 
+
+Logistic Regression reaches BA 0.442 (Table II), within 0.004 of the best model, class-weighted XGBoost (0.446), while needing only 6.1 KB and 0.47 ms per site. Class weight-ing improves XGBoost’s macro-F1 (0.458) and calibration (ECE 0.013) at no extra cost, so we use this model for deferral. The small MLP is poorly calibrated (ECE 0.477) and is therefore unsuitable for confidence-based deferral. The treatment-level intervals are wide and overlap, so the ranking of models should not be over-interpreted. Models with similar BA behave differently across groups (Table III). For the Logistic model, recall is 0.51 for inter-ferons, 0.52 for IL-1/TNF, 0.40 for chemokines, and 0.35 
+
+TABLE II TREATMENT -HELD -OUT EMBEDDING BASELINES . CI: 95% 
+
+> TREATMENT
+
+-LEVEL BOOTSTRAP INTERVAL FOR BA. MS : PER -SITE CPU 
+
+> LATENCY
+
+. KB: SERIALIZED PIPELINE SIZE INCLUDING THE SCALER . T HE CLASS -WEIGHTED XGB OOST SHARES THE ARCHITECTURE OF THE UNWEIGHTED ONE ; ITS LATENCY IS TAKEN FROM THE UNWEIGHTED MODEL .Model F1 BA BA 95% CI ECE ms KB Logistic 0.431 0.442 0.330–0.549 0.071 0.47 6.1 XGBoost (unweighted) 0.447 0.438 0.335–0.535 0.030 2.57 1,624 XGBoost (weighted) 0.458 0.446 0.341–0.542 0.013 2.57 1,622 Small MLP 0.414 0.417 0.318–0.501 0.477 0.56 136 
+
+for angiogenic factors. The last two groups are confused almost symmetrically: 0.35 of chemokine sites are predicted as angiogenic, and 0.39 of angiogenic sites as chemokine. Unweighted XGBoost instead assigns most sites of every group to the chemokine majority (recall 0.92 for chemokines but 0.06 for angiogenic factors); class weighting spreads its recall to 0.29–0.57. A binary classifier trained only to separate chemokine from angiogenic stimuli performs near chance (BA 0.510, ROC-AUC 0.521). When the two groups are merged, a three-class Logistic model reaches BA 0.578 (CI 0.431–0.705), against a chance level of 0.333. In HUVEC, a linear probe on the released embeddings therefore cannot separate chemokine from angiogenic stimuli. TABLE III PER -GROUP RECALL (TREATMENT -HELD -OUT ). XGB: UNWEIGHTED ;W-XGB: CLASS -WEIGHTED XGB OOST . L AST COLUMN : FRACTION OF EACH GROUP ’S SITES THAT UNWEIGHTED XGB OOST PREDICTS AS CHEMOKINE .True group n Logistic XGB W-XGB XGB →Chemo Interferons 5 0.51 0.37 0.45 0.57 IL-1/TNF 8 0.52 0.40 0.47 0.56 Chemokines 16 0.40 0.92 0.57 –Angiogenic 8 0.35 0.06 0.29 0.89 1 2 3 6Replicate wells averaged per condition ( k)0.25 0.30 0.35 0.40 0.45 0.50 0.55 Balanced accuracy          
+
+> All conditions Low conc. Mid conc. High conc.
+> Fig. 2. Condition-level BA versus number of averaged wells k(Logistic, treatment shift). For k≤3, means and standard deviations over ten random draws; k= 6 uses all wells. Strata rank concentrations within each treatment.
+
+B. Replicate aggregation under treatment shift 
+
+Averaging all six wells instead of using one raises condition-level BA from 0.416 to 0.465 (Fig. 2), a paired gain of 0.049 (CI 0.005–0.096). Most of this gain comes from the lowest concentrations, where BA rises from 0.294 to 0.396 (+0 .103 , CI 0.017–0.190); at the highest concentrations it barely changes (0.499 to 0.509). Extra replicate wells are therefore most useful where the morphological signal is weak. 
+
+C. Plate awareness and confidence-based deferral 
+
+Wells of the same condition are more similar when they share a plate (cosine similarity 0.885) than when they do not (0.862). Plate centering raises Logistic BA from 0.443 to 0.450 in a re-run of the centering pipeline; the gain is small but consistent ( +0 .007 , CI 0.002–0.012). Over the five outer folds, nested deferral with class-weighted XGBoost accepts 53% of sites, and their BA is 0.543 com-pared with 0.443 for all sites under the same nested models (+0 .100 , CI 0.048–0.120). Accepted BA exceeds the all-site BA in every fold (Fig. 3, segments). Coverage per group ranges from 46% to 64%, and angiogenic recall among ac-cepted sites is 0.26, close to the 0.28 before deferral. The unweighted model gains less ( +0 .053 , CI 0.023–0.095, at 69% coverage) and leaves angiogenic recall at 0.05, so class weighting matters if deferral is to treat groups fairly. The 0.2 0.4 0.6 0.8 1.0       
+
+> Coverage (fraction of sites accepted)
+> 0.2 0.3 0.4 0.5 0.6 0.7
+> BA of accepted sites
+> Unweighted XGBoost (pooled) Class-weighted XGBoost (pooled) Nested fold: all-site BA Nested fold: all sites →accepted
+> Fig. 3. BA of accepted sites versus coverage for confidence-based deferral under treatment shift. Curves: pooled out-of-fold predictions at fixed thresh-olds τ≤0.60 . Segments: each nested fold of the class-weighted model, from its own all-site BA (open circle) to its accepted-site BA (diamond) at the threshold selected on held-out calibration treatments.
+
+threshold rule is sensitive to its small calibration sets of four treatments. Across folds, the selected threshold ranged from 0.40 to 0.45 and coverage from 36% to 64%, and in three folds the error of accepted sites exceeded the 0.40 target. On pooled out-of-fold predictions, accepted BA rises from 0.446 at full coverage to 0.542 at 57% and 0.616 at 36%. We therefore treat deferral as exploratory triage for re-measurement rather than as a fixed decision rule. 
+
+D. Combining aggregation and deferral 
+
+Table IV combines the two controls under treatment shift. Averaging three wells and deferring the least confident quar-ter of conditions gives an accepted BA of 0.499. This is not significantly different from imaging all six wells and accepting every condition (0.477; paired difference +0 .022 ,CI −0.017 to 0.057), but it uses half the wells. At three wells, deferral itself adds 0.042 (CI 0.020–0.060), and six wells with deferral at 67% coverage reach 0.547, so imaging cost can be traded against coverage. A sequential policy performs worse: it adds wells one at a time and stops once confidence reaches τ = 0 .75 , using 2.9 wells on average, but reaches only 0.473 at 67% coverage, 0.043 below three-well aggregation with deferral at the same coverage (CI −0.068 
+
+to −0.017 ). Confidence from one or two wells is too noisy to stop on, because overconfident early errors are accepted before averaging can correct them. Wells should therefore be averaged before deferral is applied. This classifier is trained on averages of one to six wells, so its six-well BA (0.477) differs slightly from Fig. 2. 
+
+E. Reliability controls under experiment shift 
+
+Transferring across experiments lowers treatment-held-out BA to 0.344–0.402 (Table V), compared with 0.438–0.442 when both experiments are pooled; part of this drop reflects training on one experiment only. Having seen a treatment TABLE IV COMBINED AGGREGATION AND DEFERRAL (CLASS -WEIGHTED LOGISTIC ,
+
+> TREATMENT SHIFT
+
+). W ELLS : MEAN WELLS IMAGED PER CONDITION . BA  
+
+> OF ACCEPTED CONDITIONS WITH
+
+95% TREATMENT -LEVEL CI; AVERAGES OVER TEN RANDOM WELL ORDERS .Policy Wells Coverage BA (95% CI) Fixed 6, accept all 6.0 100% 0.477 (0.333–0.606) Fixed 3, accept all 3.0 100% 0.457 (0.324–0.571) Fixed 3 + deferral 3.0 75% 0.499 (0.352–0.614) Fixed 3 + deferral 3.0 67% 0.516 (0.365–0.626) Fixed 6 + deferral 6.0 67% 0.547 (0.383–0.664) Sequential, τ = 0 .75 2.9 67% 0.473 (0.339–0.567) TABLE V TREATMENT -HELD -OUT BA UNDER EXPERIMENT SHIFT (TRAIN ON ONE 
+
+HUVEC EXPERIMENT , TEST ON THE OTHER ). ∆: PAIRED GAIN OVER RAW EMBEDDINGS FROM LABEL -FREE CENTERING ON ALL SITES OR ON CONTROL (EMPTY) SITES OF EACH EXPERIMENT , WITH 95% 
+
+> TREATMENT
+
+-LEVEL CI. LR: L OGISTIC ; XGB: UNWEIGHTED XGB OOST . 
+
+> ◦
+
+CI INCLUDES ZERO .Model → test Raw ∆ all-site (CI) ∆ control (CI) LR → HUVEC-2 0.365 +0 .030 (−0.014 , 0.072) ◦ +0 .031 (−0.013 , 0.074) ◦                     
+
+> LR →HUVEC-1 0.398 +0 .034 (0.001, 0.068) +0 .038 (0.006, 0.072) XGB →HUVEC-2 0.344 +0 .049 (0.019, 0.078) +0 .049 (0.020, 0.077) XGB →HUVEC-1 0.402 +0 .028 (≈0.000, 0.056) +0 .026 (−0.002 , 0.055) ◦
+
+in the other experiment does not make up for the shift. A Logistic model trained on all HUVEC-1 treatments reaches 0.374 on HUVEC-2, whereas the pooled treatment-held-out model, which never saw these treatments, reaches 0.431 on the same sites (paired difference −0.057 , CI −0.106 to 0.0004). In the reverse direction the values are 0.436 and 0.454 on HUVEC-1 sites ( −0.019 , CI −0.065 to 0.046). The controls that helped under treatment shift lose most of their benefit. On raw embeddings, averaging six wells changes condition-level BA from 0.340 to 0.323 ( −0.016 , CI −0.096 
+
+to 0.060); after control-well centering the change is +0 .010 
+
+(CI −0.027 to 0.052). No aggregation gain is detectable, although with each model trained on one experiment only, these intervals cannot exclude a gain as large as that under treatment shift. Both label-free centerings recover site-level BA by 0.026–0.049 (Table V), and control-well centering does as well as all-site centering. For deferral with class-weighted XGBoost, the threshold calibrated on the source experiment accepts 88% of raw-embedding sites but only 65% after control-well centering, and accepted BA rises by 0.012 (CI 0.003–0.029) and 0.052 (CI 0.025–0.093), respectively. Much of this difference comes from coverage: at a matched 65% coverage, the gain is 0.039 on raw and 0.053 on cen-tered embeddings (difference 0.014, CI −0.001 to 0.027), so confidence still ranks sites under experiment shift. Center-ing nevertheless reduces the area under the balanced-error– coverage curve (AURC) from 0.567 to 0.508 (reduction 0.059, CI 0.026–0.085) and lets the source threshold reach a selective operating point without target labels. Under experiment shift, removing the experiment offset is thus the control to apply first; additional wells did not replace it here. 
+
+TABLE VI RAW -IMAGE CHANNEL ABLATION (FIXED SPLIT , 9 TEST TREATMENTS ). MEAN ± SD OVER TWO SEEDS WHERE AVAILABLE . MMAC S PER 
+
+224 × 224 SITE .Input configuration Macro-F1 BA MMACs Seeds 6 ch (all stains) 0.394 ± 0.011 0.398 ± 0.002 60.9 23 ch (DNA/RNA/Mito) 0.348 ± 0.020 0.362 ± 0.003 55.5 22 ch (DNA/Mito) 0.348 0.365 53.7 1∗∗Exploratory single-seed result. 6 ch (all stains) 3 ch (DNA/RNA/Mito) 2 ch (DNA/Mito) 
+
+0.0 0.1 0.2 0.3 0.4 Score    
+
+> 0.398 0.362 0.365 0.394 0.348 0.348
+> Balanced accuracy Macro-F1
+
+Fig. 4. Raw-image channel ablation on the fixed treatment-held-out split. Error bars show standard deviation across two seeds; hatched bars are the exploratory single-seed two-channel result. 
+
+F. Reduced-channel raw-image screening 
+
+Six channels gave the highest observed scores and were stable across seeds (Table VI, Fig. 4). Using only DNA, RNA, and mitochondria lowered BA from 0.398 to 0.362; the two-channel model has a single seed and does not show whether two channels are better or worse than three. Only the first convolution depends on the number of channels, so every configuration has 1.52 M parameters, compute falls only from 60.9 to 55.5 and 53.7 MMACs, and single-thread CPU latency from 7.9 to 7.6 and 7.5 ms per site. Imaging fewer channels therefore saves stains, optics, acquisition time, and image data (one half or one third of the six-channel volume), not inference cost, and it costs measurable accuracy. On this split, complementary information from several organelles still helps when screening unseen treatments. IV. D ISCUSSION AND LIMITATIONS 
+
+Chemokine and angiogenic stimuli are confused regardless of classifier, so a screening policy should report reliability per group, and a three-group formulation may suit this cell type better. The gains under treatment shift are modest, with wide intervals because only 37 treatments are available, and should be confirmed on larger panels; the deferral threshold also needs larger calibration sets before it can be fixed in advance. Under experiment shift, label-free centering mainly restored overall accuracy and the operating point of deferral rather than its ranking ability, and aggregation showed no detectable gain, although the intervals cannot exclude one. In practice, each new batch should include untreated control wells for centering. All-site centering performed similarly here, but it assumes that a batch resembles the training data in treatment composition, which fails when one group dominates. The source-calibrated threshold transferred after centering in our two experiments, but two experiments cannot establish this in general; a few reference treatments with known labels in each run would allow the threshold to be checked. For deployment, the decision layer is small: the Logistic model occupies 6.1 KB and needs 0.47 ms per site on a laptop CPU, so the policy can run on the computer that controls a compact imager. All images, however, come from a high-content research platform, so the channel ablation emulates rather than demonstrates a lower-cost imager, and the cost of producing the released embeddings was not measured. Exper-iment shift on independently acquired systems and variation across alternative raw-image splits, beyond the small seed variation we observed, also remain to be measured. The system should be framed as candidate screening and re-measurement prioritization, not clinical diagnosis or definitive mechanism annotation. V. C ONCLUSION 
+
+For morphology-based screening of unseen stimuli, the central question is not only accuracy but when a prediction can be trusted. Under treatment shift, replicate aggregation, plate centering, and confidence-based deferral yield modest but statistically supported gains, and aggregating three wells before deferring a quarter of conditions reaches, on the ac-cepted conditions, accuracy comparable to six wells with half the imaging, whereas stopping early on single-well confidence does not. Under experiment shift these controls lose most of their benefit, and centering on untreated control wells restores a selective deferral operating point without target labels. Chemokine and angiogenic responses are not separable in the released HUVEC embeddings, and fewer channels lower acquisition burden at a measurable accuracy cost. Future work should validate the policy prospectively on larger panels and lower-cost imaging systems. ACKNOWLEDGMENT 
+
+This work was supported by IITP grants funded by MSIT (IITP-2023-RS-2023-00256081 and RS-2026-25549926) and the ANCHOR Program funded by MOE and the Seoul Metropolitan Government (2026-ANCHOR-01-110), Republic of Korea. REFERENCES [1] B. A. Cimini, S. N. Chandrasekaran, M. Kost-Alimova et al. , “Optimiz-ing the Cell Painting assay for image-based profiling,” Nature Protocols ,vol. 18, no. 7, pp. 1981–2013, 2023. [2] J. Arevalo, E. Su, J. D. Ewald, R. van Dijk, A. E. Carpenter, and S. Singh, “Evaluating batch correction methods for image-based cell profiling,” Nature Communications , vol. 15, p. 6516, 2024. [3] M. F. Cuccarese, B. A. Earnshaw, K. Heiser et al. , “Functional immune mapping with deep-learning enabled phenomics applied to immunomod-ulatory and COVID-19 drug discovery,” bioRxiv , 2020. [4] J. C. Caicedo, S. Cooper, F. Heigwer et al. , “Data-analysis strategies for image-based cell profiling,” Nature Methods , vol. 14, no. 9, pp. 849–863, 2017. [5] S. N. Chandrasekaran, H. Ceulemans, J. D. Boyd, and A. E. Carpenter, “Image-based profiling for drug discovery: due for a machine-learning upgrade?” Nature Reviews Drug Discovery , vol. 20, no. 2, pp. 145–159, 2021. [6] N. Moshkov, M. Bornholdt, S. Benoit et al. , “Learning representations for image-based profiling of perturbations,” Nature Communications ,vol. 15, p. 1594, 2024. [7] M.-A. Bray, S. Singh, H. Han et al. , “Cell painting, a high-content image-based assay for morphological profiling using multiplexed fluo-rescent dyes,” Nature Protocols , vol. 11, no. 9, pp. 1757–1774, 2016. [8] M. Sypetkowski et al. , “RxRx1: A dataset for evaluating experimental batch correction methods,” in Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition Workshops , 2023, pp. 4285–4294. [9] C. K. Chow, “On optimum recognition error and reject tradeoff,” IEEE Transactions on Information Theory , vol. 16, no. 1, pp. 41–46, 1970. [10] Y. Geifman and R. El-Yaniv, “Selective classification for deep neural networks,” in Advances in Neural Information Processing Systems ,vol. 30, 2017. [11] C. Guo, G. Pleiss, Y. Sun, and K. Q. Weinberger, “On calibration of modern neural networks,” in Proceedings of the 34th International Conference on Machine Learning , ser. PMLR, vol. 70, 2017, pp. 1321– 1330. [12] Recursion, “RxRx2: Cellular images and deep learning embeddings within the immune microenvironment,” Dataset documentation, https: //www.rxrx.ai/rxrx2, 2020. [13] T. Chen and C. Guestrin, “Xgboost: A scalable tree boosting system,” in Proceedings of the 22nd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining , 2016, pp. 785–794. [14] A. Howard, M. Sandler, G. Chu et al. , “Searching for MobileNetV3,” in Proceedings of the IEEE/CVF International Conference on Computer Vision , 2019, pp. 1314–1324.
