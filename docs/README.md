@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-10 ~ 2026-12-19</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-11 ~ 2026-12-20</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 3 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 1 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>3</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>1</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-19 18:43:08 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-20 18:42:41 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>12月10日至19日共速读3篇论文，聚焦表型筛选、药物发现因果推断与癌症生存预测。最值得关注的是ADAPT在治疗与实验偏移下的可靠表型筛选，以及深度学习结合因果推断推动临床前药物发现从预测走向因果证据。普通读者可优先了解这两类方法如何减少数据偏移和混杂偏倚，再结合癌症生存预测中的跨模态蒸馏思路评估应用场景。</p>
+<p>本期日报覆盖2026-12-11至12-20的1篇论文：精读0篇，速读1篇《Scalable genotype-phenotype mapping of somatic clones in hundreds of thousands of single cells》，评分6.0/10。这篇论文的方向是单细胞层面可扩展的体细胞克隆基因型-表型映射，属于速读中的中上分数，说明该方向有参考价值，但不必急于投入深读。建议普通读者先用五分钟浏览其摘要与方法框架，判断自己是否关注“大规模单细胞克隆追踪”，再决定是否延伸阅读。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">3 篇</strong>
+    <strong class="dpr-home-dashboard-count">1 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="ADAPT: Aggregate, Defer, and Align for Reliable Phenotype Screening under Treatment and Experiment Shift">ADAPT: Aggregate, Defer, and Align for Reliable Phenotype Screening under Treatment and Experiment Shift</span></li><li><span class="dpr-home-dashboard-paper-title" title="Deep Learning and Causal Inference in Preclinical Drug Discovery: From Prediction to Causal Evidence">Deep Learning and Causal Inference in Preclinical Drug Discovery: From Prediction to Causal Evidence</span></li><li><span class="dpr-home-dashboard-paper-title" title="Hierarchical Cross-Modal Distillation for Cancer Survival Prediction from Whole Slide Images">Hierarchical Cross-Modal Distillation for Cancer Survival Prediction from Whole Slide Images</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Scalable genotype-phenotype mapping of somatic clones in hundreds of thousands of single cells">Scalable genotype-phenotype mapping of somatic clones in hundreds of thousands of single cells</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>2</strong></span><span class="dpr-home-dashboard-tag">spatial-gene <strong>1</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">virtual-cell <strong>1</strong></span></div>
 </section>
 </div>
 
