@@ -1,0 +1,1346 @@
+Title: MeCoGen: Mechanistically Conditioned Generative Forecasting of Single-Cell Dynamics
+
+URL Source: https://arxiv.org/pdf/2612.29944v1
+
+Published Time: Mon, 21 Dec 2026 01:49:29 GMT
+
+Number of Pages: 39
+
+Markdown Content:
+# MECOGEN : M ECHANISTICALLY CONDITIONED GENERATIVE FORECASTING OF SINGLE -C ELL DYNAMICS 
+
+Yuming Zeng 1, Wei Xie ∗,1 , and Xiaojun Lian 21Northeastern University, Boston, MA 02115, USA 
+
+> 2
+
+Pennsylvania State University, University Park, PA 16802, USA 
+
+# ABSTRACT 
+
+Forecasting single-cell populations beyond the observed time horizon is challenging because cellular states and reg-ulatory programs can transition into unseen regimes, particularly during iPSC differentiation, while observations are limited to heterogeneous, unpaired population snapshots. We identify a fundamental conditioning bottleneck: although modern generative models can represent complex transcriptional distributions, they require reliable future biological conditions for accurate long-horizon forecasting. To address this challenge, we introduce MeCoGen (Mechanistically Conditioned Generation), a mechanistic-data-driven hybrid framework for single-cell forecasting. MeCoGen uses a stochastic mechanistic model informed by core regulatory genes and interactions to predict a biologically struc-tured future state capturing regulatory dynamics and developmental progression. This state conditions a generative model that synthesizes future high-dimensional transcriptomic profiles. To capture the sparse and stochastic nature of single-cell expression, the generator separately learns gene occurrence and expression magnitude using discrete diffusion and conditional flow matching, respectively. We evaluate MeCoGen on three temporal single-cell systems spanning differentiation and cellular reprogramming. MeCoGen consistently outperforms recent temporal forecasting baselines, while controlled conditioning experiments demonstrate that mechanistically predicted future states substan-tially improve long-horizon predictions over purely data-driven extrapolation. Ablation studies further demonstrate the importance of biologically grounded regulatory interactions and state-dependent developmental dynamics, as well as the complementary roles of occurrence and positive-expression magnitude modeling in preserving distributional and gene-wise fidelity. 
+
+# 1 Introduction 
+
+Induced pluripotent stem cell (iPSC) differentiation and cellular reprogramming are highly dynamic processes shaped by both cell-intrinsic regulatory programs and cell-to-cell interactions, which jointly drive lineage specification and population heterogeneity. Time-resolved single-cell RNA sequencing (scRNA-seq) captures these dynamics as de-structive, unpaired snapshots of evolving populations rather than longitudinal measurements of individual cells (Wein-reb et al., 2018; Schiebinger et al., 2019; Tong et al., 2020; Herbach et al., 2017). Consequently, inferring underly-ing spatiotemporal dynamics is fundamentally underdetermined (Weinreb et al., 2018), with the challenge becoming even more pronounced for out-of-time forecasting , where future cell-state distributions must be predicted beyond the observed time horizon. Although optimal transport, neural ODE/SDE, diffusion, and flow-based approaches have significantly advanced temporal modeling of single-cell dynamics (Schiebinger et al., 2019; Tong et al., 2020; Huguet et al., 2022; Yeo et al., 2021; Zhang et al., 2024; Jiang & Wan, 2024; Vinyard et al., 2025; Tong et al., 2024b; Luo et al., 2024; Palma et al., 2025), reliable extrapolation remains challenging due to compounding forecast errors and interaction-driven distribution shifts (Zhang et al., 2024; Jiang & Wan, 2024). A key challenge is that cellular dynamics evolve as cells progress through developmental states , corresponding to distinct regulatory programs reflected in gene-expression patterns. This motivates representing cellular state with a compact set of mechanistically linked regulatory genes and extrapolating this core before generating the full transcrip-tome. In generative forecasting, this state is unobserved at future time points and must be extrapolated before full transcriptomes can be generated. Purely data-driven approaches are vulnerable to distribution shift because cells may 
+
+> ∗Corresponding author: w.xie@northeastern.edu arXiv:2612.29944v1 [q-bio.GN] 18 Dec 2026
+
+enter regulatory regimes that are sparsely represented or absent from the training window. Errors in state extrapolation therefore propagate to downstream predictions, creating a conditioning bottleneck that limits long-horizon forecasting. Reliable out-of-time prediction thus requires not only an expressive generator but also a biologically grounded state representation whose dynamics remain predictive beyond the observed horizon. Existing latent ODE/SDE and proba-bilistic temporal models (Yeo et al., 2021; Zhang et al., 2024; Jiang & Wan, 2024) typically learn both state dynamics and generative mappings directly from observational data, limiting robustness under distribution shift. Existing mechanistic models provide complementary structure for extrapolating future cellular states. Stochastic gene regulatory network (GRN) models capture regulatory interactions, transcriptional noise, and state-dependent dynamics (Herbach et al., 2017; Ventre, 2021; Ventre et al., 2023; Dibaeinia & Sinha, 2020; Cannoodt et al., 2021), but typi-cally describe only a subset of the transcriptome. This motivates a hybrid strategy: extrapolate structured biological dynamics mechanistically and generate unresolved high-dimensional variation conditionally .Based on this principle, we introduce MeCoGen (Me chanistically Co nditioned Gen eration), a hybrid mechanistic– data-driven framework for out-of-time single-cell forecasting (Figure 1). MeCoGen represents cellular state using a compact mechanistic core comprising regulatory genes linked by prior GRN knowledge and a discrete developmental stage. A stochastic mechanistic model extrapolates this core beyond the observation window by modeling regulatory interactions, state-dependent kinetics, transcriptional stochasticity, developmental-state transitions, and population dy-namics. The resulting future core-state distribution conditions a high-dimensional generator that reconstructs the ex-tended transcriptomic profile. Thus, MeCoGen uses mechanistic structure for extrapolation while learning unresolved transcriptomic variation from data. We further exploit the established hurdle-like structure of single-cell expression, distinguishing gene occurrence from positive-expression magnitude (Finak et al., 2015). For each gene, occurrence (whether it is expressed) and magnitude (how strongly it is expressed when active) capture distinct sources of variation. Instead of modeling both with a single continuous objective, we assign them distinct but coupled generative processes while preserving multigene dependencies within each component. Conditional discrete diffusion captures joint binary occurrence patterns (Austin et al., 2021), whereas conditional flow matching models joint positive-expression magnitudes (Lipman et al., 2023). This hybrid formulation aligns each component with its natural statistical domain, improving preservation of both sparsity structure and continuous expression variation. We evaluate MeCoGen on branching human iPSC-to-cardiomyocyte differentiation, mouse fibroblast reprogramming, and human pancreatic endocrine differentiation. Across all three systems, MeCoGen consistently improves out-of-time forecasting over recent temporal single-cell baselines across multiple distributional metrics. Conditioning ablations support the proposed conditioning bottleneck: at the longest iPSC-CM forecast horizon, mechanistic conditioning reduces state-distribution error by 82% and full-panel MMD and Energy distance by approximately 70% relative to data-driven conditioning under matched M3 calibration. Generator ablations further demonstrate the benefit of separately modeling gene occurrence and positive-expression magnitude. Our contributions are threefold: 1) We formulate out-of-time single-cell prediction as a conditioning-limited gener-ative extrapolation problem and propose mechanistic future conditioning to improve extrapolation beyond observed support. 2) We develop a stochastic structured-state model that extrapolates regulatory and developmental dynamics and provides explicit future-state conditioning for transcriptome generation. 3) We develop a structure-aware condi-tional generator that instantiates the occurrence–magnitude decomposition with joint discrete diffusion and conditional flow matching, yielding consistent improvements across three temporal single-cell systems. 
+
+# 2 Related Work 
+
+Temporal single-cell dynamics and forecasting. Because scRNA-seq provides destructive population snapshots, many methods infer developmental dynamics from cross-sectional data (Weinreb et al., 2018). Trajectory inference and RNA-velocity approaches recover cell-state ordering, branching structure, fate probabilities, or local transition di-rections within the observed manifold (Trapnell et al., 2014; Qiu et al., 2017; Haghverdi et al., 2016; Street et al., 2018; Setty et al., 2019; Wolf et al., 2019; Saelens et al., 2019; La Manno et al., 2018; Bergen et al., 2020; Qiu et al., 2022; Lange et al., 2022; Li, 2023; Gorin et al., 2022). Population-level approaches based on optimal transport and con-tinuous flows primarily reconstruct trajectories or interpolate between observed populations (Schiebinger et al., 2019; Tong et al., 2020; Huguet et al., 2022; Klein et al., 2025; Sha et al., 2024; Tong et al., 2024b). A complementary line of work directly models temporal prediction and extrapolation using neural ODE/SDEs, latent stochastic processes, and related generative formulations (Yeo et al., 2021; Zhang et al., 2024; Jiang & Wan, 2024; Vinyard et al., 2025; Jiang et al., 2026; Balik & L¨ ahdesm¨ aki, 2026; BinTayyash et al., 2021; Woicik et al., 2023). Despite this progress, robust prediction beyond the final observed time point remains challenging as forecast horizons extend and cellular populations enter poorly observed regimes (Zhang et al., 2024; Jiang & Wan, 2024). 2Timeline          
+
+> discrete cell state stochastic gene regulatory network Population growth/depletion
+> Stage 2: Mechanistic extrapolation Mechanistically extrapolated future condition
+> State A
+> Destructive, unpaired population measurements
+> Extrapolates beyond observed support Predicted changes in gene expression & cell-state composition
+> Magnitude model (conditional flow matching)
+> Discrete cell-state transitions
+> Occurrence model (joint diffusion) Positive expression levels A t
+> ("How much are expressed genes expressed?")
+> State C
+> Stage 4: Forecasted future transcriptomes
+> State B
+> tn
+> Binary expression mask B t
+> ("Which genes are expressed?")
+> Unseen future
+> (t > t n)
+> Stage 1: Observed temporal scRNA-seq snapshots Stage 3: Conditional transcriptome generation
+> t = t n+2
+> t2
+> t1
+> (cutoff)
+> t = t n+1 Core + downstream expression Yt= (X t, R t)
+> Zt= (X t, S t)
+> Merge: R t= B t⊙Aₜ
+> G1 G2 G3
+
+Mechanistic extrapolation supplies the missing future condition for generative forecasting. 
+
+> G4 G3
+> ...
+> core gene expression
+> +
+> (t > t n)
+
+Figure 1: MeCoGen for out-of-time single-cell distribution forecasting. MeCoGen extrapolates a biologically struc-tured future condition zt = ( xt, s t) using mechanistic dynamics and conditionally generates the future transcriptome through joint modeling of gene occurrence and positive-expression magnitude. 
+
+Mechanistic and biology-informed modeling. Mechanistic models encode gene regulation through stochastic ki-netics, promoter switching, and transcriptional bursting (Gillespie, 1977; Peccoud & Ycart, 1995; Raj et al., 2006; Shahrezaei & Swain, 2008; Suter et al., 2011; Munsky et al., 2012). Models such as HARISSA and CARDAMOM infer GRN dynamics from temporal single-cell data and enable forward simulation (Herbach et al., 2017; Ventre, 2021; Ventre et al., 2023), while related frameworks incorporate regulatory, pathway, or graph-based biological priors (Dibaeinia & Sinha, 2020; Cannoodt et al., 2021; Aibar et al., 2017; Fortelny & Bock, 2020; Roohani et al., 2024; Fourni´ e et al., 2026). These approaches provide interpretable and biologically grounded dynamics, but typically oper-ate on a restricted set of genes and do not model the full transcriptome. 
+
+Single-cell generation and conditioning. Single-cell generative models capture count structure and cellular het-erogeneity using probabilistic latent-variable models, autoencoders, adversarial methods, statistical simulators, and diffusion or flow-based models (Risso et al., 2018; Eraslan et al., 2019; Lopez et al., 2018; Gayoso et al., 2021; Ashuach et al., 2023; Marouf et al., 2020; Sun et al., 2021; Song et al., 2024; Luo et al., 2024; Palma et al., 2025). Conditional models predict cellular responses to perturbations, treatments, and interventions (Lotfollahi et al., 2019, 2023; Hetzel et al., 2022; Bunne et al., 2023; Roohani et al., 2024), while foundation models learn transferable cellular representations (Lotfollahi et al., 2022; Theodoris et al., 2023; Cui et al., 2024; Hao et al., 2024). 
+
+# 3 Preliminaries 
+
+Conditional discrete diffusion. Discrete diffusion models define a Markov corruption process over discrete vari-ables and learn a reverse denoising process (Austin et al., 2021). Let X0 denote a discrete sample and C a conditioning variable. The forward process is specified by transition matrices {Qk}Kk=1 , where qk(Xk = j | Xk−1 = i) = [ Qk]ij .It factorizes as q(X1: K | X0) = ∏︁ Kk=1 qk(Xk | Xk−1), progressively transforming the data distribution of X0 toward a simple reference distribution. Conditional generation uses the learned reverse process pθ (X0: K−1 | XK , C ) = ∏︁  
+
+> Kk=1
+
+pθ (Xk−1 | Xk, C ), which generates samples by iteratively denoising from the reference distribution. 
+
+Conditional flow matching. Conditional flow matching (CFM) learns a vector field that transports a source distri-bution p0 to a target distribution p1(· | C) conditioned on C (Lipman et al., 2023; Tong et al., 2024a). Given samples 
+
+U0 ∼ p0 and U1 ∼ p1(· | C), CFM constructs the optimal-transport (OT) inspired interpolation Uτ = (1 −τ )U0 +τ U 1,3τ ∈ [0 , 1] , with velocity U1 − U0. A conditional vector field vψ (Uτ , τ ; C) is trained via 
+
+LCFM = E[︂ ∥vψ (Uτ , τ ; C) − (U1 − U0)∥22]︂ (1) encouraging the learned dynamics to follow the transport path. Generation samples U0 ∼ p0 and integrates dU τ /dτ =
+
+vψ (Uτ , τ ; C) from τ = 0 to 1.
+
+# 4 Hybrid Mechanistic–Generative Forecasting 
+
+MeCoGen follows a simple principle: extrapolate structured biological dynamics of core genes mechanistically and generate unresolved high-dimensional variation conditionally . The framework comprises two coupled components. First, a compact mechanistic core consists of regulatory genes linked by prior gene-regulatory knowledge and a discrete developmental state summarizing cellular progression. A stochastic multiscale model extrapolates this core beyond the observation window by modeling regulatory interactions, state-dependent kinetics, transcriptional stochasticity, developmental-state transitions, and population dynamics. Second, the predicted core-state distribution conditions a high-dimensional transcriptome generator. Rather than im-posing mechanistic dynamics on the full transcriptome, MeCoGen leverages biological priors where available and learns the remaining variation from data. To accommodate the hurdle-like structure of single-cell expression, the generator separately models gene occurrence and positive-expression magnitude. Formally, let D≤tn = {(tk, Ytk )}tk ≤tn denote observed temporal snapshots, where Ytk = {yi(tk)}Nk 
+
+> i=1
+
+is the gene-expression population of size Nk observed at time tk. Our goal is to forecast the distribution of a future cell state yt
+
+at t > t n, optionally conditioned on known experimental inputs u. We partition gene expression as yt = ( xt, rt),where xt ∈ RGx 
+
+> +
+
+contains mechanistically modeled core genes and rt ∈ RGr 
+
+> +
+
+contains the remaining genes, with 
+
+G = Gx + Gr . Let st ∈ { 1, . . . , K s} denote the developmental state of the cell. Together, xt and st define the structured mechanistic state zt = ( xt, s t). MeCoGen models the future population distribution as 
+
+p(yt | D ≤tn , u) = 
+
+> Ks
+
+∑︂ 
+
+> s=1
+
+pM(xt, s t = s | D ≤tn , u) pϕ(rt | xt, s t = s), t > t n. (2) where the mechanistic component pM extrapolates the future distribution of core-gene expression and developmental state, and the conditional generator pϕ generates the remaining transcriptome conditioned on this structured state. This factorization assumes that temporal and experimental effects on rt are mediated through the structured state 
+
+zt = ( xt, s t). Sections 4.1, 4.2, and 4.3 describe the mechanistic extrapolation model, conditional transcriptome generator, and training procedure, respectively. 
+
+4.1 Mechanistic Structured-State Extrapolation Core gene regulatory dynamics. For each biological system, a compact signed GRN is constructed using prior bio-logical knowledge, which can be obtained from existing biological knowledge graphs, molecular interaction databases such as STRING, functional annotations such as Gene Ontology (GO), or curated scientific literature. In this study, we adopt a two-stage, AI-assisted literature curation procedure. Given the species, cell types, and developmental context, a construction agent first identifies core regulatory genes and retrieves experimentally investigated regulatory interactions. Each candidate interaction is recorded with its regulator, target, regulatory sign, supporting experimental findings, and bibliographic reference. A separate verification agent then examines the original sources to assess the reported evidence, regulatory direction and sign, and biological context, while identifying unsupported or conflicting claims. The resulting network is fixed before kinetic parameter calibration and evaluated independently of held-out forecasting targets. The construction and verification criteria are detailed in Appendix B.4. The resulting gene-regulatory network (GRN) encodes activating and repressive effects through Hill-type regulatory functions (Santill´ an, 2008). For each simulated cell i, core-gene expression evolves according to stochastic production and degradation dynamics. For gene g,
+
+dP ig = pg (xi(t), s i(t), ut) dt +√︄ 2pg (xi(t), s i(t), ut)
+
+βg
+
+dW prod  
+
+> ig
+
+(t), (3) and 
+
+dD ig = γg (si(t)) xig (t) dt +√︂ γg (si(t)) xig (t) dW deg  
+
+> ig
+
+(t), (4) 4with independent Wiener processes, where pg (xi(t), s i(t), ut) is the GRN-driven production rate of gene g, βg
+
+controls the production-associated bursting stochasticity in the Chemical-Langevin regime, and γg (si(t)) is the developmental-state-dependent degradation rate. The production rate depends on regulatory inputs, developmental state, and optional experimental conditions. The net core-gene dynamics are therefore 
+
+dx ig (t) = dP ig − dD ig . (5) The noise term captures transcriptional stochasticity, with a compound-Poisson formulation used for low-copy genes (Appendix A). 
+
+Developmental-state transitions. For each simulated cell i, the developmental state si(t) evolves as a topology-constrained continuous-time Markov process on a curated, biologically supported developmental graph. For an ad-missible transition (s, s ′), the transition rate is 
+
+qss ′,i (t) = qmax  
+
+> ss ′
+
+Φss ′ (xi(t); kss ′ )ηss ′,i + βss ′ t + κss ′ u(t), (6) where Φss ′ (xi(t); kss ′ ) ∈ [0 , 1] is a Hill-type regulatory propensity determined by the transition-specific trigger-gene activity, βss ′ t captures edge-specific temporal progression, and κss ′ captures sensitivity to experimental inputs (see Appendix A). Developmental state modulates regulatory kinetics, whereas core-gene expression governs state transitions. 
+
+Population dynamics and structured-state prediction. To model differential expansion and depletion, each simu-lated trajectory is assigned a time-varying population representation wi(t),
+
+dw i(t)
+
+dt = rsi(t)(t) wi(t), wi(0) = 1 , (7) where rs(t) is the net growth rate of developmental state s. The normalized representations define the predicted future distribution pM(xt, s t | D ≤tn , u), which provides the future structured condition for transcriptome generation. Dataset-specific choices of rs(t) and simulation details are provided in Appendix A. Before being used as the generator condition, the simulated core-gene profiles are calibrated state by state (M3). For a cell assigned to state z, the on/off status of each core gene is redrawn from that gene’s training-day on-rate in state 
+
+z; a gene active both in the simulation and in the redraw keeps its simulated level after a per-gene quantile correction, and a newly activated gene takes a value drawn from the training-day positive expression of that gene in state z. All calibration statistics are estimated on the training days only. The calibration therefore corrects the marginals of the simulated condition, whereas the state of each cell and the timing of its transitions are those of the mechanistic model. Details are provided in Appendix E. 
+
+4.2 Joint Stochastic Transcriptome Generation 
+
+The generated expression block rt ∈ RGr 
+
+> +
+
+is disjoint from the mechanistic core. Because these genes exhibit both substantial sparsity and correlated positive expression, MeCoGen adopts a hurdle decomposition, 
+
+rt = bt ⊙ at, bt,g = I[rt,g > 0] , (8) where g ∈ { 1, . . . , G r } indexes the conditionally generated genes, bt ∈ { 0, 1}Gr denotes the multigene occurrence pattern, and at ∈ RGr 
+
+> +
+
+the positive-expression magnitudes. Conditioned on the structured state zt = ( xt, s t), we factorize the joint distribution as 
+
+pϕ(bt, at | zt) = pθ (bt | zt) pψ (at | bt, zt). (9) This factorization defines a hierarchical conditional generator for rt: first sampling the occurrence pattern bt ∼ pθ (bt |
+
+zt), and then sampling the corresponding positive-expression magnitudes at ∼ pψ (at | bt, zt). The resulting pair 
+
+(bt, at) is mapped deterministically to the expression vector through equation 8, thereby inducing the conditional distribution pϕ(rt | zt). Notably, the occurrence mask bt represents observed gene occurrence and is distinct from the transcriptional bursting dynamics in the mechanistic core. 
+
+Joint occurrence diffusion. To capture coordinated sparsity patterns, we model the occurrence mask jointly as 
+
+pθ (bt | zt) using conditional discrete diffusion. The forward process progressively corrupts bt by replacing entries with unbiased Bernoulli samples, 
+
+b(k) 
+
+> t,g
+
+={︄ b(0)  
+
+> t,g
+
+, with probability ¯αk,
+
+Bernoulli(1 /2) , with probability 1 − ¯αk. (10) 5where ¯αk is the cumulative retention probability at diffusion step k. A conditional denoiser predicts the clean occur-rence probabilities ˆp(k)0,θ = pθ (b(k) 
+
+> t
+
+, k, zt), and is trained with binary cross-entropy, 
+
+Locc = Eb(0)  
+
+> t,zt,k
+
+[︂ BCE (︂ ˆp(k)0,θ , b(0) 
+
+> t
+
+)︂]︂ . (11) Conditioning on the full corrupted mask enables the model to capture multigene occurrence dependencies. Additional details are provided in Appendix C. 
+
+Conditional flow matching for positive magnitudes. Given an occurrence mask bt, MeCoGen models positive-expression magnitudes at jointly using conditional flow matching. Positive entries are log-transformed and standard-ized, ˜︁ at = T+(at). Given a Gaussian source sample ϵ ∼ N (0 , I ), we define the OT-based linear interpolation 
+
+hτ = (1 − τ )ϵ + τ˜︁ at, τ ∈ [0 , 1] . (12) We train a conditional vector field by matching the target velocity ˜︁ at − ϵ, i.e., 
+
+LFM = E
+
+⎡⎣∑︁ g bt,g [vψ,g (hτ , τ ; bt, z t) − (˜ at,g − ϵg )] 2
+
+max (︂ 1,∑︁ g bt,g )︂ ⎤⎦ . (13) Only expressed genes contribute to the loss. At generation time, we sample h0 ∼ N (0 , I ) and integrate 
+
+dhτ
+
+dτ = vψ (hτ , τ ; bt, zt), τ ∈ [0 , 1] , (14) before mapping the endpoint back to the original expression scale, at = T −1+ (h1). The generated transcriptome therefore follows the hierarchy 
+
+zt −→ bt ∼ pθ (bt | zt) −→ at ∼ pψ (at | bt, zt) −→ rt = bt ⊙ at. (15) 
+
+4.3 Sequential Training and Optional Transport Regularization 
+
+The occurrence and magnitude models are trained sequentially. We first optimize the conditional occurrence diffusion, 
+
+θ⋆ = arg min θ Locc (θ), and freeze the resulting model before training the magnitude flow model. The latter is optimized as 
+
+ψ⋆ = arg min  
+
+> ψ
+
+[LFM (ψ) + λOT LOT (ψ; θ⋆)] , (16) where the default MeCoGen model uses λOT = 0 . We additionally examine nonzero values of λOT in an ablation study to assess the effect of transport regularization. For the optional transport term, observed training-cell states z = ( x, s ) provide the condition; occurrence masks are sampled from the frozen diffusion model pθ⋆ , and positive-expression magnitudes are generated by integrating the con-ditional flow. Combining the generated expression block with its corresponding core expression gives samples in the full modeled expression space [x, r]. Let ˆ︁ μ [x,r] and μ[x,r] denote the generated and observed empirical distributions in this space, respectively. We define 
+
+LOT = Sinkhorn p=2 ,ε (︁ˆ︁ μ [x,r], μ [x,r])︁ , (17) where Sinkhorn p=2 ,ε denotes the p = 2 Sinkhorn discrepancy used for population-level transport regularization. Because the occurrence model is frozen, this auxiliary objective regularizes the magnitude flow while preserving the learned occurrence model. Implementation details of the Sinkhorn objective and differentiable flow integration are provided in Appendix D. 
+
+# 5 Experiments and Results 
+
+Experimental setup and evaluation. We evaluate MeCoGen on three temporal single-cell datasets: human iPSC-to-cardiomyocyte differentiation (iPSC-CM) (Elorbany et al., 2022), mouse fibroblast reprogramming (WOT-MEF) (Schiebinger et al., 2019), and human pancreatic endocrine differentiation (SC-islet) (Veres et al., 2019). For iPSC-CM, training days 0, 1, 3, 5, and 7 are used to forecast days 11 and 15 with a 33-gene core and six-state branching topology. WOT-MEF uses 41 core genes and four rolling out-of-time splits; SC-islet uses 45 core genes, training days 0–5, and forecasts days 6–7. Each system includes 2,000 disjoint downstream genes, yielding 2,033–2,045 modeled genes. Developmental transitions and trigger genes are specified in Appendix B.4 (Table 6); signed GRNs, evidence 6Table 1: Out-of-time forecasting with 2,000 downstream genes. Metrics use the full core-plus-downstream panel, averaged over D11/D15 (iPSC-CM), D6/D7 (SC-islet), or four rolling splits (WOT-MEF). Mean ± SD across four training seeds, each averaging three generation seeds. MMD and SC-islet Energy are scaled by 10 3.                                                                                                                                                                                                                                                                
+
+> Dataset Method MMD ×10 3↓Energy ↓KS ↓Zero ↓Wfull
+> 2∆W full
+> 2↓
+> iPSC-CM Real–Split 0.13 ±0.01 0.009 ±0.000 0.010 ±0.000 0.008 ±0.000 23 .37 ±0.02 –
+> MeCoGen 6.07 ±0.61 0.258 ±0.025 0.114 ±0.007 0.049 ±0.013 24 .68 ±0.23 1.31 ±0.23
+> scIMF 24 .07 ±0.16 2.328 ±0.015 0.728 ±0.001 0.710 ±0.001 17 .72 ±0.01 5.65 ±0.01
+> scNODE 31 .37 ±3.14 2.589 ±0.097 0.700 ±0.004 0.678 ±0.004 18 .71 ±0.27 4.65 ±0.27
+> LGP-OT 30 .93 ±0.43 2.851 ±0.064 0.706 ±0.004 0.682 ±0.005 18 .15 ±0.06 5.22 ±0.06
+> SC-islet Real–Split 0.0001 0.009 0.014 0.011 26 .09 –
+> MeCoGen 0.0029 ±0.0002 0.160 ±0.010 0.176 ±0.003 0.063 ±0.003 28 .06 ±0.04 1.97 ±0.04
+> scIMF 0.0069 ±0.0001 0.746 ±0.014 0.620 ±0.001 0.616 ±0.001 19 .39 ±0.02 6.70 ±0.02
+> scNODE 0.0071 ±0.0009 0.748 ±0.062 0.612 ±0.003 0.609 ±0.003 20 .03 ±0.22 6.05 ±0.22
+> LGP-OT 0.0101 ±0.0003 1.091 ±0.022 0.603 ±0.001 0.591 ±0.002 19 .94 ±0.05 6.15 ±0.05
+> WOT-MEF Real–Split 0.0002 0.156 0.033 0.017 18 .90 –
+> MeCoGen 0.0083 ±0.0002 3.626 ±0.064 0.168 ±0.003 0.110 ±0.005 20 .76 ±0.06 1.86 ±0.06
+> scIMF 0.0215 ±0.0001 15 .918 ±0.117 0.563 ±0.001 0.487 ±0.000 15 .34 ±0.01 3.57 ±0.01
+> scNODE 0.0343 ±0.0003 20 .663 ±0.608 0.536 ±0.008 0.422 ±0.006 16 .67 ±0.09 2.23 ±0.09
+> LGP-OT 0.0336 ±0.0025 19 .569 ±1.157 0.511 ±0.009 0.396 ±0.014 16 .74 ±0.18 3.13 ±0.14
+
+Table 2: Fixed-generator conditioning on iPSC-CM (2,000 downstream genes). State TV compares state proportions; 
+
+c and full denote core and full-panel metrics. Mean ± SD over six Stage-1 fits × three generation seeds (oracle: three generation seeds); MMD is scaled by 10 3.                                                                                                                                                                  
+
+> Horizon Condition State TV ↓MMD c↓Energy c↓MMD full ↓Energy full ↓
+> +4 dOracle 0.015 ±0.008 0.0077 ±0.0015 0.000053 ±0.000010 2.88 ±0.03 0.126 ±0.001
+> Mechanism, no M3 0.068 ±0.027 4.20 ±0.07 0.0267 ±0.0007 13 .49 ±0.50 0.576 ±0.022
+> Mechanism + M3 (MeCoGen) 0.068 ±0.027 1.04 ±0.06 0.0047 ±0.0004 7.52 ±0.52 0.321 ±0.022
+> Data-driven, no M3 0.460 ±0.037 2.21 ±0.16 0.0139 ±0.0013 14 .44 ±0.90 0.621 ±0.039
+> Data-driven + M3 0.460 ±0.037 1.25 ±0.10 0.0074 ±0.0008 7.95 ±0.63 0.342 ±0.027 +8 dOracle 0.008 ±0.002 0.0045 ±0.0008 0.000026 ±0.000003 3.97 ±0.03 0.172 ±0.001
+> Mechanism, no M3 0.094 ±0.029 4.96 ±0.07 0.0265 ±0.0009 12 .19 ±0.58 0.515 ±0.025
+> Mechanism + M3 (MeCoGen) 0.094 ±0.029 1.59 ±0.08 0.0064 ±0.0003 7.01 ±0.39 0.296 ±0.017
+> Data-driven, no M3 0.528 ±0.015 5.99 ±0.36 0.0467 ±0.0045 37 .29 ±1.71 1.602 ±0.073
+> Data-driven + M3 0.528 ±0.015 4.21 ±0.27 0.0318 ±0.0036 22 .96 ±2.12 0.983 ±0.091
+
+annotations, and references appear in Tables 7–9. Temporal splits and state coverage, including underrepresented training states, are detailed in Appendix F.1 (Table 10). We compare with scNODE, scIMF, and LGP-OT, using their released implementations and restricting model selection to the training window (Appendix F.2). We evaluate population distributions using MMD, Energy distance, and Sinkhorn-W2; gene-wise marginals using mean KS; and sparsity using mean per-gene zero-fraction error (Zero). To interpret raw transport distances, we also report ∆W full 2 , the mean absolute difference from a real-versus-real Real– Split reference. This finite-sample reference is not a theoretical lower bound. Agreement with the Real–Split scale is treated as a diagnostic rather than a standalone accuracy criterion. Our forecasting conclusions rely on complementary evidence from MMD, Energy, gene-wise KS, and zero-fraction error. Metric definitions and evaluation details are given in Appendix F.3. 
+
+Forecasting accuracy and structural fidelity. With 2,000 downstream genes, MeCoGen achieves the lowest MMD, Energy, KS, and Zero across all three systems (Table 1). MMD improves by approximately 75% , 58% , and 61% over the strongest baseline on iPSC-CM, SC-islet, and WOT-MEF, respectively. Figure 2 shows improved developmental-state organization and expression fidelity: at D15, occurrence correlation is 0.96 versus 0.09 –0.25 , occurrence MAE is 0.06 versus 0.66 –0.71 , and the median positive-expression ratio is 0.95 versus 0.22 –0.26 .
+
+Isolating mechanistic future conditioning. Table 2 fixes the downstream generator and compares mechanistic con-ditions with scNODE predictions using the same core-gene panel and states assigned by a training-fitted classifier. Both predictors receive the same M3 calibration procedure, fitted only using training-window data. This controls for calibration and generator differences, isolating the contribution of mechanistic future conditioning. Calibrated full-panel MMD is similar at +4 d ( 7.52 versus 7.95 ), but separates at +8 d ( 7.01 versus 22 .96 ), with Energy 0.296 
+
+versus 0.983 and State TV 0.094 versus 0.528 . Thus, the mechanistic advantage becomes more pronounced at longer forecasting horizons. 7Day 11 (+4 d) 
+
+Real MeCoGen scIMF scNODE LGP-OT   
+
+> Day 15 (+8 d)
+> 0.0 0.5 1.0 0.5 1.0
+> predicted
+
+MeCoGen   
+
+> r = 0.96 MAE = 0.06
+> 0.0 0.5 1.0
+
+scIMF   
+
+> r = 0.19 MAE = 0.71
+> 0.0 0.5 1.0
+
+scNODE   
+
+> r = 0.25 MAE = 0.66
+> 0.0 0.5 1.0
+
+LGP-OT             
+
+> r = 0.09 MAE = 0.70
+> 012
+> real
+> 12
+> predicted
+> r = 0.96 ratio = 0.95
+> 012
+> real
+> r = 0.92 ratio = 0.22
+> 012
+> real
+> r = 0.90 ratio = 0.22
+> 012
+> real
+> r = 0.90 ratio = 0.26
+> Occurrence
+> P(Rg> 0)
+> Positive expression
+> E[Rg∣Rg> 0]
+
+A Future population geometry 
+
+B Gene-level occurrence and positive expression, Day 15 (+8 d)          
+
+> PC1 (8.2%) →·↑PC2 (4.0%)
+> iPSC MES CMES PROG CM CF
+
+Figure 2: iPSC-CM forecasts with 2,000 downstream genes. (A) D11/D15 populations in a shared PCA basis fitted on training-day cells using the core genes and the 200 most highly variable downstream genes (12.2% explained variance; all metrics use the full gene panel), colored by state; baseline states use a training-fitted classifier. All panels share the same axes (at most 1.1% of cells fall outside). (B) D15 predicted versus real per-gene occurrence P (Rg > 0) and mean positive expression E[Rg | Rg > 0] (at least 20 positive cells in both populations). Dashed lines: equality; r:Pearson correlation; MAE: mean absolute error; ratio: median per-gene predicted-to-real ratio of positive expression. The advantage also holds without M3 ( +8 d MMD 12 .19 versus 37 .29 ). M3 improves mechanistic core MMD from 
+
+4.96 to 1.59 without changing state proportions, distinguishing expression calibration from developmental extrapola-tion. Oracle conditioning uses the true future core expression and state labels, further reducing full-panel MMD to 
+
+2.88 /3.97 . This identifies remaining gains available from more accurate conditions, alongside residual conditional-generation error. 
+
+Occurrence–magnitude factorization and joint modeling. Table 3 fixes the future condition. Independent gener-ates genes independently with separate occurrence and positive-magnitude distributions; Joint-Occ. adds joint occur-8Table 3: Generator and transport ablations with a fixed mechanistic condition on iPSC-CM. Metrics use the 2,000 downstream genes, averaged over D11/D15. Mean ± SD over five generation seeds; MMD is scaled by 10 3.MeCoGen-OT rows specify λOT .                                                                                                                                                        
+
+> Variant MMD ↓Energy ↓KS ↓Zero ↓W2∆W 2↓
+> Independent 16 .96 ±0.01 0.721 ±0.000 0.162 ±0.000 0.0306 ±0.0001 23 .79 ±0.00 0.54 ±0.00
+> Joint-Occ. 5.98 ±0.04 0.261 ±0.002 0.214 ±0.001 0.0667 ±0.0005 23 .79 ±0.01 0.54 ±0.01
+> MeCoGen 6.31 ±0.03 0.267 ±0.001 0.124 ±0.000 0.0667 ±0.0005 24 .59 ±0.01 1.34 ±0.01
+> Direct FM 6.14 ±0.03 0.276 ±0.001 0.440 ±0.000 0.4327 ±0.0003 22 .40 ±0.01 0.85 ±0.01
+> cVAE 6.87 ±0.05 0.312 ±0.002 0.445 ±0.001 0.4375 ±0.0013 22 .22 ±0.11 1.03 ±0.11
+> MeCoGen-OT ( 10 −3)30 .87 ±0.14 1.769 ±0.009 0.214 ±0.000 0.0552 ±0.0005 19 .71 ±0.00 3.54 ±0.00
+> MeCoGen-OT ( 10 −2)29 .54 ±0.11 1.673 ±0.007 0.212 ±0.000 0.0556 ±0.0005 19 .65 ±0.00 3.60 ±0.00
+> MeCoGen-OT ( 10 −1)30 .22 ±0.12 1.730 ±0.007 0.214 ±0.000 0.0537 ±0.0004 19 .63 ±0.00 3.63 ±0.00
+
+Table 4: Mechanistic ablations on iPSC-CM with the same downstream generator (2,000 downstream genes). Percent-age changes relative to the full mechanism; mean ± SD over Stage-1 fits × generation seeds.                                                                                  
+
+> ∆MMD ↓∆Energy ↓
+> Stage-1 specification +4 d+8 d+4 d+8 d
+> Full mechanism 0% 0% 0% 0%
+> Regulation removed +31 ±2% +40 ±5% +30 ±2% +40 ±4%
+> Random GRN wiring +15 ±4% +6 ±2% +14 ±4% +6 ±2%
+> Random state gating +76 ±13% +96 ±16% +74 ±12% +95 ±16%
+> Random GRN + random gating +72 ±10% +94 ±15% +71 ±10% +93 ±15%
+> Constant-rate Markov chain +31 ±3% +12 ±2% +30 ±3% +12 ±2%
+> Linear state fractions +61 ±4% +41 ±2% +60 ±4% +41 ±2%
+
+rence diffusion; MeCoGen additionally models magnitudes jointly through conditional flow matching. Direct FM and cVAE generate expression without this split. Factorization is intended to improve sparse gene-wise distributions. Consistent with this expectation, Direct FM and cVAE have comparable MMD/Energy but much worse KS ( 0.440 /0.445 versus 0.124 ) and Zero ( 0.433 /0.438 versus 
+
+0.067 ). Joint occurrence reduces MMD from 16 .96 to 5.98 and Energy from 0.721 to 0.261 ; joint magnitudes then reduce KS from 0.214 to 0.124 with similar MMD/Energy. Independent has the lowest Zero but higher MMD and Energy. These controls establish complementary contributions of factorization and joint modeling. 
+
+Transport metrics can favor overly smooth forecasts. Raw Sinkhorn-W2 can favor overly concentrated or smoothed predictions. Even random disjoint subsets of the same real iPSC-CM population have W2 = 23 .37 , whereas baselines obtain 17 .72 –18 .71 despite substantially worse MMD, Energy, KS, and Zero. We therefore do not use raw 
+
+W2 to rank models, but retain it for comparison with baseline reporting. ∆W2 measures the mean absolute deviation from the corresponding target-wise Real–Split reference. This reference describes finite-sample variability, not a lower bound; closeness alone does not establish accuracy. The OT sweep reinforces this concern: nonzero regularization lowers W2 from 24 .59 to 19 .63 –19 .71 but worsens MMD from 6.31 to 29 .54 –30 .87 and Energy from 0.267 to 1.673 –1.769 , while increasing ∆W2. We consequently use λOT = 0 and assess accuracy through the four complementary metrics above. 
+
+Regulatory and developmental dynamics. Table 4 holds the generator fixed while perturbing GRN regulation or state-transition gating, the dependence of developmental transition rates on trigger-gene expression (Appendix A.3). Removing regulation eliminates regulator and state dependence from gene production. Constant-rate Markov transi-tions retain the same developmental topology; linear extrapolation of state fractions provides another simpler control. At +8 d, removing regulation, randomizing GRNs, and randomizing gates increase MMD by 40% , 6% , and 96% ,respectively. Constant-rate Markov and linear-fraction controls increase it by 12% and 41% ; Energy follows the same pattern. These results support regulated dynamics beyond the developmental graph alone, with the larger effect of randomizing transition gates highlighting the importance of coupling gene expression to developmental progression. 
+
+Robustness and scaling. The advantage persists across all four WOT-MEF splits (Appendix H.1, Table 12) and SC-islet leave-one-timepoint-out tests, including interpolation at D2–D6 and extrapolation at D7 (Appendix G, Table 11). Calibrating baseline zero fractions to either training or oracle target values improves KS, but even oracle-calibrated 9baselines retain 4.8–5.9× larger MMD and 7.1–8.7× larger Energy. Positive-only KS remains 0.904 –0.915 versus 
+
+0.364 , demonstrating that the gap extends beyond missing zeros (Appendix H.2, Table 13). MeCoGen also achieves the lowest KS across expression, sparsity, and temporal-change groups, including highly expressed/low-sparsity genes (approximately 0.16 versus 0.54 ) and the remaining 1,800 genes outside the top-ranked 200 (Appendix H.3, Table 14). Increasing the downstream panel tenfold raises Stage-2 training time only 1.8× (68 to 
+
+122 s under identical schedules); Stage 1 is unaffected by downstream dimension (Appendix F.4). 
+
+# 6 Conclusions and Discussion 
+
+We introduced MeCoGen, a hybrid framework that combines mechanistic state extrapolation with conditional tran-scriptome generation for out-of-time single-cell forecasting. Across three temporal single-cell systems, MeCoGen consistently outperforms data-driven baselines, demonstrating the value of mechanistically grounded future condition-ing. Controlled experiments show that this advantage becomes more pronounced at longer forecasting horizons, while mechanistic ablations support the contributions of biologically supported regulatory interactions and state-dependent developmental transitions. Generator ablations further reveal the complementary contributions of joint occurrence and positive-expression magnitude modeling to distributional and gene-wise fidelity. Although the current framework relies on compact regulatory networks and prior biological knowledge, its application across distinct developmental systems demonstrates the flexibility of combining mechanistic extrapolation with data-driven generation. Overall, our results support a general strategy for single-cell forecasting: use biological mechanisms to extrapolate future states and flexible generative models to capture unresolved high-dimensional transcriptomic variation. 
+
+# Funding Statement 
+
+This work was supported by NIST (70NANB24H293, 70NANB17H002, and 70NANB21H086) and NSF (CMMI-2442970). 
+
+# AI Use Statement 
+
+Generative AI tools were used to assist with manuscript editing, language refinement, organization of scientific writ-ing, and literature search and cross-checking. They were also used to assist with code development and debugging for selected analyses and visualizations. All AI-assisted text, references, code, analyses, and scientific claims were reviewed and verified by the authors against the underlying literature, implementations, data, and experimental results. Generative AI was not used to autonomously conduct experiments, determine the reported results, or make final sci-entific conclusions. The authors take full responsibility for the content of the manuscript, including all text, claims, analyses, and artifacts produced with the assistance of generative AI. 
+
+# Ethics Statement 
+
+This work develops computational methods using previously published single-cell transcriptomic datasets. No new human or animal subjects were recruited and no new biological samples were collected as part of this study. The original studies are cited in the manuscript, and ethical oversight and sample collection procedures are described in those publications. The proposed method is intended for computational research and hypothesis generation rather than clinical or diagnostic use. 
+
+# Reproducibility Statement 
+
+To support reproducibility, we provide: (1) Data and preprocessing: all three temporal single-cell datasets are pub-licly available, with preprocessing, gene selection, and temporal train–test splits documented in the appendix; (2) Model specification and training: the complete formulation of MeCoGen is provided in Section 4, with dataset-specific mechanistic specifications, generator architectures, training procedures, optimization hyperparameters, and transport-regularization settings provided in the appendix; (3) Baselines and evaluation: we document baseline implementations and configurations, evaluation metrics, temporal protocols, generation seeds, and uncertainty cal-culations, with all fitting and calibration restricted to the corresponding training window; and (4) Code: code for preprocessing, model training, forecasting, and evaluation will be made publicly available after the review process. 10 References 
+
+Sara Aibar, Carmen Bravo Gonz´ alez-Blas, Thomas Moerman, Vˆ an Anh Huynh-Thu, Hana Imrichov´ a, Gert Hulsel-mans, Florian Rambow, Jean-Christophe Marine, Pierre Geurts, Jan Aerts, et al. SCENIC: single-cell regula-tory network inference and clustering. Nature Methods , 14:1083–1086, 2017. doi: 10.1038/nmeth.4463. URL 
+
+https://doi.org/10.1038/nmeth.4463 .Tal Ashuach, Mariano I. Gabitto, Rohan V. Koodli, Giuseppe-Antonio Saldi, Michael I. Jordan, and Nir Yosef. Mul-tiVI: deep generative model for the integration of multimodal data. Nature Methods , 20:1222–1231, 2023. doi: 10.1038/s41592-023-01909-9. URL https://doi.org/10.1038/s41592-023-01909-9 .Jacob Austin, Daniel D. Johnson, Jonathan Ho, Daniel Tarlow, and Rianne van den Berg. Structured de-noising diffusion models in discrete state-spaces. In Advances in Neural Information Processing Sys-tems , volume 34, pp. 17981–17993, 2021. URL https://proceedings.neurips.cc/paper/2021/hash/ 958c530554f78bcd8e97125b70e6973d-Abstract.html .Mehmet Yigit Balik and Harri L¨ ahdesm¨ aki. Modeling temporal scrna-seq data with latent gaussian process and optimal transport. In Proceedings of the 43rd International Conference on Machine Learning , 2026. URL https: //openreview.net/forum?id=8RE5i7g4uB .Volker Bergen, Marius Lange, Stefan Peidli, F. Alexander Wolf, and Fabian J. Theis. Generalizing RNA velocity to transient cell states through dynamical modeling. Nature Biotechnology , 38:1408–1414, 2020. doi: 10.1038/ s41587-020-0591-3. URL https://doi.org/10.1038/s41587-020-0591-3 .Nuha BinTayyash, Sokratia Georgaka, S. T. John, Sumon Ahmed, Alexis Boukouvalas, James Hensman, and Mag-nus Rattray. Non-parametric modelling of temporal and spatial counts data from RNA-seq experiments. Bioin-formatics , 37(21):3788–3795, 2021. doi: 10.1093/bioinformatics/btab486. URL https://doi.org/10.1093/ bioinformatics/btab486 .Charlotte Bunne, Stefan G. Stark, Gabriele Gut, Jacobo Sarabia del Castillo, Mitch Levesque, Kjong-Van Lehmann, Lucas Pelkmans, Andreas Krause, and Gunnar R¨ atsch. Learning single-cell perturbation responses using neural optimal transport. Nature Methods , 20:1759–1768, 2023. doi: 10.1038/s41592-023-01969-x. URL https:// doi.org/10.1038/s41592-023-01969-x .Robrecht Cannoodt, Wouter Saelens, Louise Deconinck, and Yvan Saeys. Spearheading future omics analy-ses using dyngen, a multi-modal simulator of single cells. Nature Communications , 12:3942, 2021. doi: 10.1038/s41467-021-24152-2. URL https://doi.org/10.1038/s41467-021-24152-2 .Haotian Cui, Chloe Wang, Hassaan Maan, Kuan Pang, Fengning Luo, et al. scGPT: toward building a foundation model for single-cell multi-omics using generative AI. Nature Methods , 21:1470–1480, 2024. doi: 10.1038/ s41592-024-02201-0. URL https://doi.org/10.1038/s41592-024-02201-0 .Payam Dibaeinia and Saurabh Sinha. SERGIO: A single-cell expression simulator guided by gene regulatory networks. 
+
+Cell Systems , 11(3):252–271.e11, 2020. doi: 10.1016/j.cels.2020.08.003. URL https://doi.org/10.1016/j. cels.2020.08.003 .Reem Elorbany, Joshua M. Popp, Katherine Rhodes, Benjamin J. Strober, Kenneth Barr, Guanghao Qi, Yoav Gilad, and Alexis Battle. Single-cell sequencing reveals lineage-specific dynamic genetic regulation of gene expression during human cardiomyocyte differentiation. PLoS Genetics , 18(1):e1009666, 2022. doi: 10.1371/journal.pgen. 1009666. G¨ okcen Eraslan, Lukas M. Simon, Maria Mircea, Nikola S. Mueller, and Fabian J. Theis. Single-cell RNA-seq denois-ing using a deep count autoencoder. Nature Communications , 10:390, 2019. doi: 10.1038/s41467-018-07931-2. URL https://doi.org/10.1038/s41467-018-07931-2 .Jean Feydy, Thibault S´ ejourn´ e, Franc ¸ois-Xavier Vialard, Shun-ichi Amari, Alain Trouv´ e, and Gabriel Peyr´ e. Interpo-lating between optimal transport and mmd using sinkhorn divergences. In The 22nd international conference on artificial intelligence and statistics , pp. 2681–2690. PMLR, 2019. Greg Finak, Andrew McDavid, Masanao Yajima, Jingyuan Deng, Vivian Gersuk, Alex K. Shalek, Chloe K. Slichter, Hannah W. Miller, M. Juliana McElrath, Martin Prlic, Peter S. Linsley, and Raphael Gottardo. Mast: a flexible statis-tical framework for assessing transcriptional changes and characterizing heterogeneity in single-cell rna sequencing data. Genome Biology , 16:278, 2015. doi: 10.1186/s13059-015-0844-5. Nikolaus Fortelny and Christoph Bock. Knowledge-primed neural networks enable biologically interpretable deep learning on single-cell sequencing data. Genome Biology , 21:190, 2020. doi: 10.1186/s13059-020-02100-5. URL 
+
+https://doi.org/10.1186/s13059-020-02100-5 .11 Cl´ emence Fourni´ e, Elias Ventre, Ulysse Herbach, Aymeric Baradat, Olivier Gandrillon, and Fabien Crauste. Cell trajectory inference based on Schr¨ odinger problem and a mechanistic model of stochastic gene expression. npj Systems Biology and Applications , 12:120, 2026. doi: 10.1038/s41540-026-00743-x. URL https://doi.org/ 10.1038/s41540-026-00743-x .Adam Gayoso, Zoia Steier, Romain Lopez, Jeffrey Regier, Kristopher L. Nazor, Aaron Streets, and Nir Yosef. Joint probabilistic modeling of single-cell multi-omic data with totalVI. Nature Methods , 18:272–282, 2021. doi: 10. 1038/s41592-020-01050-x. URL https://doi.org/10.1038/s41592-020-01050-x .Daniel T. Gillespie. Exact stochastic simulation of coupled chemical reactions. The Journal of Physical Chemistry ,81(25):2340–2361, 1977. doi: 10.1021/j100540a008. URL https://doi.org/10.1021/j100540a008 .Gennady Gorin, Meichen Fang, Tara Chari, and Lior Pachter. RNA velocity unraveled. PLOS Computational Biology ,18(9):e1010492, 2022. doi: 10.1371/journal.pcbi.1010492. URL https://doi.org/10.1371/journal.pcbi. 1010492 .Laleh Haghverdi, Maren B¨ uttner, F. Alexander Wolf, Florian Buettner, and Fabian J. Theis. Diffusion pseudotime robustly reconstructs lineage branching. Nature Methods , 13:845–848, 2016. doi: 10.1038/nmeth.3971. URL 
+
+https://doi.org/10.1038/nmeth.3971 .Minsheng Hao, Jing Gong, Xin Zeng, Chiming Liu, Yucheng Guo, Xingyi Cheng, Taifeng Wang, Jianzhu Ma, Xue-gong Zhang, and Le Song. Large-scale foundation model on single-cell transcriptomics. Nature Methods , 21:1481– 1491, 2024. doi: 10.1038/s41592-024-02305-7. URL https://doi.org/10.1038/s41592-024-02305-7 .Ulysse Herbach, Arnaud Bonnaffoux, Thibault Espinasse, and Olivier Gandrillon. Inferring gene regulatory net-works from single-cell data: a mechanistic approach. BMC Systems Biology , 11:105, 2017. doi: 10.1186/ s12918-017-0487-0. URL https://doi.org/10.1186/s12918-017-0487-0 .Leon Hetzel, Simon B¨ ohm, Niki Kilbertus, Stephan G¨ unnemann, Mohammad Lotfollahi, and Fabian J. Theis. Pre-dicting cellular responses to novel drug perturbations at a single-cell resolution. In Advances in Neural Information Processing Systems , volume 35, 2022. URL https://proceedings.neurips.cc/paper_files/paper/2022/ hash/aa933b5abc1be30baece1d230ec575a7-Abstract-Conference.html .Guillaume Huguet, Daniel Sumner Magruder, Alexander Tong, Oluwadamilola Fasina, Manik Kuchroo, Guy Wolf, and Smita Krishnaswamy. Manifold interpolating optimal-transport flows for trajectory in-ference. In Advances in Neural Information Processing Systems , volume 35, pp. 29705–29718, 2022. doi: 10.52202/068431-2154. URL https://proceedings.neurips.cc/paper_files/paper/2022/hash/ bfc03f077688d8885c0a9389d77616d0-Abstract-Conference.html .Qi Jiang and Lin Wan. A physics-informed neural SDE network for learning cellular dynamics from time-series scRNA-seq data. Bioinformatics , 40(Supplement 2):ii120–ii127, 2024. doi: 10.1093/bioinformatics/btae400. URL 
+
+https://doi.org/10.1093/bioinformatics/btae400 .Qi Jiang, Longquan Li, Lei Zhang, and Lin Wan. Learning collective multicellular dynamics with an interacting mean field neural sde model. PLoS Computational Biology , 22(1):e1013916, 2026. doi: 10.1371/journal.pcbi.1013916. Dominik Klein, Giovanni Palla, Marius Lange, Michal Klein, Zoe Piran, Matthias Gander, Laetitia Meng-Papaxanthos, Michael Sterr, Aim´ ee Bastidas-Ponce, Marta Tarquis-Medina, et al. Mapping cells through time and space with moscot. Nature , 638:1065–1075, 2025. doi: 10.1038/s41586-024-08453-2. URL https://doi.org/10.1038/ s41586-024-08453-2 .Gioele La Manno, Ruslan Soldatov, Amit Zeisel, Emelie Braun, Hannah Hochgerner, Viktor Petukhov, Katja Lid-schreiber, Maria E. Kastriti, Peter L¨ onnerberg, Alessandro Furlan, et al. RNA velocity of single cells. Nature , 560: 494–498, 2018. doi: 10.1038/s41586-018-0414-6. URL https://doi.org/10.1038/s41586-018-0414-6 .Marius Lange, Volker Bergen, Michal Klein, Manu Setty, Bernhard Reuter, Mostafa Bakhti, Heiko Lickert, Me-shal Ansari, Janine Schniering, Herbert B. Schiller, et al. CellRank for directed single-cell fate mapping. Na-ture Methods , 19:159–170, 2022. doi: 10.1038/s41592-021-01346-6. URL https://doi.org/10.1038/ s41592-021-01346-6 .Qian Li. scTour: a deep learning architecture for robust inference and accurate prediction of cellular dynam-ics. Genome Biology , 24:149, 2023. doi: 10.1186/s13059-023-02988-9. URL https://doi.org/10.1186/ s13059-023-02988-9 .Yaron Lipman, Ricky T. Q. Chen, Heli Ben-Hamu, Maximilian Nickel, and Matthew Le. Flow matching for generative modeling. In International Conference on Learning Representations , 2023. URL https://openreview.net/ forum?id=PqvMRDCJT9t .12 Romain Lopez, Jeffrey Regier, Michael B. Cole, Michael I. Jordan, and Nir Yosef. Deep generative modeling for single-cell transcriptomics. Nature Methods , 15:1053–1058, 2018. doi: 10.1038/s41592-018-0229-2. URL https: //doi.org/10.1038/s41592-018-0229-2 .Mohammad Lotfollahi, F. Alexander Wolf, and Fabian J. Theis. scGen predicts single-cell perturbation responses. 
+
+Nature Methods , 16:715–721, 2019. doi: 10.1038/s41592-019-0494-8. URL https://doi.org/10.1038/ s41592-019-0494-8 .Mohammad Lotfollahi, Mohsen Naghipourfar, Malte D. Luecken, Matin Khajavi, Maren B¨ uttner, Melanie Wagen-stetter, ˇ Ziga Avsec, Adam Gayoso, Nir Yosef, Marta Interlandi, et al. Mapping single-cell data to reference at-lases by transfer learning. Nature Biotechnology , 40:121–130, 2022. doi: 10.1038/s41587-021-01001-7. URL 
+
+https://doi.org/10.1038/s41587-021-01001-7 .Mohammad Lotfollahi, Anna Klimovskaia Susmelj, Carlo De Donno, Leon Hetzel, Yuge Ji, Ignacio L. Ibarra, Sanjay R. Srivatsan, Mohsen Naghipourfar, Riza M. Daza, Beth Martin, et al. Predicting cellular responses to complex perturbations in high-throughput screens. Molecular Systems Biology , 19(6):e11517, 2023. doi: 10.15252/msb.202211517. URL https://doi.org/10.15252/msb.202211517 .Erpai Luo, Minsheng Hao, Lei Wei, and Xuegong Zhang. scDiffusion: conditional generation of high-quality single-cell data using diffusion model. Bioinformatics , 40(9):btae518, 2024. doi: 10.1093/bioinformatics/btae518. URL 
+
+https://doi.org/10.1093/bioinformatics/btae518 .Mohamed Marouf, Pierre Machart, Vikas Bansal, Christoph Kilian, Daniel S. Magruder, Christian F. Krebs, and Stefan Bonn. Realistic in silico generation and augmentation of single-cell RNA-seq data using generative adversarial networks. Nature Communications , 11:166, 2020. doi: 10.1038/s41467-019-14018-z. URL https://doi.org/ 10.1038/s41467-019-14018-z .Brian Munsky, Gregor Neuert, and Alexander van Oudenaarden. Using gene expression noise to understand gene regulation. Science , 336(6078):183–187, 2012. doi: 10.1126/science.1216379. URL https://doi.org/10. 1126/science.1216379 .Alessandro Palma, Till Richter, Hanyi Zhang, Manuel Lubetzki, Alexander Tong, Andrea Dittadi, and Fabian Theis. Multi-modal and multi-attribute generation of single cells with CFGen. In International Conference on Learning Representations , 2025. URL https://proceedings.iclr.cc/paper_files/paper/2025/hash/ 13079a5dd5c994a7e5f0cc691e0338e8-Abstract-Conference.html .Jean Peccoud and Bernard Ycart. Markovian modeling of gene-product synthesis. Theoretical Population Biology , 48 (2):222–234, 1995. doi: 10.1006/tpbi.1995.1027. URL https://doi.org/10.1006/tpbi.1995.1027 .Xiaojie Qiu, Qi Mao, Ying Tang, Li Wang, Raghav Chawla, Hannah A. Pliner, and Cole Trapnell. Reversed graph embedding resolves complex single-cell trajectories. Nature Methods , 14:979–982, 2017. doi: 10.1038/nmeth.4402. URL https://doi.org/10.1038/nmeth.4402 .Xiaojie Qiu, Yan Zhang, James D. Martin-Rufino, Chen Weng, S´ ebastien Hosseinzadeh, Dian Yang, Ania N. Pogson, Marco Y. Hein, K. Hoi Joseph Min, Lijia Wang, et al. Mapping transcriptomic vector fields of single cells. Cell ,185(4):690–711.e45, 2022. doi: 10.1016/j.cell.2021.12.045. URL https://doi.org/10.1016/j.cell.2021. 12.045 .Arjun Raj, Charles S. Peskin, Daniel Tranchina, Diana Y. Vargas, and Sanjay Tyagi. Stochastic mrna synthesis in mammalian cells. PLOS Biology , 4(10):e309, 2006. doi: 10.1371/journal.pbio.0040309. URL https://doi. org/10.1371/journal.pbio.0040309 .Davide Risso, Fanny Perraudeau, Svetlana Gribkova, Sandrine Dudoit, and Jean-Philippe Vert. A general and flexible method for signal extraction from single-cell RNA-seq data. Nature Communications , 9:284, 2018. doi: 10.1038/ s41467-017-02554-5. URL https://doi.org/10.1038/s41467-017-02554-5 .Yusuf Roohani, Kexin Huang, and Jure Leskovec. Predicting transcriptional outcomes of novel multigene per-turbations with GEARS. Nature Biotechnology , 42:927–935, 2024. doi: 10.1038/s41587-023-01905-6. URL 
+
+https://doi.org/10.1038/s41587-023-01905-6 .Wouter Saelens, Robrecht Cannoodt, Helena Todorov, and Yvan Saeys. A comparison of single-cell trajectory in-ference methods. Nature Biotechnology , 37:547–554, 2019. doi: 10.1038/s41587-019-0071-9. URL https: //doi.org/10.1038/s41587-019-0071-9 .Mois´ es Santill´ an. On the use of the hill functions in mathematical models of gene regulatory networks. Mathematical Modelling of Natural Phenomena , 3(2):85–97, 2008. Geoffrey Schiebinger, Jian Shu, Marcin Tabaka, Brian Cleary, Vidya Subramanian, Aryeh Solomon, Joshua Gould, Siyan Liu, Stacie Lin, Peter Berube, Lia Lee, Jenny Chen, Justin Brumbaugh, Philippe Rigollet, Kon-rad Hochedlinger, Rudolf Jaenisch, Aviv Regev, and Eric S. Lander. Optimal-transport analysis of single-cell 13 gene expression identifies developmental trajectories in reprogramming. Cell , 176(4):928–943.e22, 2019. doi: 10.1016/j.cell.2019.01.006. URL https://doi.org/10.1016/j.cell.2019.01.006 .Manu Setty, Vaidotas Kiseliovas, Jacob Levine, Adam Gayoso, Linas Mazutis, and Dana Pe’er. Characterization of cell fate probabilities in single-cell data with Palantir. Nature Biotechnology , 37:451–460, 2019. doi: 10.1038/ s41587-019-0068-4. URL https://doi.org/10.1038/s41587-019-0068-4 .Yutong Sha, Yuchi Qiu, Peijie Zhou, and Qing Nie. Reconstructing growth and dynamic trajectories from single-cell transcriptomics data. Nature Machine Intelligence , 6:25–39, 2024. doi: 10.1038/s42256-023-00763-w. URL 
+
+https://doi.org/10.1038/s42256-023-00763-w .Vahid Shahrezaei and Peter S. Swain. Analytical distributions for stochastic gene expression. Proceedings of the National Academy of Sciences , 105(45):17256–17261, 2008. doi: 10.1073/pnas.0803850105. URL https:// doi.org/10.1073/pnas.0803850105 .Dongyuan Song, Qingyang Wang, Guanao Yan, Tianyang Liu, Tianyi Sun, and Jingyi Jessica Li. scDesign3 generates realistic in silico data for multimodal single-cell and spatial omics. Nature Biotechnology , 42:247–252, 2024. doi: 10.1038/s41587-023-01772-1. URL https://doi.org/10.1038/s41587-023-01772-1 .Kelly Street, Davide Risso, Russell B. Fletcher, Diya Das, John Ngai, Nir Yosef, Elizabeth Purdom, and Sandrine Dudoit. Slingshot: cell lineage and pseudotime inference for single-cell transcriptomics. BMC Genomics , 19:477, 2018. doi: 10.1186/s12864-018-4772-0. URL https://doi.org/10.1186/s12864-018-4772-0 .Tianyi Sun, Dongyuan Song, Wei Vivian Li, and Jingyi Jessica Li. scDesign2: a transparent simulator that generates high-fidelity single-cell gene expression count data with gene correlations captured. Genome Biology , 22:163, 2021. doi: 10.1186/s13059-021-02367-2. URL https://doi.org/10.1186/s13059-021-02367-2 .David M. Suter, Nacho Molina, David Gatfield, Kim Schneider, Ueli Schibler, and Felix Naef. Mammalian genes are transcribed with widely different bursting kinetics. Science , 332(6028):472–474, 2011. doi: 10.1126/science. 1198817. URL https://doi.org/10.1126/science.1198817 .Christina V. Theodoris, Ling Xiao, Anant Chopra, Mark D. Chaffin, Zain Al Sayed, Matthew C. Hill, Heather Mantineo, Elizabeth M. Brydon, Zexian Zeng, X. Shirley Liu, and Patrick T. Ellinor. Transfer learning en-ables predictions in network biology. Nature , 618:616–624, 2023. doi: 10.1038/s41586-023-06139-9. URL 
+
+https://doi.org/10.1038/s41586-023-06139-9 .Alexander Tong, Jessie Huang, Guy Wolf, David Van Dijk, and Smita Krishnaswamy. TrajectoryNet: A dynamic optimal transport network for modeling cellular dynamics. In Proceedings of the 37th International Conference on Machine Learning , volume 119 of Proceedings of Machine Learning Research , pp. 9526–9536. PMLR, 2020. URL 
+
+https://proceedings.mlr.press/v119/tong20a.html .Alexander Tong, Kilian Fatras, Nikolay Malkin, Guillaume Huguet, Yanlei Zhang, Jarrid Rector-Brooks, Guy Wolf, and Yoshua Bengio. Improving and generalizing flow-based generative models with minibatch optimal transport. 
+
+Transactions on Machine Learning Research , 2024a. URL https://openreview.net/forum?id=CD9Snc73AW .Alexander Y. Tong, Nikolay Malkin, Kilian Fatras, Lazar Atanackovic, Yanlei Zhang, Guillaume Huguet, Guy Wolf, and Yoshua Bengio. Simulation-free Schr¨ odinger bridges via score and flow matching. In Proceedings of the 27th International Conference on Artificial Intelligence and Statistics , volume 238 of Proceedings of Machine Learning Research , pp. 1279–1287. PMLR, 2024b. URL https://proceedings.mlr.press/v238/tong24a.html .Cole Trapnell, Davide Cacchiarelli, Jonna Grimsby, Prapti Pokharel, Shuqiang Li, Michael Morse, Niall J. Lennon, Kenneth J. Livak, Tarjei S. Mikkelsen, and John L. Rinn. The dynamics and regulators of cell fate decisions are revealed by pseudotemporal ordering of single cells. Nature Biotechnology , 32:381–386, 2014. doi: 10.1038/nbt. 2859. URL https://doi.org/10.1038/nbt.2859 .Elias Ventre. Reverse engineering of a mechanistic model of gene expression using metastability and temporal dy-namics. In Silico Biology , 14:89–113, 2021. doi: 10.3233/ISB-210226. URL https://doi.org/10.3233/ ISB-210226 .Elias Ventre, Ulysse Herbach, Thibault Espinasse, G´ erard Benoit, and Olivier Gandrillon. One model fits all: Com-bining inference and simulation of gene regulatory networks. PLOS Computational Biology , 19(3):e1010962, 2023. doi: 10.1371/journal.pcbi.1010962. URL https://doi.org/10.1371/journal.pcbi.1010962 .Adrian Veres, Aubrey L. Faust, Henry L. Bushnell, Elise N. Engquist, Jennifer Hyoje-Ryu Kenty, George Harb, Yeh-Chuin Poh, Elad Sintov, Mads G¨ urtler, Felicia W. Pagliuca, Quinn P. Peterson, and Douglas A. Melton. Charting cellular identity during human in vitro beta-cell differentiation. Nature , 569(7756):368–373, 2019. doi: 10.1038/ s41586-019-1168-5. 14 Michael E. Vinyard, Anders W. Rasmussen, Ruitong Li, Allon M. Klein, Gad Getz, and Luca Pinello. Learning cell dynamics with neural differential equations. Nature Machine Intelligence , 7:1969–1984, 2025. doi: 10.1038/ s42256-025-01150-3. URL https://doi.org/10.1038/s42256-025-01150-3 .Caleb Weinreb, Samuel Wolock, Betsabeh K. Tusi, Merav Socolovsky, and Allon M. Klein. Fundamental limits on dynamic inference from single-cell snapshots. Proceedings of the National Academy of Sciences , 115(10):E2467– E2476, 2018. doi: 10.1073/pnas.1714723115. URL https://doi.org/10.1073/pnas.1714723115 .Addie Woicik, Mingxin Zhang, Janelle Chan, Jianzhu Ma, and Sheng Wang. Extrapolating heterogeneous time-series gene expression data using Sagittarius. Nature Machine Intelligence , 5:699–713, 2023. doi: 10.1038/ s42256-023-00679-5. URL https://doi.org/10.1038/s42256-023-00679-5 .F. Alexander Wolf, Philipp Hamey, Mireya Plass, Jordi Solana, Joakim S. Dahlin, Berthold G¨ ottgens, Nikolaus Ra-jewsky, Lukas Simon, and Fabian J. Theis. PAGA: graph abstraction reconciles clustering with trajectory inference through a topology preserving map of single cells. Genome Biology , 20:59, 2019. doi: 10.1186/s13059-019-1663-x. URL https://doi.org/10.1186/s13059-019-1663-x .Grace Hui Ting Yeo, Sachit D. Saksena, and David K. Gifford. Generative modeling of single-cell time series with PRESCIENT enables prediction of cell trajectories with interventions. Nature Communications , 12:3222, 2021. doi: 10.1038/s41467-021-23518-w. URL https://doi.org/10.1038/s41467-021-23518-w .Jiaqi Zhang, Erica Larschan, Jeremy Bigness, and Ritambhara Singh. scNODE: generative model for temporal single cell transcriptomic data prediction. Bioinformatics , 40(Supplement 2):ii146–ii154, 2024. doi: 10.1093/ bioinformatics/btae393. URL https://doi.org/10.1093/bioinformatics/btae393 .15 A Mechanistic Model Specification 
+
+This section provides the dataset-specific parameterization and numerical details of the structured-state model in Sec-tion 4.1. For every temporal split, all parameters described below are estimated, selected, or calibrated using only the permitted training populations. 
+
+A.1 Regulatory Production and Bursting Stochasticity Normalized Hill regulation. For gene g, let Ag and Ig denote its activating and inhibitory regulators, respectively. The GRN-driven production rate is represented by the normalized Hill function 
+
+pg (x, s, u) = gs,g (u) αg
+
+ρg +∑︂ 
+
+> j∈A g
+
+kjg xhg
+
+> j
+
+1 + ∑︂ 
+
+> j∈A g
+
+xhg 
+
+> j
+
++∑︂ 
+
+> ℓ∈I g
+
+xhg
+
+> ℓ
+
+, (18) where ρg is the basal regulatory term, αg sets the production scale, kjg specifies the strength of activating interaction 
+
+j → g, hg is the Hill coefficient, and gs,g (u) captures developmental-state- and protocol-dependent modulation. 
+
+Chemical-Langevin bursting. For genes assigned to the Chemical-Langevin (CLE) regime, transcriptional bursting is represented through the parameter βg , giving the production-noise term √︄ 
+
+2pg (x, s, u)
+
+βg
+
+dW prod  
+
+> g
+
+(t). (19) Thus, the production-associated variance rate in this branch is 2pg /β g . When raw count information is available, βg
+
+is informed by gene-level count dispersion. Dataset-specific regime assignments and stochastic parameter settings are given in Appendix A.2. 
+
+Numerical integration. The CLE branch is integrated using Euler–Maruyama. Diffusion amplitudes are evaluated using max( pg , 0) and max( xg , 0) , with a numerical floor of 10 −8 inside the square root. After each step, expression states are projected onto the nonnegative domain, xg ← max(0 , x g ), so transient negative Euler proposals are not propagated into subsequent drift or diffusion evaluations. 
+
+A.2 Low-Copy Compound-Poisson Bursting 
+
+For genes assigned to the low-copy regime, the continuous CLE production update is replaced by an explicit compound-Poisson bursting process: 
+
+Ng ∼ Poisson (︃ pg
+
+bg
+
+∆t)︃ , Jg | Ng ∼ Gamma( Ng , b g ), (20) where bg is the mean burst size (the scale parameter of the Gamma distribution). This parameterization preserves the mean production increment, E[Jg ] = pg ∆t, while giving Var( Jg ) = 2 pg bg ∆t.The expression state is updated as 
+
+xg (t + ∆ t) = xg (t)e−γg (si(t))∆ t + Jg . (21) Values below 4 × 10 −4 are snapped to zero after the update. This threshold is numerical and does not introduce an additional biological state. The CLE parameter βg and the compound-Poisson parameter bg are distinct parameterizations of production-associated bursting stochasticity: βg controls the continuous production-noise variance in the CLE branch, whereas bg
+
+is the mean discrete burst size in the low-copy branch. The two branches are mutually exclusive for a given gene. 
+
+Regime assignment. The stochastic regime is fixed for each core gene rather than selected dynamically from its instantaneous expression level. WOT-MEF and SC-islet use the low-copy branch for all core genes (41/41 and 45/45, respectively). For iPSC-CM, nine genes ( OCT4 , TBXT , MESP1 , NKX2-5 , GATA4 , TNNT2 , MYL7 , MEF2C , and 
+
+NANOG ) use the low-copy branch, while the remaining 24 core genes use the CLE branch. The WOT-MEF assignment was selected from candidate low-copy sets using training-day mean per-gene KS and then held fixed across temporal splits. 16 When raw count information is available, we define the dispersion-derived stochastic scale ηg = 2Fano g . For genes assigned to the CLE branch, we set βg = ηg , whereas for genes assigned to the low-copy branch, we set bg = ηg .Thus, the same dispersion-derived numerical scale is used under the two branch-specific stochastic parameterizations. dataset core genes low-copy CLE stochastic parameter WOT-MEF 41 41 0 shared bg = 0 .05 
+
+SC-islet 45 45 0 bg = ηg
+
+iPSC-CM 33 9 24 bg = ηg or βg = ηg , by regime For WOT-MEF, raw UMI counts are unavailable, so the low-copy branch instead uses a shared value bg = 0 .05 . Its training-day calibration is weakly sensitive over the tested range bg ∈ [0 .02 , 0.1] .
+
+A.3 State-Transition Hazard Parameterization 
+
+For each admissible developmental edge e = ( s, s ′), the transition rate is 
+
+qe,i (t) = qmax  
+
+> e
+
+Φe(xi; ke)ηe,i + βet + κeu(t), (22) where the transition-specific regulatory propensity is represented by a Hill function, 
+
+Φe(xi; ke) = sHe,i 
+
+kHe + sHe,i 
+
+, se,i =∑︂ 
+
+> g∈G e
+
+xi,g , (23) with Ge denoting the set of trigger genes associated with transition e, ke the corresponding half-activation thresh-old, and H the Hill coefficient. The term βet captures edge-specific temporal progression, while κeu(t) represents protocol-dependent modulation where applicable. The multiplicative factor ηe,i is a cell-specific log-normal random effect drawn once for each simulated cell and re-tained over its trajectory, thereby representing persistent rather than step-wise heterogeneity. Transitions not contained in the curated developmental topology are assigned zero rate. The topology, trigger-gene sets, and protocol-sensitive edges are specified separately for each biological system. 
+
+A.4 Population Expansion and Depletion 
+
+When differential population expansion or depletion is included, each simulated cell is assigned a population weight evolving according to 
+
+dw i(t)
+
+dt = rsi(t)(t)wi(t). (24) The state-dependent net rate is parameterized using up to two logistic phases, 
+
+rs(t) = r(1)  
+
+> s
+
+σ(︄ t − t(1) 
+
+> s
+
+τ)︄ + r(2)  
+
+> s
+
+σ(︄ t − t(2) 
+
+> s
+
+τ)︄ , (25) where r(1)  
+
+> s
+
+and r(2)  
+
+> s
+
+are signed amplitudes, t(1)  
+
+> s
+
+and t(2)  
+
+> s
+
+are state-specific temporal midpoints, and τ is a shared transition width. Positive amplitudes represent net expansion and negative amplitudes net depletion. The rate is re-evaluated at every integration step from the cell’s current state. Consequently, both continuous temporal progression and discrete state transitions can alter a cell’s subsequent population contribution. At prediction time, cells are sampled according to 
+
+¯wi(t) = wi(t)∑︁  
+
+> j
+
+wj (t) (26) while retaining (xi, s i) jointly. For datasets using a fixed simulated population without an explicit growth/depletion component, wi(t) ≡ 1 and this step reduces to uniform joint sampling. 17 B Mechanistic Model Fitting and Biological Priors 
+
+This section describes how the mechanistic model is fitted to the observed training populations. We distinguish fixed biological priors from fitted kinetic parameters, define the calibration objective and optimization procedure, and spec-ify the dataset-specific developmental-state and gene regulatory network (GRN) topologies. For each temporal split, fitted parameters are estimated using only observations within the corresponding training window. 
+
+B.1 Fixed priors and fitted parameters 
+
+The mechanistic model separates structural biological priors from kinetic parameters estimated from data. 
+
+Structural biological priors. The core-gene panel, developmental-state set and admissible transitions, transition-specific trigger genes, signed GRN topology, Hill exponents, and low-copy gene assignments are specified before kinetic parameter fitting and held fixed across temporal splits. These quantities define the biological structure of the simulator and are not optimized against the forecast target. Dataset-specific developmental-state graphs and GRN specifications are given in Section B.4. 
+
+Fitted kinetic parameters. For each temporal split, a low-dimensional parameter vector θ is estimated from the corresponding training populations. The fitted parameters control developmental-state transition intensities, transition gating, cell-to-cell heterogeneity, protocol effects where applicable, and population growth or depletion. Table 5 summarizes the parameter blocks. Table 5: Free parameters of the mechanistic model. E denotes the number of admissible developmental-state transi-tions and Sg the number of states with fitted population-growth parameters.                              
+
+> Parameter block Meaning Dimension Datasets
+> log qmax ,e maximum transition intensity Eall
+> log λ0state-transition leak intensity 1WOT-MEF, iPSC-CM
+> log σhet cell-level transition heterogeneity 1all
+> log ktrig ,e trigger half-saturation Eall
+> log κcprotocol-condition effects 3/1/0WOT-MEF/iPSC-CM/SC-islet
+> βeedge-specific temporal-progression coefficient EWOT-MEF, iPSC-CM
+> (rmax ,s , t 0,s )population growth/depletion parameters 2SgWOT-MEF
+
+The resulting parameter vectors contain 33 parameters for WOT-MEF, 18 for iPSC-CM, and 13 for SC-islet. For SC-islet, the EndoPrec →SC-α transition is inactive in the adopted state graph, leaving 11 active optimization coordinates. For WOT-MEF, the protocol terms comprise κ2i on MET →IPS, κserum on Epithelial →Neural, and κserum ,epi on MET →Epithelial. iPSC-CM uses a single κWntC59 term. SC-islet uses no protocol-specific covariate because its two experimental arms are treated as replicates of the same differentiation protocol. 
+
+B.2 Calibration objective 
+
+The mechanistic simulator defines a stochastic population process and does not provide a tractable likelihood over observed cells. We therefore estimate its kinetic parameters by matching simulated and observed developmental-state compositions. Let fds (θ) denote the simulated fraction of cells in developmental state s at training day d, obtained by propagating a population of Ncal simulated cells, and let ˆfds denote the corresponding empirical fraction among state-annotated cells. The calibration objective is 
+
+L(θ) = 1
+
+|D tr |S∑︂ d∈D tr 
+
+> S
+
+∑︂ 
+
+> s=1
+
+(︃√︁ 
+
+fds (θ) −√︂ ˆfds )︃ 
+
+> 2
+
+, (27) where Dtr contains only the observed training days for the corresponding temporal split. The square-root transforma-tion reduces the dominance of highly abundant states and increases sensitivity to lower-frequency fates. For WOT-MEF, state-composition discrepancies are evaluated under the corresponding culture condition at each train-ing day; combinations absent from either the simulated or observed population are excluded rather than zero-filled. 18 For SC-islet, the objective additionally includes a small worst-case residual penalty and is averaged over two fixed simulation seeds. Specifically, 
+
+Lislet (θ) = 12
+
+> 2
+
+∑︂ 
+
+> k=1
+
+[︃ 
+
+e(k) + 0 .05 max  
+
+> d,s
+
+e(k)
+
+> ds
+
+]︃ , (28) where e(k) 
+
+> ds
+
+= ( √︂ f (k) 
+
+> ds
+
+(θ) −√︂ ˆfds )2. Day 0 is treated as the initial condition and excluded from this objective. We use Ncal = 200 simulated cells for WOT-MEF and iPSC-CM and Ncal = 300 for SC-islet. Simulation seeds are fixed during optimization (one seed for WOT-MEF and iPSC-CM and two for SC-islet), making the numerical objective deterministic with respect to θ.
+
+B.3 Optimization and initialization 
+
+Because the calibration objective is evaluated through stochastic population simulation with discrete state transitions, we use derivative-free optimization. 
+
+WOT-MEF and iPSC-CM. Equation 27 is minimized using adaptive Nelder–Mead ( scipy.optimize.minimize )with xtol = 3 × 10 −2 and ftol = 10 −2. WOT-MEF uses a budget of 150 iterations and at most 3000 objective evaluations, whereas iPSC-CM uses 300 iterations. 
+
+SC-islet. We use cyclic coordinate search over the 11 active coordinates. For each coordinate j, candidate offsets 
+
+δ ∈ {− 1, −0.5, −0.25 , 0, 0.25 , 0.5, 1}
+
+are evaluated in log-parameter space and the best candidate is retained when it decreases the objective by more than 
+
+10 −4. Three complete sweeps are performed, with the step grid halved after each sweep. 
+
+Initialization. SC-islet uses a training-data-derived initialization. For each developmental edge, qmax ,e is initialized from the observed training-window change in destination-state abundance relative to source-state occupancy, while 
+
+ktrig ,e is initialized from the corresponding trigger-gene activity in source-state cells. All fitted parameter vectors are stored separately for each temporal split and simulator version. No held-out forecast population is used in the calibration objective or optimization. 
+
+B.4 Dataset-specific biological priors 
+
+The mechanistic model uses two forms of dataset-specific biological structure: a developmental-state transition graph and a signed regulatory network over the mechanistic core genes. Both are fixed before kinetic parameter fitting. 
+
+AI-assisted construction and verification of biological priors. We employ a two-stage, literature-guided procedure to construct system-specific mechanistic priors, separating candidate network construction from independent evidence verification. 
+
+Stage 1: Literature-based network construction. For each dataset, a construction agent is provided with the species, observed cell types, developmental stages, and relevant differentiation or reprogramming process. The agent first iden-tifies candidate core regulatory genes from published studies of lineage specification, cell identity, and developmental transitions. Core regulators are selected based on reported functional roles in the corresponding biological process, rather than solely on expression variability or correlations in the forecasting dataset. The agent subsequently searches for experimentally investigated regulatory interactions among the candidate genes, prioritizing genetic perturbations, gain- and loss-of-function experiments, transcription-factor binding assays, and functional reporter assays. For each candidate interaction, it produces a structured evidence record containing: (i) regulator, (ii) target, (iii) activation or repression sign, (iv) supporting experimental findings, and (v) bibliographic reference. The species, cell type, and experimental context are additionally recorded to assess the relevance of the evidence to the target biological system. 
+
+Stage 2: Independent evidence verification. A separate verification agent examines the cited publications inde-pendently of the construction agent’s interpretation. For each candidate interaction, it verifies: (i) the existence and bibliographic identity of the cited study; (ii) whether the reported experimental results support the proposed regulator– target relationship; (iii) whether the evidence supports the assigned regulatory sign; (iv) whether the experimental 19 context is compatible with the target biological system; and (v) whether contradictory experimental findings have been reported. Verification is based on the reported experimental observations, rather than solely on the construction agent’s evidence summaries. We distinguish direct regulatory evidence from indirect functional or pathway-level support. In particular, transcription-factor binding alone is not considered sufficient to establish activation or repression, while perturbation-induced expression changes do not necessarily imply direct transcriptional regulation. Each candidate interaction is classified as supported, indirectly supported, insufficiently supported, or conflicting. Interactions with ambiguous or contradictory evidence are flagged for further review rather than automatically accepted. 
+
+Final network specification. The resulting mechanistic prior is represented as a compact signed, directed GRN. The adopted regulatory interactions, their signs, experimental evidence, and supporting references are documented in Ta-bles 7–9. The developmental-state transition topologies and their associated trigger-gene sets are specified separately in Table 6. All structural priors are fixed before kinetic parameter fitting and are not optimized using held-out future populations. 
+
+B.4.1 Developmental-state topology 
+
+Each admissible developmental transition is associated with a set of regulatory trigger genes whose normalized expres-sion modulates the transition propensity through the Hill-type gating function described in Appendix A.3. Transitions driven primarily by an experimental input are indicated separately. Table 6: Dataset-specific developmental-state transition priors. Each admissible transition and its trigger-gene set are fixed before kinetic parameter fitting. None denotes transitions driven primarily by an experimental input rather than an endogenous trigger score.                                                           
+
+> Dataset Transition Trigger genes WOT-MEF Stromal →MET None (Dox) MET →Stromal Zeb1, Zeb2, Snai1, Snai2, Twist1
+> MET →IPS Nanog, Tfap4, Irf6, Cbfa2t3, Gli2, Ovol1, Esrrb
+> MET →Epithelial Cdh1, Epcam
+> Epithelial →Trophoblast Cdx2, Elf5, Gata3
+> Epithelial →Neural Pax6, Sox1, Nes
+> iPSC-CM IPSC →MES None (CHIR pulse) MES →CMES TBXT, EOMES
+> CMES →PROG MESP1, KDR, PDGFRA
+> PROG →CM NKX2-5, GATA4, MEF2C
+> PROG →CF PBX1, PITX2, VIM
+> SC-islet Prog →EndoProg None (Notch; HES1 -repressed) EndoProg →EndoPrec NEUROG3, NEUROD1
+> EndoPrec →SC-βNKX6-1, ISL1, PDX1
+> EndoPrec →SC-EC LMX1A, TPH1
+> EndoPrec →SC-αARX, IRX2 (inactive) EndoPrec →SST HHEX, SST
+
+The WOT-MEF topology contains a branching developmental graph rooted in the stromal state together with a MET →Stromal reverse transition representing reversion. The iPSC-CM topology explicitly branches from the pro-genitor state into cardiomyocyte (CM) and cardiac-fibroblast (CF) fates. For SC-islet, the EndoPrec →SC-α transition is inactive in the final specification and is excluded from parameter optimization. 
+
+B.4.2 Gene-regulatory topology 
+
+Only regulatory interactions included in the dataset-specific prior GRN enter the production functions in the mecha-nistic simulator. Each interaction is specified by its regulator, target, and sign; genes without an incoming regulatory edge use state-dependent basal production. The adopted networks contain 39 signed edges over 33 core genes for iPSC-CM (35 activating and 4 repressive), 25 regulatory terms over 41 core genes for WOT-MEF (20 activating and 5 repressive), and 19 terms over 45 core genes for SC-islet (12 activating and 7 repressive). Tables 7, 8 and 9 list every interaction with its sign, the supporting experimental evidence, and the corresponding references. 20 Table 7: Regulatory edges of the mechanistic model, iPSC-CM (iPSC → cardiomyocyte). Regulator Target Sign Experimental evidence Reference SOX2 OCT4 + Oct4 and Sox2 bind a composite sox-oct element in the Pou5f1 distal enhancer (ChIP in living mouse and human ESCs); Sox2 knockdown reduces Pou5f1 enhancer activity and endogenous Oct4 expression: positive loop. [mouse and human embryonic stem cells] Chew et al. 2005 (PMID 15988017); Masui et al. 2007 (PMID 17515932) NANOG OCT4 + In ESCs, Oct4 expression is activated by Nanog (and FoxD3); knocking down Nanog reduces Oct4 expres-sion (Oct4 also limits itself by negative autoregula-tion). [mouse embryonic stem cells] Pan et al. 2006 (PMID 16790525); Boyer et al. 2005 (PMID 16153702) OCT4 SOX2 + Oct4/Sox2 bind the sox-oct element of the Sox2 enhancer (ChIP, mouse and human ESCs); Oct4 knockdown reduces Sox2 enhancer activity and endogenous Sox2 expression. [mouse and human embryonic stem cells] Chew et al. 2005 (PMID 15988017); Tomioka et al. 2002 (PMID 12136102) NANOG SOX2 + NANOG co-occupies the SOX2 promoter together with OCT4 and SOX2 (part of the reported autoreg-ulatory core circuitry). Binding evidence only: no NANOG perturbation showing a change in SOX2 was found, so the + sign is inferred. [human embry-onic stem cells (genome-wide ChIP-chip)] Boyer et al. 2005 (PMID 16153702) OCT4 NANOG + A conserved composite sox-oct element in the Nanog proximal promoter is essential for its expression; Oct4 and Sox2 bind it (EMSA, ChIP in mouse and human ESCs), and Oct4 or Sox2 RNAi reduces Nanog promoter activity. [mouse and human em-bryonic stem cells] Rodda et al. 2005 (PMID 15860457); Kuroda et al. 2005 (PMID 15743839) SOX2 NANOG + Sox2 (with Oct4) binds the Nanog promoter sox-oct element in living mouse and human ESCs; Sox2 knockdown links Sox2 to Nanog promoter activity. [mouse and human embryonic stem cells] Rodda et al. 2005 (PMID 15860457); Kuroda et al. 2005 (PMID 15743839) WNT8A CTNNB1 + In hESC cardiomyocyte differentiation, expression analysis plus small-molecule pathway inhibitors suggest WNT3 and WNT8A act through FZD7 and canonical beta-catenin signalling to regulate BRACHYURY and mesoderm induction. WNT8A itself was not perturbed. [human embryonic stem cells (cardiac differentiation)] Mazzotta et al. 2016 (PMID 27641648); Lu et al. 2011 (PMID 21911385) CTNNB1 DKK1 + Activating canonical signalling (Wnt1, Wnt3a-conditioned medium, lithium, active beta-catenin/TCF4/LRP6) induces human DKK1 tran-scription through multiple beta-catenin/TCF4 sites in its promoter and raises DKK1 RNA and protein: a negative feedback loop. [human cell lines (incl. colon cancer cells)] Gonzalez-Sancho et al. 2005 (PMID 15592505); Niida et al. 2004 (PMID 15378020) CTNNB1 TBXT + Wnt-responsive (TCF/beta-catenin reporter +) ES cells express Brachyury; two TCF sites in a 500 bp Brachyury promoter bind LEF-1/beta-catenin and mediate beta-catenin-dependent transactivation. [mouse embryonic stem cells] Arnold et al. 2000 (PMID 10704849); Lam et al. 2014 (PMID 24357672) NODAL TBXT + In a GFP-Bry/CD4-Foxa2 dual-reporter ESC line, Wnt and TGF-beta/Nodal/Activin signalling are both required to generate the Bry + primitive-streak pop-ulation; Activin dose sets posterior versus anterior streak fate. [mouse embryonic stem cells] Gadue et al. 2006 (PMID 17077151); Sumi et al. 2008 (PMID 18667462) 
+
+21 Regulator Target Sign Experimental evidence Reference CTNNB1 EOMES + WNT priming of hESCs works by inducing expres-sion of the SMAD2 cofactor EOMES (not by chang-ing SMAD2 binding); EOMES expression alone can replace WNT upstream of Activin-driven mesendo-derm differentiation. [human embryonic stem cells] Yoney et al. 2022 (PMID 35815787); Tsaytler et al. 2023 (PMID 37082965) NODAL EOMES + Bmp4 upregulates Nodal; pSmad2/3 (the Nodal/Activin effectors), together with pSmad1/5-Tcf3, activate mesoderm enhancers and Eomes dur-ing cardiac mesoderm specification. Single sup-porting paper found; in hESCs Yoney 2022 (PMID 35815787) finds WNT priming, not Activin alone, is what induces EOMES. [mouse embryonic stem cells (cardiac mesoderm differentiation)] Tsaytler et al. 2023 (PMID 37082965) CTNNB1 MIXL1 + CHIR99021 (GSK3 inhibition, beta-catenin stabili-sation) induces BRACHYURY +MIXL1 + mesendo-derm in hPSCs with ˜100% efficiency. [human ES and iPS cells] Lam et al. 2014 (PMID 24357672); Magro-Lopez et al. 2024 (PMID 38887514) NODAL MIXL1 + Nodal receptors induce Smad4-Smad2/3 and TRIM33-Smad2/3 complexes that bind the promot-ers of the mesendoderm regulators Gsc and Mixl1 (via H3K9me3/H3K18ac), opening them for Pol II recruitment and activation. Note: Izzi 2007 (PMID 17568773) reports Foxh1-Gsc negative feedback on Mixl1. [mouse (and human) embryonic stem cells] Xi et al. 2011 (PMID 22196728); Hart et al. 2005 (PMID 15982639) BMP4 SMAD1 + BMP4 treatment of H1 hESC embryoid bodies in-creases phosphorylation of Smad1/5/8 and nuclear localisation of phospho-Smad1/5/8 and Smad4, and promotes cardiomyocyte induction; Noggin opposes it. [human embryonic stem cells (H1 embryoid bod-ies)] Takei et al. 2009 (PMID 19363129); Yook et al. 2011 (PMID 21208046) TBXT MESP1 + Brachyury(T) binds a T-responsive element in the 3.4 kb proximal MesP1 promoter (EMSA, ChIP) and activates it in reporter assays; shRNA loss of T sharply reduces MesP1 in differentiating ESCs and MesP1 mRNA is largely lost in T knockout embryos. [mouse ESC differentiation + mouse embryos] David et al. 2011 (PMID 21632880) EOMES MESP1 + Eomes marks the earliest cardiac mesoderm in the primitive streak and directly activates Mesp1; Mesp1 and downstream cardiac genes are absent in Eomes-null embryoid bodies. [mouse embryos (gastrulation) 
+
++ mouse ESC embryoid bodies] Costello et al. 2011 (PMID 21822279); van den Ameele et al. 2012 (PMID 22402664) MESP1 KDR + Inducible CRISPRi knock-down of MESP1 de-creased KDR (and CD31/CD34) while leaving BRACHYURY unaffected. [human iPSC differen-tiation (mesoderm -> vascular progenitor)] Eskildsen et al. 2019 (PMID 30389344); Le-scroart et al. 2018 (PMID 29371425) MESP1 PDGFRA + Mesp1 induction produces PDGFRA + cells within 6 h; Mesp1 ChIP at Pdgfra supports PDGFRA (but not Flk-1) as a potential direct Mesp1 target; the second mesoderm wave responds to Mesp1 by becoming PDGFRA + cardiac precursors. [mouse ESC differ-entiation (dox-inducible Mesp1)] Chan et al. 2013 (PMID 23642367); Lescroart et al. 2018 (PMID 29371425) MESP1 HAND1 + Dox-induced Mesp1 induced Gata4, Gata6, Hand1, Hand2, Mef2c, Tbx5 and Tbx20, and expression was maintained ≥8 days after dox removal (full text, Fig. 6C). [mouse ESC differentiation (A2lox dox-inducible Mesp1, +/- DKK1)] Lindsley et al. 2008 (PMID 18593559); Lescroart et al. 2018 (PMID 29371425) 
+
+22 Regulator Target Sign Experimental evidence Reference MESP1 HAND2 + Mesp1 overexpression further increased Hand2 (with Myocardin and Nkx2-5) in CXCR4 +/PDGFRA +/FLK1 + progenitors, dominant-repressor EN-Mesp1 down-regulated these TFs, and Hand2 is listed as also up-regulated after Mesp1 gain of function (full text, Fig. 5E-G, Table I). [mouse ESC differentiation (dox-inducible Mesp1 and EN-Mesp1)] Bondue et al. 2011 (PMID 21383076); Lindsley et al. 2008 (PMID 18593559) MESP1 NKX2-5 + Mesp1 induced Nkx2-5 strongly in DKK1-treated cultures (RT-PCR, microarray, western). BUT the cardiac Nkx2.5 enhancer was not activated by Mesp1 (+/-E47) in 293T reporter assays, suggesting the induction is indirect. [mouse ESC differentiation (A2lox dox-inducible Mesp1)] Lindsley et al. 2008 (PMID 18593559); Bondue et al. 2011 (PMID 21383076) SMAD1 NKX2-5 + A conserved cardiac-specific Nkx2-5 enhancer has multiple Smad sites; a single Smad site is required for enhancer activity in vivo at early and late heart stages, so Nkx2-5 is a direct Smad target. [mouse transgenic embryos (enhancer mutagenesis)] Lien et al. 2002 (PMID 11944935); Brown et al. 2004 (PMID 14662776) MESP1 GATA4 + Genome-wide ChIP-seq of endogenous MESP1: MESP1 binds E-box variants and activates mesendo-derm/cardiac modulators including Gata4. [mouse ESC differentiation (MESP1 ChIP-seq + transcrip-tome)] Soibam et al. 2015 (PMID 26205879); Lescroart et al. 2018 (PMID 29371425) NKX2-5 GATA4 + Antisense knockdown of NKX2-5 decreased GATA4; NKX2-5 binds NKEs in the GATA4 pro-moter (ChIP/EMSA), and mutating them abolished NKX2-5-dependent GATA4 up-regulation in lu-ciferase assays. [human fetal ventricular cardiomy-ocytes ( + mouse)] Riazi et al. 2009 (PMID 19479054) SMAD1 GATA4 + The Gata4 lateral-mesoderm enhancer needs BMP4: Noggin attenuates it and it is inactive in Bmp4-null embryos. However, it is directly bound by FOXF1 and GATA4, not by SMADs, so BMP -> Gata4 is shown only at the pathway level. [mouse transgenic embryos] Rojas et al. 2005 (PMID 15987774); Schlange et al. 2000 (PMID 10704850) MESP1 TBX5 + Tbx5 was among the cardiac TFs induced by dox-induced Mesp1 and maintained ≥8 days after dox removal (full text, Fig. 6C). [mouse ESC differentia-tion (A2lox dox-inducible Mesp1)] Lindsley et al. 2008 (PMID 18593559); Chan et al. 2013 (PMID 23642367) ISL1 MEF2C + A conserved Mef2c anterior-heart-field enhancer has two ISL1 sites that ISL1 binds specifically; these sites are essential for enhancer activity in transgenic embryos, making Mef2c the first direct ISL1 target in the AHF. [mouse transgenic embryos (BAC/enhancer analysis, EMSA)] Dodou et al. 2004 (PMID 15253934) GATA4 MEF2C + The same Mef2c AHF enhancer has two GATA sites efficiently bound by GATA4, and both are completely required for enhancer function in vivo. [mouse transgenic embryos (BAC/enhancer analysis, EMSA)] Dodou et al. 2004 (PMID 15253934) MESP1 MYOCD + Myocd was induced 74-fold by Mesp1 in DKK1-treated cultures within 24 h, and dominant-negative Myocd blocked Mesp1-induced cardiomyocyte/smooth-muscle differentiation. BUT a cardiac Myocd enhancer was not activated by Mesp1 in 293T reporter assays. [mouse ESC dif-ferentiation (A2lox dox-inducible Mesp1)] Lindsley et al. 2008 (PMID 18593559); Bondue et al. 2011 (PMID 21383076) 
+
+23 Regulator Target Sign Experimental evidence Reference NKX2-5 MYOCD + Myocardin (and myocardin A) is markedly downreg-ulated in Nkx2.5-null E8.5 hearts, and Nkx2.5 trans-activates the myocardin promoter in co-transfection assays. [mouse embryos (Nkx2.5 knockout) +
+
+P19CL6 / transfection] Ueyama et al. 2003 (PMID 14645532) MEF2C TNNT2 + Deletion analysis of the rat cardiac troponin T pro-moter: a 41-bp fragment containing a MEF-2-like motif is essential for minimal cardiac-specific ex-pression in neonatal cardiomyocytes (CAT reporter, footprinting, gel shift). [rat neonatal cardiomyocytes / cardiac fibroblasts (transfection)] Wang et al. 1994 (PMID 7982978); Azakie et al. 2005 (PMID 16049055) MEF2C ACTC1 + In ES-derived cardiomyocytes expressing mutant MLC2v, Mef2c fails to translocate to the nucleus and alpha-actin, MLC2a and MLC2v mRNAs drop; restoring Mef2c nuclear import (active CaMKII or ionomycin) restores sarcomeric mRNAs. [mouse ES cell-derived cardiomyocytes] Grey et al. 2005 (PMID 15829506); Lemonnier et al. 2004 (PMID 15491989) MYOCD MYH6 + Myocardin over-expression in human iPSC-derived mesenchymal stem cells induced alpha-MHC (plus GATA4, alpha-actinin, cardiac MHC) but not cTnT, beta-MHC or MLC2v. [human iPSC-derived MSCs, viral gain-of-function] Zhang et al. 2014 (PMID 24744906); Singh et al. 2016 (PMID 27930352) MEF2C MYH7 + MEF2C siRNA (like miR-214-3p mimic, which tar-gets MEF2C) inhibited Ang II-induced cell enlarge-ment and ANP and beta-MHC protein expression in cardiomyocytes. [mouse neonatal cardiomyocytes] Tang et al. 2016 (PMID 27796324); Meissner et al. 2007 (PMID 17111365) CER1 NODAL − Constitutive overexpression of the Nodal inhibitor truncated Cerberus (Cerb-S) or Lefty in hESCs blocks Nodal-dependent mesendoderm (no SOX17 +
+
+endoderm, no beating cardiomyocytes) and promotes neuroectoderm, matching SB431542. [human em-bryonic stem cells] Smith et al. 2007 (PMID 18022151); Perea-Gomez et al. 2002 (PMID 12431380) DKK1 CTNNB1 − Knocking out the secreted WNT inhibitors in a hESC micropattern primitive-streak model shows DKK1 alone controls the extent and duration of WNT-driven patterning (EMT wave). [human embryonic stem cells (micropattern gastruloids)] Martyn et al. 2019 (PMID 30814117); Mao et al. 2001 (PMID 11357136) CER1 SMAD1 − Endoderm-derived Cer1 acts as a dual Nodal/BMP antagonist in ESC cardiogenesis; the defect caused by Cer1 siRNA is rescued by combined BMP-receptor (dorsomorphin) and Nodal-receptor (SB431542) inhibitors. Functional/epistatic support only; SMAD1 activity not directly measured. [mouse embryonic stem cells (some hESC follow-up)] Cai et al. 2013 (PMID 24186978); Belo et al. 2000 (PMID 10748465) NKX2-5 ISL1 − Nkx2-5 binds an Isl1 enhancer and represses its ac-tivity; Nkx2-5 overexpression inhibits Isl1 in ESC-derived precursors, and embryos lacking Nkx2-5 in the Isl1 + lineage fail to downregulate Isl1 in heart-tube cardiomyocytes. [mouse ESC + mouse em-bryos (conditional KO) + Xenopus] Dorn et al. 2015 (PMID 25524439); Watanabe et al. 2012 (PMID 23093675) 
+
+Table 8: Regulatory edges of the mechanistic model, WOT-MEF (fibroblast reprogramming). Multiple regulators listed in one row form a summed Hill input in the model. Regulator Target Sign Experimental evidence Reference Pou5f1, Sox2, Klf4, Myc Cbfa2t3 + OSKM binding at the Cbfa2t3 promoter detected by ChIP-seq. [mouse fibroblast reprogramming] Papathanasiou et al. 2020 (PMID 33034061) 
+
+24 Regulator Target Sign Experimental evidence Reference Gli2 Cbfa2t3 + Network reconstruction and shRNA knockdown support the Cbfa2t3–Gli2–Tfap4 regulatory loop. [mouse fibroblast reprogramming] Papathanasiou et al. 2020 (PMID 33034061) Pou5f1, Sox2, Klf4, Myc Ovol1 + Promoter-enriched OSKM binding detected by ChIP-seq. [mouse fibroblast reprogramming] Papathanasiou et al. 2020 (PMID 33034061) Tfap4 Ovol1 + Regulatory relationship supported by network recon-struction and shRNA knockdown. [mouse fibroblast reprogramming] Papathanasiou et al. 2020 (PMID 33034061) Pou5f1, Sox2, Klf4, Myc Nanog + OSKM binding at the upstream Nanog enhancer detected by 18 h during MEF reprogramming. Oct4/Sox2 promoter binding and activation are sup-ported by ChIP, EMSA, mutagenesis and RNAi; Klf4 regulation is supported by ChIP-chip and RNAi. [mouse fibroblast reprogramming; mouse ESCs] Papathanasiou et al. 2020 (PMID 33034061); Rodda et al. 2005 (PMID 15860457); Jiang et al. 2008 (PMID 18264089) Tfap4 Nanog + Tfap4 overexpression increases Nanog expression. [mouse fibroblast reprogramming] Papathanasiou et al. 2020 (PMID 33034061) Irf6, Ovol1 Nanog + Network reconstruction and knockdown support the Irf6–Ovol1–Nanog regulatory loop. [mouse fibrob-last reprogramming] Papathanasiou et al. 2020 (PMID 33034061) Cdx2 Nanog − Nanog–Cdx2 mutual repression supported by ChIP, overexpression, knockdown and knockout experi-ments. [mouse ESCs] Chen et al. 2009 (PMID 19564890) Klf4, Myc Tfap4 + Binding detected by ChIP-seq during reprogram-ming. [mouse fibroblast reprogramming] Papathanasiou et al. 2020 (PMID 33034061) Gli2 Tfap4 + Network reconstruction and knockdown support the Cbfa2t3–Gli2–Tfap4 regulatory loop. [mouse fibroblast reprogramming] Papathanasiou et al. 2020 (PMID 33034061) Myc Taf1c + Binding detected by ChIP-seq during reprogram-ming. [mouse fibroblast reprogramming] Papathanasiou et al. 2020 (PMID 33034061) Tfap4 Irf6 + Regulatory relationship supported by network recon-struction and shRNA knockdown. [mouse fibroblast reprogramming] Papathanasiou et al. 2020 (PMID 33034061) Ovol1 Irf6 + The Irf6–Ovol1 regulatory relationship is supported by network reconstruction and knockdown. [mouse fibroblast reprogramming] Papathanasiou et al. 2020 (PMID 33034061) Cbfa2t3 Gli2 + Network reconstruction and knockdown support the Cbfa2t3–Gli2–Tfap4 regulatory loop. [mouse fibroblast reprogramming] Papathanasiou et al. 2020 (PMID 33034061) Tfap4 Gli2 + Network reconstruction and knockdown support the Cbfa2t3–Gli2–Tfap4 regulatory loop. [mouse fibroblast reprogramming] Papathanasiou et al. 2020 (PMID 33034061) Sox2, Pou5f1 Snai1 − Repression supported by ChIP and expression analy-sis during reprogramming. [mouse fibroblast repro-gramming] Li et al. 2010 (PMID 20621050) Snai1 Snai1 − Snail binds and represses its own promoter, sup-ported by ChIP and reporter assays. [EMT cell lines] Peir´ o et al. 2006 (PMID 16617148) Snai1 Zeb1 + Snail induces Zeb1 during TGF-β-associated EMT. [mammary epithelial cells] Dave et al. 2011 (PMID 21317430) Snai1 Zeb2 + Snail increases Zeb2 expression through post-transcriptional regulation. [colon cancer cells] Beltran et al. 2008 (PMID 18347095) Klf4 Cdh1 + Klf4 activates Cdh1 during reprogramming. [mouse fibroblast reprogramming] Li et al. 2010 (PMID 20621050) Snai1, Snai2, Zeb2 Cdh1 − E-box binding and repression of the E-cadherin pro-moter. [carcinoma and EMT cell lines] Villarejo et al. 2014 (PMID 24297167); Comijn et al. 2001 (PMID 11430829) Tfcp2l1 Esrrb + TFCP2L1 binds and activates the Esrrb promoter, supported by ChIP, reporter assays and overexpres-sion. [mouse ESCs] Wang X et al. 2019 (PMID 30782842) 
+
+25 Regulator Target Sign Experimental evidence Reference Elf5 Cdx2 + DNA-methylation-dependent Elf5–Cdx2 positive feedback supported by methylation screening and functional rescue. [mouse trophoblast and embryonic stem cells] Ng et al. 2008 (PMID 18836439) Cdx2 Elf5 + Positive regulation within the Elf5–Cdx2 feedback loop. [mouse trophoblast and embryonic stem cells] Ng et al. 2008 (PMID 18836439) Nanog Cdx2 − Nanog–Cdx2 mutual repression supported by ChIP, overexpression, knockdown and knockout experi-ments. [mouse ESCs] Chen et al. 2009 (PMID 19564890) 
+
+Table 9: Regulatory edges of the mechanistic model, SC-islet (hESC → pancreatic endocrine). Notch signalling is modelled as a time-dependent input switched off by the γ-secretase inhibitor XXI in the Stage-5 medium. Regulator Target Sign Experimental evidence Reference Notch sig-nalling HES1 + Notch signalling induces Hes1 in pancreatic pro-genitors. In the differentiation protocol, Notch is inhibited by XXI in the Stage-5 medium. [mouse pancreatic progenitors; human differentiation proto-col] Shih et al. 2012 (PMID 22675211) Notch sig-nalling SOX9 + Notch signalling induces Sox9 in pancreatic progeni-tors. [mouse pancreatic progenitors] Shih et al. 2012 (PMID 22675211) SOX9 NEUROG3 + Sox9 cell-autonomously activates Ngn3, supported by genetic experiments. [mouse pancreas] Shih et al. 2012 (PMID 22675211) HES1 NEUROG3 − Hes1 represses Ngn3, supported by genetic experi-ments. [mouse pancreas] Shih et al. 2012 (PMID 22675211) NEUROG3 SOX9 − Ngn3 cell-autonomously represses Sox9, supported by genetic experiments. [mouse pancreas] Shih et al. 2012 (PMID 22675211) NEUROG3 NEUROG3 + NEUROG3 occupancy at its own locus detected by CUT&RUN. [hiPSC-derived endocrine progenitors] Schreiber et al. 2021 (PMID 34352411) NEUROG3 NEUROD1 + NEUROG3 binding detected by CUT&RUN. Hu-man NEUROG3 mutants fail to bind an E-box in the NEUROD1 promoter and activate transcription. [hiPSC-derived endocrine progenitors; human NEU-ROG3 mutant assays] Schreiber et al. 2021 (PMID 34352411); Wang J et al. 2006 (PMID 16855267) NEUROG3 PAX4 + Direct NEUROG3 binding detected by CUT&RUN. [hiPSC-derived endocrine progenitors] Schreiber et al. 2021 (PMID 34352411) NEUROG3 NKX2-2 + Direct NEUROG3 binding detected by CUT&RUN. [hiPSC-derived endocrine progenitors] Schreiber et al. 2021 (PMID 34352411) NEUROG3 CHGA, SLC30A8, PCSK1 
+
++ Direct NEUROG3 binding at secretory-programme genes detected by CUT&RUN. [hiPSC-derived en-docrine progenitors] Schreiber et al. 2021 (PMID 34352411) NEUROG3 RFX6 + Rfx6 expression depends on Ngn3, supported by Ngn3-null mice and profiling of Ngn3 + progenitors; Rfx6 acts downstream of Neurog3. [mouse pancreas] Soyer et al. 2010 (PMID 20040487); Smith et al. 2010 (PMID 20148032) ARX PAX4 − Pax4 transcripts accumulate in Arx-null pancreas. Arx–Pax4 mutual repression is conserved in mouse and zebrafish. [mouse and zebrafish pancreas] Collombat et al. 2003 (PMID 14561778); Djiotsa et al. 2012 (PMID 23244389) PAX4 ARX − Arx transcripts accumulate in Pax4-null pancreas. Arx–Pax4 mutual repression is conserved in mouse and zebrafish. [mouse and zebrafish pancreas] Collombat et al. 2003 (PMID 14561778); Djiotsa et al. 2012 (PMID 23244389) NKX2-2 ARX − Arx transcription increases in Nkx2.2-deficient pan-creas, supported by genetic experiments. [mouse pancreas] Kordowich et al. 2011 (PMID 21880149) PTF1A NKX6-1 − Ptf1a–Nkx6 cross-repression supported by genetic loss- and gain-of-function experiments. [mouse pan-creas] Schaffer et al. 2010 (PMID 20627083) 
+
+26 Regulator Target Sign Experimental evidence Reference NKX6-1 PTF1A − Nkx6 factors repress the acinar programme, includ-ing Ptf1a, supported by genetic loss- and gain-of-function experiments. [mouse pancreas] Schaffer et al. 2010 (PMID 20627083) NKX2-2, CDX2 LMX1A + Mouse genetics places Lmx1a downstream of Nkx2.2 in the enterochromaffin lineage. CDX2 regu-lation of enterochromaffin-like cells is inferred from single-cell multiome analysis. [mouse enterochro-maffin lineage; hPSC-derived islets] Gross et al. 2016 (PMID 27287799); Zhu et al. 2023 (PMID 37040771) LMX1A TPH1 + Lmx1a-deficient mice show reduced expression of Tph1, which encodes the rate-limiting enzyme in serotonin synthesis. [mouse] Gross et al. 2016 (PMID 27287799) ARX GCG + Arx is required for the development of glucagon-producing α cells, supported by Arx-knockout exper-iments. [mouse pancreas] Collombat et al. 2003 (PMID 14561778) 
+
+For each activating interaction j → g, the half-saturation constant is determined from the training expression scale of the corresponding upstream regulator(s). Regulatory inputs are incorporated through the production functions described in Appendix A.1. For WOT-MEF, the regulatory prior additionally includes the exogenous OSKM input during the Dox window and a state-dependent endogenous pluripotency component after Dox withdrawal. The SC-islet network includes the Notch– 
+
+HES1 –SOX9 –NEUROG3 regulatory module and downstream endocrine regulators. Dataset-specific protocol inputs affect only the explicitly designated regulatory or developmental transitions above. 27 C Conditional Generator Implementation 
+
+This appendix provides implementation details for the two conditional models introduced in Section 4.2: the joint occurrence model pθ (b | z) and the positive-magnitude model pψ (a | b, z). The generator models Gr = 2000 
+
+downstream genes disjoint from the mechanistic core-gene set. Both models are conditioned on the structured state 
+
+z = ( x, s ) and receive no explicit biological-time or day variable; temporal information therefore enters the generator only through the mechanistically extrapolated condition. 
+
+C.1 Joint Occurrence Diffusion Forward process. The occurrence model operates jointly on the complete binary vector b ∈ { 0, 1}Gr . We use the binary corruption process in equation 10 with K = 50 diffusion steps and a cosine schedule 
+
+¯αk = f (k)
+
+f (0) , f (k) = cos 2[︃ k/K + ς
+
+1 + ςπ
+
+2]︃ , ς = 0 .008 , k = 0 , . . . , K. (29) Thus, ¯α0 = 1 and ¯αK ≈ 0. For each gene g, the corresponding corrupted-state marginal is 
+
+p(︂ b(k) 
+
+> g
+
+= 1 | b(0) 
+
+> g
+
+)︂ = ¯ αkb(0)  
+
+> g
+
++ 1 − ¯αk
+
+2 . (30) 
+
+Conditional denoiser. The denoiser receives the corrupted occurrence vector, diffusion-step embedding, developmental-state embedding, and core-gene expression: 
+
+ℓ(k) 
+
+> θ
+
+= MLP θ(︂ [b(k), emb sin (k), emb state (s), x])︂ ,ˆ︁ p(k)0 = σ(︂ ℓ(k)
+
+> θ
+
+)︂ . (31) Here ˆ︁ p(k)0 ∈ [0 , 1] Gr denotes the predicted probabilities of the clean occurrence mask b(0) . The MLP has three hidden layers of width 256 with GELU activations, a 32-dimensional diffusion-step embedding, and a 16-dimensional developmental-state embedding. Its Gr output logits jointly predict the clean occurrence pattern. During training, k is sampled uniformly from {1, . . . , K } and the clean mask b(0) is corrupted according to equa-tion 10. The model is optimized using the binary cross-entropy objective in equation 11. We use Adam with an initial learning rate of 2 × 10 −3, cosine annealing, batch size 4096 , and 6 × 10 4 optimization steps. 
+
+Reverse sampling. Generation starts from the terminal binary reference distribution 
+
+b(K) ∼ Bernoulli(1 /2) ⊗Gr . (32) For k = K, . . . , 1, the denoiser predicts the clean-state probabilities ˆ︁ p(k)0 . For each coordinate g and c ∈ { 0, 1}, define 
+
+m(k−1)  
+
+> c
+
+= ¯ αk−1c + 1 − ¯αk−1
+
+2 , (33) and compute the exact forward-process posterior 
+
+q(k−1)  
+
+> g,c
+
+= qk(b(k) 
+
+> g
+
+| 1) m(k−1) 
+
+> c
+
+qk(b(k) 
+
+> g
+
+| 1) m(k−1)  
+
+> c
+
++ qk(b(k) 
+
+> g
+
+| 0) [1 − m(k−1)  
+
+> c
+
+] , (34) where 
+
+qk(y | r) = αk1[y = r] + 1 − αk
+
+2 . (35) The reverse probability is 
+
+π(k−1)  
+
+> g
+
+=ˆ︁ p (k)0,g q(k−1)  
+
+> g, 1
+
++(︂ 1 −ˆ︁ p (k)0,g )︂ q(k−1)  
+
+> g, 0
+
+, (36) from which 
+
+b(k−1)  
+
+> g
+
+∼ Bernoulli (︂ π(k−1) 
+
+> g
+
+)︂ . (37) The final sample b = b(0) is supplied to the positive-magnitude model. 28 C.2 Positive-Only Normalization 
+
+Positive-expression magnitudes are normalized separately from occurrence. For each downstream gene g, let μ+,g 
+
+and σ+,g denote the mean and standard deviation of log(1 + ag ) computed using positive training entries only. For an active coordinate ( bg = 1 ), the normalized magnitude is ˜︁ 
+
+a g = log(1 + ag ) − μ+,g 
+
+σ+,g 
+
+. (38) Zero-expression entries are excluded from both the normalization statistics and the magnitude loss. For inactive coordinates ( bg = 0 ), for which no positive magnitude is defined, we set the flow target to the placeholder value 
+
+˜a1,g = 0 .The inverse transformation for active coordinates is 
+
+ag = max {0, exp( σ+,g ˜ag + μ+,g ) − 1} , bg = 1 . (39) The nonnegativity projection prevents numerical flow trajectories outside the positive-expression support from pro-ducing negative expression values. The complete downstream expression vector is reconstructed as r = b ⊙ a, so inactive coordinates are deterministically zero. 
+
+C.3 Conditional Positive-Magnitude Flow Velocity-field architecture. Conditioned on the sampled occurrence mask b and structured state z = ( x, s ), the vector field receives the current normalized magnitude, flow-time embedding, occurrence mask, developmental-state embedding, and core-gene expression: 
+
+vψ (˜︁ aτ , τ ; b, z) = MLP ψ ([ ˜︁ aτ , b, emb sin (τ ), emb state (s), x]) . (40) The network has three hidden layers of width 512 with SiLU activations, a 32-dimensional flow-time embedding, and a 16-dimensional developmental-state embedding. Providing the complete occurrence mask b allows the vector field to model dependencies between positive-expression magnitudes and the joint occurrence pattern in addition to the structured mechanistic condition. 
+
+Training. Let ˜︁ a1 denote the normalized positive-expression vector obtained from the training data using equation 38. We sample ˜︁ a0 ∼ N (0, I) and τ ∼ Unif[0 , 1] , and construct the linear probability path ˜︁ 
+
+aτ = (1 − τ )˜︁ a0 + τ˜︁ a1. (41) The Gaussian source is sampled over all coordinates without masking. Consequently, for an inactive coordinate (bg = 0 ), whose target is ˜a1,g = 0 , the interpolation path reduces to 
+
+˜aτ,g = (1 − τ )˜ a0,g , bg = 0 . (42) Thus, inactive coordinates contain linearly decaying Gaussian noise rather than being fixed at zero along the flow path. The complete occurrence mask b is provided explicitly to the vector field, allowing it to distinguish active from inactive coordinates. The vector field is trained with the masked flow-matching objective in equation 13, whose target velocity is ˜︁ a1 −˜︁ a0. Only coordinates active in b contribute to the loss. We use Adam with an initial learning rate of 
+
+2 × 10 −4, cosine annealing, batch size 2048 , and 3 × 10 4 optimization steps. 
+
+Sampling and inverse transformation. At inference, we initialize ˜︁ a0 ∼ N (0, I) and integrate the flow ODE in equation 14 from τ = 0 to 1 using 50 uniform Euler steps: ˜︁ 
+
+aτ +∆ τ =˜︁ aτ + ∆ τ vψ (˜︁ aτ , τ ; b, z) , ∆τ = 150 . (43) The resulting endpoint ˜a1 is transformed gene-wise to the original expression scale using equation 39, yielding a. All coordinates are integrated during sampling; inactive coordinates are neither clamped nor re-noised during the flow and are discarded only in the final reconstruction r = b ⊙ a.
+
+C.4 Sequential Training 
+
+The occurrence diffusion is trained first, 
+
+θ⋆ = arg min  
+
+> θ
+
+Locc (θ), (44) and is subsequently frozen while the positive-magnitude flow is optimized. Thus, gradients from the flow-matching objective do not update the occurrence model. When λOT > 0, the optional transport objective is applied only during magnitude-flow training after the occurrence model has been frozen. Its implementation is described in Appendix D. 29 D Transport-Regularization Implementation 
+
+The headline MeCoGen configuration uses λOT = 0 . Transport-regularized MeCoGen-OT variants are evaluated only to study how explicit population-level transport alignment interacts with stochastic distributional fidelity. For an OT-regularized update, occurrence masks are sampled from the frozen occurrence model. The magnitude flow then generates downstream expression, and the resulting population representation is formed by concatenating the structured core and downstream blocks, ˆ︁ 
+
+y = [ x,ˆ︁ r]. (45) For generated and observed training mini-populations, ˆ︁ 
+
+μ = 1
+
+N
+
+> N
+
+∑︂ 
+
+> i=1
+
+δˆ︁ yi , μ = 1
+
+M
+
+> M
+
+∑︂ 
+
+> j=1
+
+δyj , (46) we compute the p = 2 entropically regularized Sinkhorn discrepancy used in equation 17. The implementation uses Sinkhorn blur 0.05 and scaling 0.5. To reduce the cost of differentiating through population generation, the OT-training branch integrates the magnitude flow using 10 differentiable Euler steps. Gradients are propagated through this integration to the magnitude network while the occurrence network remains frozen. Standard generation and evaluation use the 50 -step integration described in Appendix C.3. When 
+
+λOT = 0 , (47) the transport branch is skipped entirely. For the MeCoGen-OT sensitivity analysis, we evaluate 
+
+λOT ∈{︁ 0, 10 −3, 10 −2, 10 −1}︁ . (48) No held-out future population is used in the transport objective; both the generated and reference populations used for this regularizer correspond only to the training window. 30 E Post-Mechanistic Calibration 
+
+The mechanistic simulator (M0) produces a future population of core-gene expression vectors and developmental states while accounting for differential population expansion and depletion. Before this population is used to condition the transcriptome generator, MeCoGen applies one training-calibrated refinement, M3, which calibrates gene-wise occurrence and expression marginals. The complete interface is 
+
+M0 → growth-adjusted resampling → M3 → z = ( xM3 , s ). (49) For every forecasting split, M0 and M3 use only cells within the corresponding training window; no held-out future population is used for mechanistic fitting or calibration. Throughout this section, xi = ( xi1, . . . , x iG c ) ∈ RGc 
+
+> +
+
+denotes the simulated core-gene expression vector for cell i after growth-adjusted resampling, si ∈ { 1, . . . , K s} its mechanistically predicted developmental state, and big = I[xig > 0] 
+
+the occurrence indicator for core gene g. Real training-cell quantities are distinguished by the superscript real .
+
+E.1 M3: Marginal Expression Calibration 
+
+M3 corrects residual discrepancies in gene occurrence and expression magnitude without modifying the developmen-tal states predicted by M0. The two corrections use different levels of conditioning: occurrence rates and newly activated expression values are calibrated within developmental state, whereas the quantile correction for existing positive magnitudes is estimated gene-wise after pooling across states. 
+
+State-conditioned occurrence calibration. Let Itr  
+
+> s
+
+= {i : sreal  
+
+> i
+
+= s} denote the set of labeled training cells in developmental state s. For each state s and core gene g, the target occurrence probability is 
+
+πsg = 1
+
+|I tr  
+
+> s
+
+|∑︂ i∈I tr 
+
+> s
+
+I[xreal  
+
+> ig
+
+> 0] . (50) We also retain the state- and gene-specific empirical positive-expression pool 
+
+Psg ={︁ xreal  
+
+> ig
+
+: i ∈ I tr  
+
+> s
+
+, x real  
+
+> ig
+
+> 0}︁ , (51) which is used when calibration activates an expression value that was zero in the mechanistic prediction. 
+
+Gene-wise magnitude calibration. Magnitude calibration is performed separately for each core gene using positive-expression values only, while pooling cells across developmental states. For each observed training day d, let 
+
+Qreal ,+ 
+
+> g,d
+
+(u) and Qmech ,+ 
+
+> g,d
+
+(u) denote the empirical quantile functions of the positive real and mechanistically simu-lated expression values for gene g, respectively. At quantile levels um ∈ { 0.02 , . . . , 0.98 } on a 49-point uniform grid, we compute 
+
+δ(d) 
+
+> g
+
+(um) = Qreal ,+ 
+
+> g,d
+
+(um) − Qmech ,+ 
+
+> g,d
+
+(um). (52) Mechanistic and real populations are compared only within the same experimental arm. The day-specific corrections are aggregated as 
+
+δg (u) = ∑︂ 
+
+> d∈D tr
+
+˜︁ 
+
+ω d δ(d) 
+
+> g
+
+(u),˜︁ ω d =
+
+√nd∑︁ 
+
+> d′∈D tr
+
+√nd′
+
+, (53) where Dtr is the set of observed training days and nd is the number of training cells used at day d. The pooled correction is linearly interpolated between grid points and held constant outside the grid; genes with insufficient positive observations use δg ≡ 0. The square-root weighting gives greater weight to better-sampled days while preventing differences in cell count from dominating the pooled correction. The correction is applied only to mechanistically predicted positive entries. For a simulated cell with xig > 0, let R+
+
+> ig
+
+denote the rank of xig among the positive simulated values for gene g in the corresponding population, and let N +
+
+> g
+
+denote the number of such positive values. We define 
+
+u+ 
+
+> ig
+
+= R+ 
+
+> ig
+
+− 12
+
+N +
+
+> g
+
+,˜︁ x ig = max {︁ 0, x ig + δg (u+ 
+
+> ig
+
+)}︁ , xig > 0. (54) Thus, occurrence and positive-expression magnitude are calibrated separately: πsg controls the state-conditioned prob-ability of expression, whereas δg aligns the conditional positive-expression distribution. In the controlled conditioning experiment, the same M3 procedure is applied to both mechanistic and data-driven Stage-1 outputs. The gene-wise magnitude correction is fitted separately using each predictor’s own training-day outputs and the corresponding real training populations. 31 Combining occurrence and magnitude calibration. For each simulated cell and gene, M3 first draws a calibrated occurrence indicator 
+
+bM3  
+
+> ig
+
+∼ Bernoulli( πsig ). (55) The calibrated expression is then 
+
+xM3  
+
+> ig
+
+=
+
+⎧⎪⎨⎪⎩˜︁ 
+
+x ig , big = 1 , b M3  
+
+> ig
+
+= 1 ,ζig , ζig ∼ Unif( Psig ), big = 0 , b M3  
+
+> ig
+
+= 1 ,
+
+0, bM3  
+
+> ig
+
+= 0 .
+
+(56) Here Unif( Psg ) denotes uniform sampling from the finite empirical pool Psg . Thus, positive entries that remain active retain their corrected mechanistic magnitudes, newly activated entries receive values from the corresponding state- and gene-specific training pool, and inactive entries are set to zero. M3 therefore combines state-conditioned occurrence calibration with a gene-wise magnitude correction pooled across developmental states. Because the occurrence indicators are sampled independently across genes, however, M3 does not by itself recover multigene occurrence dependence. 
+
+States absent from the training window. M3 calibrates a state only when the training window contains cells of that state. For a state with no training cells there are no statistics to calibrate against, so M3 leaves the mechanistically simulated core-gene values of the cells routed into it unchanged. This occurs only on WOT-MEF split A, whose training window contains no IPS, Trophoblast or Neural cells; 5.7% of its forecast cells (9 IPS, 163 Trophoblast) keep their simulated values. The generator has not observed these states during training, which remains a limitation for states that first appear after the training window. 
+
+E.2 Training-Split Isolation and Forecasting Interface 
+
+For each forecasting split, M0 is re-estimated using only the observed training days for that split. The growth-adjusted simulated population is resampled before M3 is applied, and the calibration is fitted exclusively from labeled training-day cells. The complete forecasting branch is therefore 
+
+M0 → growth-adjusted resampling → M3 → (xM3 , s ), (57) with no access to the held-out forecast population during mechanistic fitting, calibration, or simulation. 32 Table 10: State coverage of each temporal split (2,000-gene data): number of cells of each state in the training window (summed over the training days) and the fraction of cells in that state on each read-out day.                                              
+
+> iPSC-CM Training cells Day 11 Day 15 IPSC 39,628 0.2% 0.1% MES 54,889 0.6% 0.3% CMES 19,124 0.0% 0.0% PROG 28,194 14.3% 14.0% CM 7,718 24.9% 30.1% CF 14,882 59.9% 55.4%
+> SC-islet Training cells Day 6 Day 7 Prog 22,032 46.6% 43.0% EndoProg 4,510 4.2% 3.6% EndoPrec 6,732 12.3% 11.3% SCbeta 1,609 12.1% 12.3% SCec 1,778 14.7% 18.7% SCalpha 3,170 8.0% 8.8% SSTHhex 1,459 2.1% 2.3%
+
+## WOT-MEF Split A (Day 9) Split B (Day 10.5) Split C (Day 15) Split D (Day 18) State Train Read-out Train Read-out Train Read-out Train Read-out Stromal 28 24.6% 1,027 75.0% 3,362 16.1% 4,573 15.4% MET 5,447 53.4% 6,260 11.7% 6,499 0.0% 6,499 0.0% IPS 0 0.0% 2 3.3% 466 81.1% 9,735 81.7% Trophoblast 0 1.1% 19 2.6% 575 2.0% 689 2.0% Neural 0 0.0% 0 0.1% 12 0.3% 27 0.2% Epithelial 150 20.8% 451 7.3% 669 0.6% 712 0.7% 
+
+# F Implementation Details 
+
+F.1 Data, Preprocessing, and Temporal Splits WOT-MEF. We use the Waddington-OT MEF-to-iPSC reprogramming time course (Schiebinger et al., 2019) and restrict all experiments to the Dox+2i arm; the serum arm is excluded so that each split represents a single protocol trajectory. After restricting to cells with state annotations where required, the dataset contains 83 ,407 cells. We use the provided log(1 + x) normalized expression matrix rather than raw UMI counts. Consequently, dispersion-based burst calibration from raw counts is not available for WOT-MEF; the reported mechanistic model instead uses the shared burst prior described in Section 4.1. The transcriptome is partitioned into two disjoint blocks: Gc = 41 core regulatory genes used by the mechanistic model and Gr = 2000 downstream target genes selected from the dataset’s highly variable genes. 
+
+Blind temporal evaluation. All main evaluations are strict temporal extrapolations: models are fitted only to obser-vations at or before a cutoff and evaluated on a later unseen population. We use four rolling splits:                    
+
+> Split Training window Target State-label coverage
+> A≤D8 D9 51.7% B≤D9.5 D10.5 86.0% C≤D12 D15 99.6% D≤D16 D18 99.7%
+
+The lower state-label coverage at D9 reflects the annotations available in the original dataset and affects only state-dependent analyses. Table 10 reports, for all three datasets and every split, the number of training cells of each state and the state composi-tion of each read-out day. Every fitted component—including M0 parameters, M3 calibration, conditional generators, normalization statistics, and PCA/scaler bases used for evaluation—is estimated independently from the corresponding split’s training window. No held-out target population enters model fitting or calibration. For horizon analyses, a single model fit is evaluated at multiple subsequent times so that forecast distance varies while the training data remain fixed. 
+
+F.2 External Baselines 
+
+We evaluate the released implementations of scNODE (Zhang et al., 2024), scIMF (Jiang et al., 2026), and LGP-OT (Balik & L¨ ahdesm¨ aki, 2026), using only data-loading adapters required to apply the same temporal splits and the same 33 core-plus-downstream evaluation panel (2,033, 2,045 and 2,041 genes for iPSC-CM, SC-islet and WOT-MEF). Each baseline is trained with four random seeds per split, and Table 1 reports the mean ± SD across seeds. • scNODE: latent dimension 50, drift network [50, 50], 100 iterations per epoch, batch size 32, learning rate 
+
+10 −3, 200 pretraining iterations, and 2000 simulated cells. The reference configuration (10 epochs) under-fits these data, so the number of epochs is selected by early stopping on 5% of the cells of the last two training days. • scIMF: neural SDE in a 50-dimensional PCA space fitted on training cells only; 3000 epochs, keeping the checkpoint with the lowest training loss, and 3000 generated cells. • LGP-OT: latent dimension 32, decoder width 50, M = 10 basis functions, at most 1250 epochs with early stopping on its own validation split, batch size 256, learning rate 10 −3, and 2000 simulated cells. The headline MeCoGen model uses λOT = 0 and therefore requires no transport-regularization hyperparameter selec-tion. All baselines use the released implementations with the authors’ reference hyperparameters listed above, together with training-only model selection: LGP-OT early-stops on its own validation split, scIMF keeps the checkpoint with the lowest training loss, and scNODE, whose reference schedule of 10 epochs under-fits these data, is early-stopped on 5% of the cells of the last two training days. Alternative latent dimensions (scNODE 25 and 100, LGP-OT 16 and 64, scIMF 20 and 100) did not change the comparison with MeCoGen in a check on iPSC-CM with 200 downstream genes. For the controlled conditioning experiment, scNODE is additionally trained only on the Gc core genes and paired with a gradient-boosted classifier p(s | x) fitted on training-day cells. This produces the data-driven structured condition while leaving the downstream MeCoGen generator unchanged. 
+
+F.3 Evaluation Metrics 
+
+We evaluate complementary aspects of marginal, sparsity, joint-distribution, and transport fidelity. Let ˆ︁ Y = {ˆ︁ yi}ni=1 
+
+and Y = {yj }mj=1 denote generated and real target populations, respectively, over G evaluated genes. 
+
+Marginal and sparsity metrics. For each gene g, let ˆ︁ Fg and Fg denote the empirical cumulative distribution func-tions of generated and real expression. We report the mean two-sample Kolmogorov–Smirnov statistic 
+
+KS = 1
+
+G
+
+> G
+
+∑︂ 
+
+> g=1
+
+sup 
+
+> x
+
+⃓⃓⃓ˆ︁ Fg (x) − Fg (x)⃓⃓⃓ . (58) To assess preservation of expression sparsity, we define the per-gene zero fraction as 
+
+zg (Y) = 1
+
+m
+
+> m
+
+∑︂ 
+
+> j=1
+
+1[yj,g = 0] ,
+
+and report the mean absolute zero-fraction error 
+
+Ezero = 1
+
+G
+
+> G
+
+∑︂ 
+
+> g=1
+
+⃓⃓⃓ 
+
+zg (ˆ︁ Y) − zg (Y)⃓⃓⃓ . (59) Positive-only variants are computed analogously after restricting each gene to its expressed entries. 
+
+Maximum mean discrepancy. Joint distribution fidelity is measured using the squared maximum mean discrepancy 
+
+MMD 2 = 1
+
+n(n − 1) ∑︂ i̸=i′
+
+k(ˆ︁ yi,ˆ︁ yi′ ) + 1
+
+m(m − 1) ∑︂ j̸ =j′
+
+k(yj , yj′ )
+
+− 2
+
+nm 
+
+> n
+
+∑︂ 
+
+> i=1
+> m
+
+∑︂ 
+
+> j=1
+
+k(ˆ︁ yi, yj ),
+
+(60) using the Gaussian kernel 
+
+k(y, y′) = exp (︃ − ∥y − y′∥22
+
+2σ2)︃ . (61) The bandwidth σ is set to 1.0× the median pairwise-distance heuristic computed from the real target population, and the same convention is used across the three datasets in the main benchmark. Additional bandwidth sweeps assess sensitivity to local versus global distributional structure. 34 Energy distance. We additionally report the empirical Energy distance 
+
+Energy = 2
+
+nm 
+
+> n
+
+∑︂ 
+
+> i=1
+> m
+
+∑︂ 
+
+> j=1
+
+∥ˆ︁ yi − yj ∥2
+
+− 1
+
+n2
+
+> n
+
+∑︂ 
+
+> i=1
+> n
+
+∑︂ 
+
+> i′=1
+
+∥ˆ︁ yi −ˆ︁ yi′ ∥2 − 1
+
+m2
+
+> m
+
+∑︂ 
+
+> j=1
+> m
+
+∑︂ 
+
+> j′=1
+
+∥yj − yj′ ∥2.
+
+(62) Energy distance is evaluated in the pooled expression representation. Where reported, standardized variants use gene-wise statistics fitted under the corresponding evaluation protocol. MMD and Energy are computed on the pooled core-plus-downstream panel. For SC-islet and WOT-MEF both are divided by the panel width (SC-islet Energy is reported ×10 3), and for WOT-MEF Energy is computed on gene-wise standardized expression, with the standardization fitted on the training days. 
+
+Transport metrics. Transport quantities are computed using geomloss (Feydy et al., 2019) in double precision with debiasing enabled. For empirical measures ˆ︁ 
+
+μ = 1
+
+n
+
+> n
+
+∑︂ 
+
+> i=1
+
+δˆ︁ yi , μ = 1
+
+m
+
+> m
+
+∑︂ 
+
+> j=1
+
+δyj ,
+
+we first define the entropically regularized transport cost 
+
+OT ε, 2(α, β ) = min 
+
+> π∈Π( α,β )
+
+{︃∫︂ 
+
+12 ∥y − y′∥22 dπ (y, y′) + ε KL( π ∥ α ⊗ β)}︃ , (63) where Π( α, β ) denotes the set of couplings with marginals α and β. The debiased Sinkhorn divergence is then 
+
+Sε, 2(α, β ) = OT ε, 2(α, β ) − 12 OT ε, 2(α, α )
+
+− 12 OT ε, 2(β, β ).
+
+(64) The debiased Sinkhorn divergence with squared Euclidean cost approximates half the squared Wasserstein distance; we therefore report the distance 
+
+W Sink 2 =√︂ 2 Sε, 2(ˆ μ, μ ), (65) which has the units of expression. 
+
+Sample sizes and uncertainty. MeCoGen and scIMF generate 3,000 cells per read-out and scNODE and LGP-OT 2,000. MMD, Energy and W2 compare them with up to 3,000 real cells drawn with a fixed seed; KS and zero-fraction error use all real cells of the read-out day. All generated values are clipped at zero before scoring. Unless stated otherwise, results are mean ± SD over four independent training seeds, each averaged over three generation seeds. 
+
+Real–Split calibration. To characterize the finite-sample scale of each metric, the real target population is parti-tioned into two disjoint subsets and evaluated through the same scoring pipeline. We refer to this empirical reference as Real–Split ; it is a calibration reference rather than a mathematical lower bound. For transport geometry, we additionally report the target-wise deviation from the corresponding Real–Split reference, 
+
+∆W (m)2 = 1
+
+|T | ∑︂ t∈T ⃓⃓⃓ 
+
+W (m)2,t − W Real -Split 2,t ⃓⃓⃓ , (66) where T denotes the set of forecast targets for the corresponding dataset. This distinction is useful because a model can attain a smaller raw transport distance through variance contraction or centralization while deviating more from the empirical geometry of independently sampled real populations. 
+
+F.4 Optimization and Compute 
+
+The occurrence diffusion and magnitude flow are trained with Adam and cosine learning-rate annealing; architecture-and model-specific settings are provided in Appendix C. Mechanistic parameters are refitted for each temporal split using only the corresponding training observations, with warm starts used where applicable. 35 Compute. Experiments were run on NVIDIA B200 GPUs. A complete MeCoGen fit, including mechanistic cali-bration and both downstream generative models, requires on the order of minutes per split; baseline runtimes range from approximately one to forty minutes depending on the method. 
+
+Scalability. Stage-2 training time grows sublinearly with the number of downstream genes. On iPSC-CM, with identical schedules ( 6 × 10 4 occurrence-diffusion and 3 × 10 4 flow-matching steps) on one NVIDIA B200 GPU, the occurrence diffusion trains in 43 s with 200 downstream genes and 77 s with 2,000, and the magnitude flow in 25 s and 45 s, i.e. about 1.8× for a tenfold increase in genes (WOT-MEF at 2,000 genes: 76 s and 46 s; SC-islet, with shorter schedules: 38 s and 30 s). Generating 3,000 cells with 2,000 downstream genes takes about 4 s on 16 CPU cores. The mechanistic Stage 1 and its calibration operate only on the core genes and do not depend on the number of downstream genes. 36 Table 11: Leave-one-timepoint-out (LOTO) robustness on SC-islet. Each column denotes the held-out target day. LOTO-D2–D6 withhold an intermediate time point while retaining observations on both sides, whereas LOTO-D7 withholds the final time point and therefore requires temporal extrapolation. MMD, Energy, KS, and Zero are evaluated on the full 2,045-gene core-plus-downstream expression space; MMD and Energy are divided by the panel width and reported ×10 3, as for SC-islet in Table 1. Values are means over three generation seeds from a single fitted model (scIMF: one sample); per-fold W2 values are from a single generation seed. W2 denotes the same full-gene Sinkhorn distance used in Table 1. Real-Rep. compares independent differentiation replicates at the same day, and Real-Split compares two disjoint subsets of the same differentiation. Lower is better for MMD, Energy, KS, and Zero; raw W2
+
+is interpreted relative to the real-data references.                                                                                                                                                  
+
+> Metric Method D2 D3 D4 D5 D6 D7
+> Energy ×10 3MeCoGen 0.10 0.43 0.15 0.10 0.21 0.16
+> scIMF 0.92 0.85 0.82 0.80 0.73 0.72 scNODE 0.97 0.85 0.79 0.80 0.69 0.77 LGP-OT 1.02 0.89 0.89 0.88 0.89 1.05 MMD ×10 3MeCoGen 0.0019 0.0082 0.0025 0.0018 0.0037 0.0028
+> scIMF 0.0086 0.0100 0.0069 0.0067 0.0065 0.0062 scNODE 0.0091 0.0097 0.0065 0.0068 0.0059 0.0065 LGP-OT 0.0089 0.0098 0.0075 0.0070 0.0077 0.0093 mean KS MeCoGen 0.144 0.215 0.185 0.171 0.186 0.182
+> scIMF 0.631 0.662 0.612 0.597 0.618 0.618 scNODE 0.633 0.656 0.607 0.595 0.605 0.618 LGP-OT 0.607 0.637 0.582 0.574 0.598 0.600 Zero MeCoGen 0.046 0.109 0.062 0.045 0.068 0.066
+> scIMF 0.626 0.657 0.608 0.592 0.615 0.615 scNODE 0.628 0.652 0.604 0.588 0.603 0.615 LGP-OT 0.598 0.630 0.576 0.568 0.592 0.588 Full-gene W2Real-Rep. 26.86 26.23 26.20 26.53 26.90 26.39 Real-Split 26.55 24.88 26.17 26.38 26.10 26.07 MeCoGen 27.63 28.59 28.32 28.10 28.45 28.34 scIMF 19.80 18.76 19.25 19.29 19.21 19.21 scNODE 20.10 19.06 19.56 19.62 19.57 19.68 LGP-OT 19.69 18.67 19.40 19.45 19.41 19.76
+
+# G SC-islet Leave-One-Timepoint-Out Robustness 
+
+To test sensitivity to the temporal split, we perform leave-one-timepoint-out (LOTO) evaluation on SC-islet. For each target day D2–D7, the corresponding population is removed and each model is refit using the remaining permitted observations. D2–D6 are interpolation tasks because observations remain available on both sides of the held-out day, whereas D7 additionally tests extrapolation beyond the final training time. Table 11 compares MeCoGen with the same three external baselines used in the main benchmark. MeCoGen achieves the lowest MMD, Energy, mean KS, and zero-fraction error among the four methods at every held-out day. The advantage therefore persists across substantially different temporal splits and remains present at D7, where prediction requires genuine out-of-time extrapolation. For full-gene W2, we additionally report two empirical real–real references. Real-Split compares two disjoint subsets of cells from the same differentiation and measures finite-sample variability, whereas Real-Rep. compares independent differentiation replicates at the same day and additionally captures between-replicate biological and experimental variation. MeCoGen remains close to these empirical transport scales across the LOTO experiments, whereas the three external baselines consistently obtain raw W2 values substantially below both real–real references. Together with their larger MMD, Energy, KS, and sparsity errors, this reproduces the metric discrepancy observed in the main benchmark and shows that it is not specific to a single temporal split. 37 Table 12: WOT-MEF forecasting performance across individual rolling temporal splits (2,000 downstream genes). Each column corresponds to a separately fitted model evaluated at its held-out future target. Mean ± SD over four training seeds. MMD is divided by the panel width and reported ×10 3, and Energy is computed on standardized expression, as in Table 1. Lower is better for all metrics; best in bold. 
+
+Metric Method ≤D8 →D9 ≤D9.5 →D10.5 ≤D12 →D15 ≤D16 →D18 MMD ×10 3 MeCoGen 0.0094 ± 0.0006 0.0071 ± 0.0008 0.0068 ± 0.0002 0.0099 ± 0.0006 
+
+scIMF 0.0276 ± 0.0002 0.0162 ± 0.0002 0.0247 ± 0.0002 0.0176 ± 0.0001 scNODE 0.0595 ± 0.0006 0.0177 ± 0.0005 0.0256 ± 0.0003 0.0345 ± 0.0019 LGP-OT 0.0682 ± 0.0069 0.0157 ± 0.0013 0.0211 ± 0.0013 0.0294 ± 0.0033 Energy MeCoGen 4.222 ± 0.176 2.909 ± 0.307 3.034 ± 0.134 4.340 ± 0.099 
+
+scIMF 20.487 ± 0.222 13.059 ± 0.135 16.749 ± 0.139 13.378 ± 0.130 scNODE 31.918 ± 1.045 13.142 ± 1.016 16.628 ± 0.313 20.965 ± 0.637 LGP-OT 30.504 ± 2.879 12.812 ± 0.746 16.380 ± 1.079 18.581 ± 1.506 KS MeCoGen 0.185 ± 0.005 0.134 ± 0.007 0.159 ± 0.006 0.193 ± 0.008 
+
+scIMF 0.571 ± 0.002 0.540 ± 0.001 0.598 ± 0.001 0.544 ± 0.001 scNODE 0.548 ± 0.012 0.508 ± 0.012 0.585 ± 0.002 0.504 ± 0.011 LGP-OT 0.475 ± 0.008 0.477 ± 0.015 0.580 ± 0.009 0.512 ± 0.017 Zero MeCoGen 0.103 ± 0.002 0.090 ± 0.006 0.118 ± 0.008 0.127 ± 0.016 
+
+scIMF 0.422 ± 0.000 0.500 ± 0.000 0.571 ± 0.001 0.455 ± 0.001 scNODE 0.314 ± 0.009 0.477 ± 0.011 0.550 ± 0.002 0.346 ± 0.015 LGP-OT 0.249 ± 0.023 0.424 ± 0.014 0.549 ± 0.006 0.363 ± 0.025 
+
+# H Additional Qualitative and Diagnostic Results 
+
+This appendix reports additional robustness and diagnostic results, including performance across the four WOT-MEF rolling forecasts, post-generation sparsity calibration of baseline predictions, and gene-stratified accuracy on iPSC-CM. Unless otherwise stated, the iPSC-CM analyses use training days 0, 1, 3, 5, and 7 and held-out forecast days 11 and 15, with 2,000 downstream genes. 
+
+H.1 WOT-MEF Results Across Rolling Forecasts 
+
+Table 12 disaggregates the WOT-MEF results across the four rolling out-of-time forecasts used in Table 1. MeCo-Gen consistently improves MMD, Energy distance, mean KS, and zero-fraction error across all four forecast targets, showing that the aggregate results are not driven by a single temporal split. 
+
+H.2 Baselines with calibrated sparsity 
+
+The external baselines produce almost no exact zeros (Table 1, Zero column). To test whether MeCoGen’s advantage is explained by this difference alone, we calibrated the sparsity of each baseline after generation: for every gene, the lowest generated values are set to zero so that the gene’s zero fraction matches either the last training day (“train”) or, as an upper bound for the baselines, the real held-out day (“oracle”). Table 13 reports the results on iPSC-CM. Calibration lowers the baselines’ KS from about 0.70 to 0.22 but does not improve MMD and only partly improves Energy: every calibrated baseline remains 4.8–5.9 × worse than MeCoGen in MMD and 7–9 × worse in Energy, even when the zero fractions are set to those of the held-out day. Substantial discrepancies remain in the positive-value distributions after sparsity calibration (oracle positive-only KS 0.904–0.915, compared with 0.364 for MeCoGen). The gap to MeCoGen is therefore not explained by the absence of zeros alone: the baselines also misplace the expressed values themselves. 
+
+H.3 Accuracy across genes with different expression characteristics 
+
+To test whether the improvement is confined to a particular type of gene, we grouped the 2,000 downstream genes of iPSC-CM by characteristics of the real held-out populations and compared the per-gene KS statistic within each group (Table 14). Mean expression and zero fraction are computed on the read-out day; temporal change is the absolute difference between the read-out-day mean and the last-training-day (day 7) mean, divided by the pooled standard 38 Table 13: Baselines with calibrated sparsity on iPSC-CM (2,000 downstream genes, D11/D15; same scoring as Ta-ble 1). “Train” sets each gene’s zero fraction to that of the last training day, and “oracle” to that of the real held-out day. Positive-only KS compares the expressed entries of each gene. Values are mean ± SD across the same four training seeds used in Table 1, with one generation seed per training seed; Table 1 averages three generation seeds per training seed. MMD values are reported as ×10 3. The Zero column only confirms the sparsity calibration and is not used for model comparison. 
+
+Method Zero handling MMD ↓ Energy ↓ KS ↓ Zero Positive-only KS ↓
+
+MeCoGen – 6.06 ± 0.67 0.258 ± 0.028 0.114 ± 0.007 0.050 ± 0.013 0.364 ± 0.004 
+
+scIMF native 24.05 ± 0.16 2.323 ± 0.016 0.728 ± 0.001 0.710 ± 0.001 0.926 ± 0.000 train 30.13 ± 0.06 1.884 ± 0.004 0.219 ± 0.000 0.029 ± 0.000 0.906 ± 0.000 oracle 29.19 ± 0.07 1.840 ± 0.004 0.217 ± 0.000 0.000 ± 0.000 0.904 ± 0.000 scNODE native 31.39 ± 3.10 2.590 ± 0.095 0.700 ± 0.004 0.678 ± 0.004 0.925 ± 0.003 train 33.05 ± 0.38 2.052 ± 0.028 0.221 ± 0.001 0.029 ± 0.000 0.910 ± 0.003 oracle 31.92 ± 0.32 2.006 ± 0.032 0.219 ± 0.001 0.000 ± 0.000 0.909 ± 0.003 LGP-OT native 30.88 ± 0.44 2.846 ± 0.062 0.706 ± 0.004 0.682 ± 0.005 0.932 ± 0.004 train 36.00 ± 1.82 2.262 ± 0.144 0.226 ± 0.002 0.030 ± 0.000 0.917 ± 0.006 oracle 35.37 ± 1.89 2.236 ± 0.146 0.224 ± 0.002 0.002 ± 0.000 0.915 ± 0.005 
+
+deviation plus 0.05. Tertiles are pooled over days 11 and 15, so each gene contributes once per read-out day. The gene panel separates the 200 top-ranked highly variable genes from the remaining 1,800. MeCoGen attains the lowest KS in every group. The baselines are least accurate on sparse, lowly expressed genes (KS 
+
+≈ 0.8), largely because they do not produce zeros, yet MeCoGen remains more than three times more accurate on the least sparse, most highly expressed third (0.16 vs. 0.54). MeCoGen is least accurate on the genes that change most after the training window (0.14 vs. 0.12), as expected for extrapolation, and its accuracy on the 1,800 lower-ranked genes is no worse than on the 200 top-ranked ones. Table 14: Mean per-gene KS on iPSC-CM (2,000 downstream genes, days 11 and 15) grouped by gene characteristics of the real held-out populations. Lower is better; best in bold. One training seed per method (MeCoGen: the generator of Table 2; baselines: the first seed of Table 1).                                                          
+
+> Characteristic Group MeCoGen scIMF scNODE LGP-OT
+> Mean expression low 0.100 0.862 0.793 0.834 medium 0.115 0.783 0.761 0.771 high 0.159 0.541 0.541 0.542 Zero fraction low 0.159 0.541 0.542 0.545 medium 0.115 0.782 0.760 0.769 high 0.101 0.861 0.792 0.831 Temporal change low 0.116 0.763 0.744 0.756 medium 0.117 0.754 0.728 0.744 high 0.141 0.669 0.623 0.647 Gene panel top-ranked 200 0.186 0.444 0.451 0.460 remaining 1,800 0.118 0.760 0.726 0.744 All genes 0.125 0.728 0.698 0.715
+
+39

@@ -1,0 +1,753 @@
+Title: Beyond Observational Pretraining: Predicting Single-Cell Genetic Perturbations Across Contexts, Unseen Genes, and Combinations with Theorema-Cell-1
+
+URL Source: https://arxiv.org/pdf/2612.29454v1
+
+Published Time: Mon, 21 Dec 2026 01:00:35 GMT
+
+Number of Pages: 19
+
+Markdown Content:
+# Beyond Observational Pretraining: Predicting Single-Cell Genetic Perturbations Across Contexts, Unseen Genes, and Combinations with Theorema-Cell-1 
+
+Filip Dousek Hynek Walner Viliam Elischer Giulia Veluscek 
+
+Theorema AI ∗
+
+December 2026 
+
+Abstract 
+
+Can transcriptional responses to genetic perturbations be predicted without large-scale observational pretraining? We introduce Theorema-Cell-1 , a CPU-based framework that combines measured perturbation responses with curated molecular annotations to predict responses across partially screened cell lines, unseen target genes, multigene combinations, and entirely unscreened cellular contexts. Across four partially screened human cell lines, Theorema-Cell-1 predicts 1,657 held-out perturbation responses with a mean Pearson ∆ of 0.546 versus 0.377 for rescored Arc Institute State ,winning 88 of 92 Holm-corrected metric-by-line comparisons with four inconclusive results and zero significant losses. All four cross-context predictors fit in 33 .2 s total on two CPU threads ( 162 .6 s 
+
+including strictly nested 5-fold reliability calibration). When only unperturbed controls are available from the target cell line, Theorema-Cell-1 outperforms State SE-600M across all four held-out cell lines ( 0.395 vs. 0.355 on matched targets). On unseen target genes, perturbation-centered correlations exceed published Zo-1 results across all four Systema screens, including when Gene Ontology annotations are restricted to records dated prior to 2019. For two-gene perturbations, the gain over single-gene addition is largest when one partner is unseen ( 0.764 vs. 0.728 ) and small when both responses are measured ( 0.916 vs. 0.914 ). These results demonstrate that measured perturbation responses and curated biological knowledge support competitive generalization across four prediction regimes without large-scale observational pretraining. 
+
+## 1 Introduction 
+
+A perturbation screen is necessarily incomplete. A gene may have been perturbed in one cell line but not another, a combination may remain untested despite measurements of both individual perturbations, or an entire cellular context may lack perturbation data. Each setting requires generalization from a different source of experimental or biological information [1, 2]. Recent virtual-cell foundation models approach these tasks by scaling neural pretraining over massive transcriptomic corpora [3–5]: Arc Institute’s State pairs a 600M-parameter observational State Embedding ( SE-600M , pretrained on 167M cells) with a State Transition transformer [6], Xaira’s 
+
+X-Cell trains a 55M diffusion language model on 25.6M perturbed cells [7], and Google DeepMind’s 
+
+> ∗
+
+Correspondence: filip@theorema.ai , hynek@theorema.ai , viliam.elischer@theorema.ai , giulia@theorema.ai .Source code, splits, and receipts ( CC BY-NC-SA 4.0 , non-commercial research): https://github.com/TheoremaAI/ theorema-cell-1 ; pre-fitted safetensors weights and prior pack: https://huggingface.co/TheoremaAI/ theorema-cell-1 .
+
+1arXiv:2612.29454v1 [q-bio.GN] 16 Dec 2026 CellGemma-E4B adapts Gemma 4 E4B ( ∼4.5B active / 8B total parameters) across > 564M single-cell profiles [8]. Systematic benchmark audits have questioned whether observational scale drives causal perturbation accuracy. Ahlmann-Eltze et al. [9] showed that regularized linear models match or outperform five single-cell foundation models and GEARS [10] on unseen perturbations, consistent with zero-shot representation limits found by Kedzierska et al. [11]. Viñas Torné et al. [12] showed that control-referenced Pearson ∆
+
+is inflated by shared perturbation-versus-control shifts, introducing perturbation-centered ∆pert and 
+
+CentroidAcc . Most recently, Brilli and Georgila [13] showed in Zo-1 that closed-form kernel retrieval and reduced-rank ridge outperform State on 86 /92 single-cell cross-context tests and prior deep models on Systema ∆pert in seconds on a CPU. What remained open is whether large observational pretraining is still needed where simple baselines previously trailed or went untested: transfer into a completely unscreened cell line from target control cells alone, multigene combinations , and single-cell differential-expression recovery without neural generative decoders. Table 1: Four genetic perturbation prediction regimes evaluated in Theorema-Cell-1. 
+
+Throughout, a donor denotes another screened cell line contributing perturbation measurements (not a human participant), Rc denotes training perturbations measured in target cell line c, and cc denotes the unperturbed non-targeting control mean in c.                                                   
+
+> Prediction Regime Withheld at Test Information Available for Query
+> (c, p )
+> Evaluation Suites I. Cross-context transport
+> Perturbation pin partially screened line c
+> Rcon 900 –1,014 other genes in c;δ(d, p )
+> in donor lines d̸=cwhere measured (0–3donors) Replogle–Nadig 4-line B3 (1,657 queries, 552 genes)
+> II. Unseen single-gene
+> Gene pacross all cell lines
+> Rcon other genes p′̸=pin c; 7-channel curated molecular priors for p
+> Systema (4screens) + 4-line Replogle pure unseen
+> III. Combinatorial (A+B)
+> Two-gene pair (A, B )
+> in line c
+> Measured singles ( 2,1, or 0of {A, B }) + training pairs in Rc; 7-channel priors for unseen partner(s)
+> Norman CRISPRa (3seeds: both, one, or neither seen)
+> IV. Zero-shot cell context
+> All perturbations in target line c
+> Target control cells cconly ;δ(d, p )and
+> cdfrom donor cell lines d̸=c
+> Replogle 4-line zero-shot (5,486 gene–line pairs)
+
+Table 1 organizes the four prediction problems by which entries of the (cell line c, perturbation p)
+
+matrix are observed at prediction time. Notably, Regime I ( cross-context transport ) predicts withheld knockdowns inside a partially screened target line, whereas Regime IV ( zero-shot context transfer )withholds the entire target screen and observes only unperturbed target control cells. We introduce 
+
+Theorema-Cell-1 (Figure 1) across all four regimes: 1. Partially screened cross-context transport and iterative single-cell decoding (§4.2, §4.6, §5.1): Keeping donor cell lines unpooled across linear, kernel, spectral, and Procrustes views, paired with an iterative Poisson-inspired mean-matching decoder, reaches 0.546 Pearson ∆ and 
+
+0.260 Overlap@N on the four-line Replogle–Nadig benchmark ( B3 ), winning 88 /92 Holm-corrected tests ( 90 /92 raw, zero losses; 33 .2 s total predictor fit on two CPU threads, 162 .6 s with nested 5-fold calibration) against rescored State and outperforming matched local Zo-1 (0.541 vs. 0.519 )on the preprint X_hvg 2,000-gene panel. 2. Unseen target genes via multi-hop network diffusion and cis -censored fitting (§4.1, §4.3, §5.2): Propagating perturbations across all three Gene Ontology aspects, Reactome, and multi-hop Random Walk with Restart ( RWR ) on curated STRING networks, while censoring direct on-target ( cis )CRISPR guide entries during trans fitting, exceeds published Zo-1 ∆pert across all four Systema 
+
+screens (including under a ≤ 2018-12-31 GO cutoff) and reduces spurious self-knockdown effects in 21. Inputs & 7-Channel CC-BY Priors 2. Pretraining-Free Perturbation Operators 3. Realization, Calibration & Privacy                             
+
+> Multi-Donor & Basal Contexts
+> •Unpooled donor tensor Xq∈ℝD×G
+> •Per-donor mask mq∈ {0, 1} D
+> •Target controls Cctrl ∈ℝnc×G
+> 7-Channel Priors (CC BY 4.0)
+> • 20,065 HGNC genes (SHA-256)
+> •STRING v12.0 exp+db ( ≥ 0.70): 1-hop PPI + RWR ( α∈ {0.50, 0.75}) • Fold-local TF-IDF kernels: GO BP/CC/MF (audit ≤ 2018) Reactome v98 + STRING modules
+> Regime I: Cross-Context Transport
+> • Partially screened target + donor lines • Pooled & slot ridge + rank-128 SVD • Multi-slot/Bio KRR + spectral MLP • Cosine kNN + Whitened Procrustes
+> Regime II: Unseen Single-Gene
+> •7-ch Bio+RWR KRR (OOF weights, κ)• Cis-censored trans fit + target clamp
+> Regime III: Combinatorial (A + B)
+> • 6-term basis + SVD residuals + OOF
+> Regime IV: Zero-Shot Context
+> • Controls only: cosine + rel. + LODO
+> Iterative Single-Cell Decoder
+> •Library-scale adaptation slib
+> •Detection scaling ( η= 0.50, gs= 0.20)
+> •18-step Newton –bisection ( < 10 −5 )
+> ReliabilityHead (Regime I)
+> • 7 query-time observables
+> •5-fold Ridge + Isotonic (̂ rq)• Calibrated selective abstention
+> Primal Export (Regimes I–II)
+> •Rank-128 contraction ( Wprimal )• Omits training rows & target lists • Optional --privatize flag
+
+Figure 1: Architecture of Theorema-Cell-1 across four genetic perturbation regimes. (1) 
+
+Unpooled donor-line perturbation tensors, target non-targeting control cells, and SHA-256-pinned 7-channel curated priors ( CC BY 4.0 /CC0 ) feed (2) four regime-specific closed-form and spectral operators, followed by (3) an iterative Poisson-inspired mean-matching decoder, strictly nested 5-fold isotonic reliability calibration (Regime I), and optional rank-reduced primal export (Regimes I–II). co-complex predictions. 3. Two-gene combinations across seen and unseen partners (§4.4, §5.3): Combining a nonlinear interaction basis and low-rank SVD residuals with out-of-fold ( OOF ) unseen-partner predictions lifts Norman CRISPRa correlation when one partner is unseen ( 0.764 ± 0.023 vs. 
+
+0.728 ± 0.034 additive), while confirming that single-gene addition nearly matches the full model’s condition-mean correlation when both partners are measured ( 0.916 vs. 0.914 ). 4. Zero-shot transfer to unscreened cell lines without pretraining (§4.5, §5.4): Combining control-profile similarity, cross-donor gene reliability, and a Leave-One-Donor-Out ( LODO ) ridge denoiser reaches 0.395 under nested leave-one-line-out cross-validation ( LOLO-CV ), outperforming 
+
+State SE-600M (0.355 , released scores on matched targets) across all four held-out cell lines using target controls alone. 
+
+## 2 Related Work 
+
+Pretrained transcriptomic foundation models. Single-cell transformers such as Geneformer [3], 
+
+scGPT [4], and scFoundation [5] pretrain on tens of millions of observational profiles before pertur-bation fine-tuning. Recent perturbation-focused architectures scale further across observational and interventional corpora, including State [6], X-Cell [7], and gene-native autoregressive CellGemma-E4B 
+
+[8]. 
+
+Graph propagation, linear baselines, and retrieval operators. GEARS [10] propagates Gene Ontology graph embeddings for unseen and combinatorial edits, while Ahlmann-Eltze et al. [9] and Viñas Torné et al. [12] showed that linear models over functional annotations match or exceed deep architectures once systematic screen variation is accounted for. Brilli and Georgila [13] showed in Zo-1 
+
+that kernel retrieval plus reduced-rank ridge sets strong CPU baselines on cross-context and single-gene 3tasks, using a neural flow head for single-cell generation and power-damped basal ratios for zero-shot transfer. Random Walk with Restart ( RWR / Personalized PageRank) [14, 15] is a classical multi-hop smoother in network biology. 
+
+Contemporaneous perturbation-transfer efforts. Parallel work explores related response-transfer mechanisms across distinct datasets and protocols, including the Illumina Virtual Cell Challenge implementation (cross-context response transfer with separate direct-target treatment), Rhaister (ridge regression over measured response profiles), Mukhtarov et al. (multi-view kernel ridge, per-gene ridge, and small neural models), and RELAY (multi-source biological kernel transfer). Because these studies differ in targets, feature panels, and evaluation protocols, we do not rank their published numbers directly against ours. Theorema-Cell-1 integrates unpooled multi-donor geometry, cis -censored multi-hop kernels, donor-only LODO zero-shot transfer, combinatorial epistasis, and iterative single-cell realization under one unified CPU suite. 
+
+## 3 Evaluation Design, Metrics, and Methodological Controls 
+
+3.1 Evaluation Metrics and Comparator Taxonomy 
+
+Let ¯x(c, p ) ∈ RG denote the condition-mean log1p -CP10K (counts per 10 ,000 UMIs) expression vector of perturbation p in cell line c, cc the non-targeting control mean in c, and δ(c, p ) = ¯ x(c, p ) − cc the true transcriptional shift. Given predicted mean ˆμq and shift ˆδq = ˆ μq − cc:• Control-referenced vs. perturbation-centered accuracy: Pearson ∆ computes r(ˆδq, δq) across all evaluated genes ( ∆20 restricts to the top-20 control-referenced differentially expressed [DE] genes). Because different knockdowns in a screen share a non-specific perturbation response, Systema [12] subtracts the training perturbation centroid ¯μtr to form Pearson ∆pert = r( ˆ μq − ¯μtr , ¯xq − ¯μtr )
+
+(∆20 ,pert on top-20 DEs). For CentroidAcc , predictions for each test gene are first averaged across seeds; CentroidAcc then measures the fraction of alternative observed perturbation centroids that are farther in Euclidean distance from this prediction than the correct observed centroid is, averaged across test genes (chance = 0 .50 ; the candidate pool includes eligible training conditions and, for the secondary Norman evaluation, combinatorial perturbations). Cross-context B3 , Norman 
+
+combinations, and zero-shot suites report Pearson ∆ for direct comparability with cell-eval ,
+
+State , Zo-1 , X-Cell , and CellGemma-E4B .• Single-cell differential expression ( cell-eval v0.8.2 ): On B3 , generated single-cell popula-tions are scored against real cells across 23 official metrics (listed in Appendix A). Condition-mean metrics include Pearson ∆ and MSE ∆, while differential-expression metrics call significant DE genes via two-sided Wilcoxon rank-sum tests ( FDR < 0.05 ) to compute log-fold-change rank correlation ( DE Spear. ), sign agreement ( Direction ), top-N real/predicted DE overlap ( Overlap@N ,defined as intersection size divided by N , where N is the count of significant real DE genes), and significant gene recovery ( DE Recall ). • Four comparator tiers and two 2,000-gene panels: Throughout Section 5, external com-parators are tagged as (i) rescored (released predictions evaluated through the identical local pipeline: State on B3 ), (ii) matched local (locally implemented baselines evaluated on identical inputs: Zo-1 closed-form ridge on pseudobulks, Zo-1 Eq. 11 on zero-shot, single-gene addition 
+
+δA +δB , Mean Shift), (iii) released scores (matched targets) (released per-perturbation metrics averaged over matched targets: State SE-600M and X_hvg on zero-shot), and (iv) published ref. 
+
+(results quoted from the original publication: Zo-1 single-cell B3 and Systema , X-Cell 55M HepG2 pseudobulk, CellGemma-E4B micro-pseudobulk). We also distinguish two 2,000-gene evaluation 4panels: the B3 2,000-gene panel follows the released State evaluation gene ordering (Tables 3, 5, 7), while the preprint X_hvg 2,000-gene panel uses the upstream X_hvg representation (Tables 4, 9); the two panels share 1,850 of 2,000 genes and are evaluated separately. 
+
+3.2 Methodological Controls and Provenance 
+
+All experiments enforce five controls (provenance summary in Table 2): 1. Fixed hyperparameter design vs. within-split fitting (G1): Architectural grids and single-cell decoder constants ( η = 0 .50 , g s = 0 .20 ) were chosen once on HepG2 5-fold out-of-fold ( OOF )training data ( 0/380 test overlap) and held fixed across K562, RPE1, Jurkat, and all Systema and 
+
+Norman datasets (Appendix A), while ridge, kernel, and stacking weights are fitted strictly inside each training split. 2. License-clean priors and GO temporal sensitivity audit (G2): In STRING v12.0 [16], we retain only experimental and curated complex/pathway database edges ( ≥ 0.70 ), excluding 
+
+textmining , coexpression , neighborhood , fusion , cooccurrence , non-commercial CORUM , and 
+
+X-Atlas/Orion . Because post-2018 Gene Ontology curation could reflect recent CRISPR screens (whereas STRING v12.0 and Reactome v98 lack per-edge timestamps), we perform a temporal sensitivity audit restricting all three GO aspects ( BP , CC , MF ) in EBI GOA v249 to GAF dates 
+
+≤ 2018-12-31 ( 55 ,265 BP / 42 ,535 CC / 30 ,284 MF gene–term pairs). 3. Control-only HVG selection and split hygiene (G3): On genome-wide Systema screens ( RPE1 ,
+
+K562 GWPS ), 5,000 Seurat-v1 highly variable genes ( HVGs ) are selected exclusively on unperturbed control cells , appending perturbed target-gene columns to the readout vocabulary so on-target knockdowns remain observable. On the four-line Replogle–Nadig cross-context suite (denoted B3 
+
+after split manifests splits/B3_*.json ), train /val /test gene partitions within each line are disjoint, while donor lines supply cross-context measurements where available (§5.1 also tests donor-side exclusion). 4. Paired bootstrap CIs and Holm-92 multiple-testing control (G4): On B3 , paired per-perturbation differences against rescored State are resampled B = 10 ,000 times within each cell line across all 23 cell-eval metrics ( 4 × 23 = 92 line–metric tests). Unadjusted Wins/Losses/Inconclusive ( W/L/I ) check whether the 95% paired bootstrap percentile interval excludes zero; Holm step-down control ( α = 0 .05 ) [17] uses two-sided plus-one bootstrap tail probabilities p = min (︁ 1, 2(min( k≤0, k ≥0) + 1) /(B + 1) )︁ , where k≤0 and k≥0 count resampled mean improvements ≤ 0 and ≥ 0.5. Nested calibration and nested zero-shot selection (G5): ReliabilityHead refits the entire transport predictor (base heads, stacking weights, and Procrustes blend) inside each outer 5-fold training complement so held-fold labels never enter their own calibration features (plus a train-only out-of-line check across cell lines); zero-shot LODO ridge and 2 → 1 LOLO-CV blend selection exclude the held-out target cell line from both inner targets and inner donors. 
+
+## 4 Method: Pretraining-Free Perturbation Operators 
+
+Let ψ(v) ≡ max( cc + v, 0) − cc denote physical non-negativity projection of a predicted shift v in target context c. Theorema-Cell-1 fits all four cross-context predictors (excluding preprocessing and evaluation) in 33 .2 s total on two CPU threads (Apple M4 Pro), or 162 .6 s total when including strictly nested 5-fold reliability calibration. Individual checkpoints occupy 2.2–72 .7 MiB , alongside a shared 5Table 2: Cryptographic provenance, licensing, and anti-leakage controls across priors and checkpoints.                          
+
+> Artifact / Channel Pinned Source License Hygiene & Provenance Control
+> Code, 8 checkpoints & prior pack
+> Theorema-Cell-1 (src/ ,
+> weights/ )
+> CC BY-NC-SA 4.0
+> Pure float32 /int32 safetensors +JSON ( 0pickle files); non-commercial research PPI 1-hop, modules &
+> RWR STRING v12.0
+> (9606.protein.links )
+> CC BY 4.0 experimental +database ≥0.70 only;
+> textmining /coexpression stripped Gene Ontology ( BP ,CC ,
+> MF )
+> EBI GOA v249
+> (goa_human.gaf.249 )
+> CC BY 4.0 Fold-local TF-IDF; GO temporal sensitivity audit at GAF date
+> ≤2018-12-31 Pathway memberships Reactome v98
+> (UniProt2Reactome )
+> CC0 /CC BY 4.0 SHA-256 verified; fold-local IDF & Gram centering on Tfit only Perturb-seq screens Replogle et al. [2], Nadig et al. [18], Adamson et al. [19], Norman et al. [20]
+> CC BY 4.0 /GEO
+> CORUM ,X-Atlas/Orion , and external pretrained weights excluded
+
+51 .7 MiB biological prior pack. Complete hyperparameter grids and algorithmic details appear in Appendices A–B. 
+
+4.1 Curated Molecular Priors and Multi-Hop Network Diffusion 
+
+From four SHA-256-pinned archives ( STRING v12.0 [16], EBI GOA v249 [21], Reactome v98 [22]), we compile a deterministic prior pack covering 20 ,065 human HGNC genes across seven channels ( 44 .1 MiB 
+
+priors.safetensors plus 7.6 MiB priors_meta.json = 51 .7 MiB total): 1. Five fold-local TF-IDF ontology and complex channels: go_bp (17 ,626 genes), go_cc 
+
+(19 ,017 genes, encoding macromolecular complexes such as cytosolic ribosome, spliceosome, and ER translocon), go_mf (18 ,275 genes, encoding catalytic and binding activity), reactome (11 ,354 genes), and curated STRING 1-hop ego-modules ( scomb ≥ 0.80 , 9,653 genes). Within each training split 
+
+Tfit , term vocabularies and inverse document frequencies are fitted strictly on Tfit , double-centered, and normalized by mean diagonal τm = 1 
+
+> N
+
+tr( Kc,m ) to form unit-mean-diagonal ( tr = N ) Gram matrices ˜︁ Km.2. Two multi-hop Random Walk with Restart ( RWR ) PPI channels: Knocking down a gene propagates across multi-subunit complexes beyond direct 1-hop binding partners. On the symmetrically normalized STRING (exp + db ≥ 0.70 ) adjacency S = D−1/2WD −1/2, we compute truncated self-damped diffusion [14, 15]: 
+
+R(α) = (1 − α) I +
+
+> T
+
+∑︂ 
+
+> t=1
+
+(α S)t, (α, T ) ∈ { (0 .50 , 18) , (0 .75 , 24) }, (1) retaining the top-128 entries ( > 10 −6, including self) per gene. Square-root compression ( w0.5), row 
+
+ℓ2-normalization, and fold-local double-centering with unit-mean-diagonal scaling yield multi-hop kernels ˜︁ Krwr ,50 and ˜︁ Krwr ,75 .
+
+4.2 Cross-Context Transport Across Unpooled Donor Cell Lines 
+
+Different donor cell lines capture distinct lineage-specific views of pathway activity that early donor averaging washes out. Given a partially screened target line c and D donor lines, the transport operator 6keeps donor slots Ac ∈ RN ×D×G unpooled across 11 complementary base views and combines their 5-fold OOF predictions via convex Pearson-simplex stacking ( w ∈ ∆M −1 maximizing mean OOF Pearson 
+
+∆ with 10 −4∥w − 1/M ∥22 regularization): 1. Pooled and per-donor-slot ridge views: Combines pooled donor ridge (per-gene diagonal shrinkage + rank-128 residual SVD ridge) with a per-donor-slot (D × D) per-gene ridge + rank-128 multi-donor SVD operator that learns lineage-specific donor weights and remains active under primal export. 2. Multi-slot response + 7-channel Bio/RWR kernels and spectral MLP: Pairs double-centered linear, cosine, and Gaussian RBF donor-slot response kernels (augmented with 0.14 Kbio 
+
+where Kbio = 17∑︁ 7
+
+> m=1
+
+˜︁ Km) with a 7-channel biological KRR fallback head (for queries with zero measured donors) and three snapshots of a rank-128 spectral GELU residual MLP. Zero-weight dual KRR heads are omitted on save. 3. Cosine kNN and ZCA-whitened Procrustes alignment: Multi-donor slot cosine kNN sits inside the convex stack (falling back to training mean μy when zero donors are measured), while ZCA-whitened Orthogonal Procrustes kNN [23, 24] refines the unit direction of the stacked prediction on queries observed in both top-2 donor lines using an OOF -selected weight winv .
+
+4.3 Unseen Single-Gene Perturbations via Cis -Censored Kernel Ridge 
+
+For genes unmeasured in every cell line, 5-fold CV over Tfit (using fold-local TF-IDF vocabularies) selects per-channel ridge penalties, MSE-simplex channel weights wch forming Kw =∑︁ 7 
+
+> m=1
+
+wch ,m ˜︁ Km,a joint ridge penalty α∗, and an OOF Pareto residual-norm scalar κ ∈ [1 , 5] calibrating Euclidean centroid separation while allowing an out-of-fold correlation decrease of at most 0.006 (Table 11): 
+
+ˆδq = ψ(︁ μy, trans + κ kw,q Btrans )︁ , (2) where μy, trans ∈ RG and the dual weight matrix Btrans ∈ RN ×G solve the KRR normal equations on (Kw + α∗IN ) subject to Btrans ,i,j i = 0 on every on-target ( cis ) training entry (i, j i), followed by empirical CRISPRi /CRISPRa self-target clamping on column jq (Appendix B, Eq. 5). Because training row i’s self-target entry reflects direct CRISPR guide knockdown or activation rather than downstream pathway regulation, censoring (i, j i) prevents false self-perturbation sign from bleeding into co-complex 
+
+trans partners (§5.2). 
+
+4.4 Combinatorial Perturbations and Low-Rank Epistasis 
+
+For two-gene perturbations (A, B ), the model embeds a primal unseen-gene operator ( κ = 1 ) fitted on training single-gene profiles alongside 5-fold OOF single-gene predictions ˆδoof (g), fitting three regime-specific rules on training combinations (exact feature bases in Appendix B): • Both Singles Seen ( combo_seen2 ): Fits ridge weights over a six-term nonlinear basis ( δA + δB ,signed entrywise smax and smin , δA ⊙ δB , ¯δsingle , ¯δcombo ) plus a 5-fold CV-regularized low-rank (repi ≤ 32 ) SVD ridge residual over projected sum and product coordinates, modeling deviations from additive single-gene responses beyond δA + δB .• One Single Seen ( combo_seen1 ) & Neither Single Seen ( combo_seen0 ): Fits dedicated five-term ridge rules after substituting centered OOF unseen predictions ˆδoof (g) − ¯δsingle for unobserved partner(s), matching test-time prior shrinkage without leakage. 74.5 Zero-Shot Context Transfer from Unperturbed Controls 
+
+When zero perturbations are available in target cell line c (only cc is observed), the zero-shot operator blends two donor-only estimators with weight wlodo ∈ { 0, 0.25 , 0.5, 0.75 , 1} chosen by nested 2 → 1
+
+LOLO-CV strictly inside the donor lines D:1. Control-cosine basal transport with cross-donor gene reliability: Softmax weights over centered control-profile cosine similarity ( τ = 0 .08 ) combine power-damped donor shifts ( γ = 0 .5), shrunk per gene by max(¯ rdonor ,g , 0.1) 0.5 where ¯rdonor ,g is gene g’s mean pairwise correlation across donor lines. 2. Leave-One-Donor-Out ( LODO ) universal ridge denoiser: Holding out each donor line d ∈ D 
+
+in turn and transporting D \ { d} → d (γ = 0 .75 ), we stack all (2 → 1) donor transfer pairs and fit a per-gene diagonal + rank-128 SVD ridge operator predicting true donor shifts from transported shifts, correcting cross-line attenuation without touching target-line perturbations. 
+
+4.6 Iterative Single-Cell Decoding, Calibration, and Optional Primal Export 
+
+Iterative Poisson-inspired mean-matching decoder. Realizing single-cell populations by shifting control cells additively breaks mean conservation at zero, whereas leaving control zeros untouched (0gs = 0 ) keeps 55 –75% exact zeros tied in Wilcoxon tests even on strongly regulated genes. For each test query q, we simulate the exact observed cell count Ncells ,q , adapt total linear library depth from model controls to target controls via slib (giving ˆμ′
+
+> q
+
+), and scale per-gene detection probability from basal rate p0,g by the clipped linear fold-change ρg = clip (︁ expm1(ˆ μ′
+
+> q,g
+
+)/ max(expm1( ¯Cctrl ,g ), 10 −8), 0, 20 )︁ :
+
+p1,g = 1 − (1 − p0,g ) ρηg , η = 0 .50 . (3) Down-regulated genes drop their smallest non-zeros to match round( Ncells ,q p1,g ), while up-regulated genes activate zeros around the shrunk non-zero median ( gs = 0 .20 ) before an 18-step safeguarded Newton–bisection solver finds scale ag ≥ 0 matching ˆμ′ 
+
+> q,g
+
+to < 10 −5 with cell values bounded in 
+
+[0 , ln(10 ,000)] . Setting η = 0 disables Eq. 3 (retaining only the scarce-support saturation guard in Appendix B). 
+
+Reliability calibration and optional primal export. In Regime I, ReliabilityHead fits strictly nested 5-fold OOF ridge + monotone isotonic regression over seven prediction-time observables (norm, log-norm, specificity vs. training mean, observed donor fraction, pairwise donor agreement, inter-head agreement, and log STRING degree mass; Appendix B) to output calibrated expected correlations 
+
+ˆrq ∈ [−0.2, 1.0] ; Regimes II–IV output uncalibrated norm-based ranking scores. The eight distributed checkpoints store full dual operators. For Regimes I and II, an optional –privatize export projects dual kernel weights onto a rank-r (r ≤ 128 ) SVD basis M ∈ RN ×r (omitting cosine/RBF/Procrustes retrieval heads in Regime I) and contracts each double-centered linear feature map Φfit ∈ RN ×F
+
+(feature mean ¯ϕ, uncentered Gram row means r, grand mean ¯g, mean diagonal τ ) algebraically into primal matrices: 
+
+kqM = ϕq(︄ (Φfit − 1N ¯ϕ⊤)⊤M
+
+τ)︄ ⏞ ⏟⏟ ⏞ 
+
+> Wprimal ∈RF×r
+
++ (¯ g1N − r)⊤M
+
+τ⏞ ⏟⏟ ⏞
+
+> b⊤
+> primal ∈R1×r
+
+. (4) While Eq. 4 is exact for a fixed M, rank-r projection and retrieval-head omission make exported predictions a close approximation rather than bit-identical to dual models, removing explicit (Nfit × · )
+
+training tensors and target lists without claiming formal differential privacy. 8Table 3: Single-cell cross-context transport across four partially screened cell lines (Replogle– Nadig B3 2,000-gene panel, cell-eval v0.8.2 ). State is rescored through the identical evaluator; 
+
+Zo-1 values are published references [13]. W/L/I counts Wins/Losses/Inconclusive for Theorema-Cell-1 vs. rescored State across all 23 cell-eval metrics per line ( 90 /0/2 raw 95% bootstrap CI; 
+
+88/0/4 Holm-corrected across all 92 line–metric tests).                                                                                                                                    
+
+> Line ( n)Model (Tier) W/L/I (Holm) Pearson ∆↑DE Spear. ↑Dir. ↑Ov@ N↑DE Rec. ↑MSE ∆↓
+> HepG2 ( 380 )
+> Theorema-Cell-1 23/0/0 (22/0/1) 0.546 0.751 0.942 0.248 0.362 0.0052
+> Zo-1 (pub. ref.) —0.502 0.710 0.916 0.248 0.361 0.0056
+> State (rescored) —0.371 0.504 0.774 0.147 0.213 0.0073 K562 ( 407 )
+> Theorema-Cell-1 23/0/0 (23/0/0) 0.497 0.753 0.915 0.243 0.334 0.0029
+> Zo-1 (pub. ref.) —0.445 0.715 0.897 0.243 0.348 0.0031
+> State (rescored) —0.320 0.490 0.748 0.106 0.159 0.0039 RPE1 ( 421 )
+> Theorema-Cell-1 21/0/2 (20/0/3) 0.645 0.760 0.897 0.324 0.398 0.0065
+> Zo-1 (pub. ref.) —0.615 0.722 0.879 0.286 0.383 0.0073
+> State (rescored) —0.482 0.536 0.770 0.255 0.371 0.0106 Jurkat ( 449 )
+> Theorema-Cell-1 23/0/0 (23/0/0) 0.496 0.634 0.907 0.225 0.287 0.0048
+> Zo-1 (pub. ref.) —0.451 0.600 0.888 0.239 0.324 0.0051
+> State (rescored) —0.334 0.371 0.736 0.118 0.159 0.0066
+> 4-Line Mean Theorema-Cell-1 90/0/2 (88/0/4) 0.546 0.724 0.915 0.260 0.345 0.0049
+> Zo-1 (pub. ref.) 86/2/4 (83/1/8) 0.503 0.687 0.895 0.254 0.354 0.0053
+> State (rescored) —0.377 0.475 0.757 0.156 0.225 0.0071
+
+## 5 Results 
+
+5.1 Partially Screened Cross-Context Transport (Replogle–Nadig B3 )
+
+Table 3 and Figure 2 evaluate cross-context transport on the B3 2,000-gene panel across 1,657 held-out gene–line queries ( 552 distinct genes across four partially screened cell lines; 53 queries have 0 measured donor lines, 194 have 1, 594 have 2, and 816 have 3). Both Theorema-Cell-1 and released State (X_hvg )predictions are scored identically through cell-eval v0.8.2 against shared real Wilcoxon DE tables. Theorema-Cell-1 reaches 0.546 4-line mean Pearson ∆ vs. 0.377 for rescored State (+0 .169 mean gain; paired 95% bootstrap CIs: +0 .176 [0 .155 , 0.197] on HepG2, +0 .177 [0 .163 , 0.191] on K562, 
+
++0 .163 [0 .137 , 0.189] on RPE1, and +0 .162 [0 .148 , 0.176] on Jurkat) and +0 .043 above Zo-1 ’s published 
+
+0.503 . Theorema-Cell-1 outperformed State on 1,542 of 1,657 queries ( 93 .1% ). Across 92 metric–line tests, wins/losses/inconclusive were 90 /0/2 before and 88 /0/4 after Holm correction. On two CPU threads (Apple M4 Pro), fitting all four predictors took 33 .2 s in total, or 162 .6 s including nested 5-fold reliability calibration. Both times exclude preprocessing and evaluation. On DE Recall, our unshrunk control pool trails published Zo-1 by 0.009 in 4-line mean ( 0.345 vs. 0.354 , driven by Jurkat 0.287 ). On the matched preprint X_hvg 2,000-gene panel (Table 4), OOF multi-view stacking + Procrustes kNN lifts 4-line mean Pearson ∆ from 0.519 (matched local Zo-1 closed-form ridge) to 0.541 (0.544 on 
+
+train +val ), exceeding X-Cell 55M ’s published HepG2 pseudobulk score ( 0.543 vs. 0.514 ). Optional 
+
+–privatize export reaches 0.539 (−0.0019 vs. full dual). 
+
+Single-cell decoder ablation. Table 5 compares four decoders on the same 1,657 library-adapted means ˆμ′ 
+
+> q
+
+and observed cell counts on the B3 2,000-gene panel. The script is 
+
+benchmarks/run_decoder_ablation.py . Naive additive shifting ( clip( Cctrl + ˆδ′
+
+> q
+
+, 0, M )) violates mean conservation at zero ( 0.406 Pearson ∆, 41 Holm losses vs. State ). Tiling the library-adapted condition mean across cells with zero dispersion preserves the exact 0.546 
+
+9HepG2 (n=380) K562 (n=407) RPE1 (n=421) Jurkat (n=449) 4-Line Mean 0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8          
+
+> Single-cell cell-eval Pearson Δ ( ↑ )
+> 0.371 0.320 0.482 0.334 0.377 0.502 0.445 0.615 0.451 0.503
+> 0.546 0.497 0.645 0.496 0.546
+> (a) Partially screened cross-context transfer (B3)
+> Arc State (rescored) Zo-1 (published ref.) Theorema-Cell-1
+> −0.4 −0.2 0.0 0.2 0.4 0.6 0.8 1.0
+> Arc State (rescored) Pearson Δ
+> −0.4 −0.2 0.0 0.2 0.4 0.6 0.8 1.0
+> Theorema-Cell-1 Pearson Δ
+> n = 1,657 held-out perturbations Win rate vs. Arc State: 93.1% Mean Δ r: +0.169 (88/0/4 Holm-92)
+> (b) Paired per-perturbation accuracy & reliability
+> 0.0 0.2 0.4 0.6 0.8
+> Predicted expected Pearson Δ (̂ r)
+
+Figure 2: Partially screened cross-context perturbation transfer (Replogle–Nadig B3 2,000-gene panel, 1,657 queries). (a) Single-cell cell-eval v0.8.2 Pearson ∆ per cell line and 4-line mean against rescored Arc State and published Zo-1 reference scores. (b) Paired per-query Pearson 
+
+∆ against rescored State colored by predicted reliability ˆrq; Theorema-Cell-1 scores higher on 
+
+1,542 /1,657 individual queries ( 93 .1% ) and wins 88 /92 Holm-corrected metric-by-line comparisons ( 0
+
+losses). Table 4: Matched preprint X_hvg 2,000-gene panel pseudobulk comparison and donor-exclusion check (Pearson ∆ ↑). Local baselines share identical arrays; X-Cell 55M is a published HepG2 pseudobulk reference [7]. 
+
+Model / Split Protocol HepG2 ( 380 ) K562 ( 407 ) RPE1 ( 421 ) Jurkat ( 449 ) Mean 
+
+Zo-1 closed-form pooled ridge (matched local, train ) 0.526 0.466 0.609 0.477 0.519 
+
+Theorema-Cell-1 (–privatize primal export, train ) 0.542 0.491 0.629 0.496 0.539 
+
+Theorema-Cell-1 full ( train ) 0.543 0.493 0.631 0.498 0.541 
+
+Donor-exclusion sensitivity † (matched Zo-1 / Ours ) 0.525 / 0.542 0.466 / 0.493 0.609 / 0.631 0.477 / 0.498 0.519 / 0.541 
+
+Full fit ( train +val : matched Zo-1 / Ours ) 0.528 / 0.545 0.468 / 0.496 0.610 / 0.633 0.478 / 0.501 0.521 / 0.544 
+
+Xaira X-Cell 55M (pub. ref., Table B7) 0.514 — — — —
+
+> †
+
+Excludes target val genes (plus 52 randomly subsampled HepG2 train genes, leaving 848 ) from donor lookup tables. 
+
+condition-mean correlation 1 and reaches 0.259 Overlap@N , but its collapsed dispersion inflates predicted significant Wilcoxon DE genes 7.0× (1,425 .4 vs. 203 .8 real DEs), suffering 12 Holm-significant DE precision losses. Safeguarded Newton–bisection with η = 0 restores cell-to-cell variation ( 130 .0 DEs, 
+
+82 /1/9 Holm), and Poisson-inspired detection scaling ( η = 0 .50 ) lifts Overlap@N to 0.260 and eliminates the final loss ( 88 /0/4 Holm). 
+
+5.2 Unseen Single-Gene Perturbations ( Systema and 4-Line Pure Unseen) 
+
+Table 6 and Figure 3a evaluate unseen single-gene perturbations across the four Systema screens [12], pooling perturbation–seed observations across GEARS simulation seeds 1–3 for correlations and averaging predictions by unique gene for CentroidAcc .
+
+Adamson and Norman use the standard upstream GEARS .h5ad files (matching Zo-1 ’s Table 11 null 
+
+> 1
+
+Tiling raw unadapted ˆμq without control library scaling slib ∈ [1 .06 , 1.16] lowers evaluated Pearson ∆ to 0.500 
+
+(1,563 .9 predicted DEs, 72 /16 /4 Holm-92) solely from baseline library-depth mismatch against adata_real controls. 
+
+10 Table 5: Single-cell realization ablation across 1,657 B3 queries (B3 2,000-gene panel, cell-eval v0.8.2 ). All four rows share identical library-adapted target means ˆμ′
+
+q
+
+(benchmarks/decoder_ablation_results.json ); real cells average 203 .8 significant DEs ( FDR <
+
+0.05 ).                                            
+
+> Single-Cell Rule Pearson ∆↑DE Spear. ↑Dir. ↑Ov@ N↑DE Rec. ↑Pred. DEs W/L/I (Holm-92)
+> Naive additive shift + clip 0.406 0.539 0.817 0.152 0.496 970.9 31/44/17 (23/41/28) Zero-disp. clone ( slib -adapted) 0.546 0.724 0.915 0.259 0.710 1425.4 80/12/0 (80/12/0) Newton ( η= 0 .00 , no det. scale) 0.546 0.724 0.915 0.248 0.334 130.0 86/1/5 (82/1/9)
+> Poisson Newton ( η= 0 .50 , Ours) 0.546 0.724 0.915 0.260 0.345 142.4 90/0/2 (88/0/4)
+
+baseline to three decimals across all four correlation metrics), 2 while Replogle RPE1 and K562 GWPS 
+
+use official Figshare bulk tables with control-only 5,000 Seurat-v1 HVGs ( 3/4 screens share K562 across 
+
+CRISPRi /CRISPRa ; because perturbed-mean null baselines differ slightly from Zo-1 ’s Table 11 on RPE1 
+
+and K562 GWPS , external Zo-1 rows on those two screens serve as published reference points). Table 6: Unseen single-gene perturbation prediction and validity controls on Systema (GEARS simulation seeds 1–3; nobs pooled gene–seed test pairs). External GEARS /scGPT and Zo-1 rows are published references; CentroidAcc on Norman reports exact single-gene pool ( 0.558 ; null 0.480 )and, in brackets, the all-condition pool including combinations ( 0.682 vs. Zo-1 0.673 ; null 0.601 ). 
+
+Screen ( nobs ) Method / Validity Control Pearson ∆ ∆20 Pearson ∆pert ↑ ∆20 ,pert ↑ CentroidAcc ↑
+
+Adamson 
+
+(CRISPRi , 63 )Perturbed mean (matched null) 0.704 0.730 0.003 0.087 0.450 
+
+GEARS / scGPT (best pub. ref.) 0.700 0.790 0.160 0.510 0.600 
+
+Zo-1 (pub. ref.) 0.734 0.810 0.330 0.529 0.598 Control: No self-target clamping 0.761 0.793 0.428 0.359 0.581 Control: Pre-2019 GO ( ≤ 2018 ) 0.745 0.825 0.374 0.601 0.601 
+
+Theorema-Cell-1 (dual / –privatize ) 0.770 0.853 0.482 0.639 0.624 Norman 
+
+(CRISPRa , 108 )Perturbed mean (matched null) 0.486 0.520 0.102 −0.168 0.480 [0.601] 
+
+GEARS / scGPT (best pub. ref.) 0.490 0.590 0.160 — [0.630] 
+
+Zo-1 (pub. ref.) 0.517 0.579 0.265 0.194 [0.673] Control: No self-target clamping 0.544 0.590 0.329 0.239 0.542 [0.669] Control: Pre-2019 GO ( ≤ 2018 ) 0.562 0.666 0.334 0.299 0.547 [0.669] 
+
+Theorema-Cell-1 (dual / –privatize ) 0.564 0.658 0.363 0.351 0.558 [0.682 ]
+
+Replogle RPE1 
+
+(CRISPRi , 1,059 )Perturbed mean (matched null) 0.548 0.599 0.091 −0.323 0.503 
+
+GEARS / scGPT (best pub. ref.) 0.520 0.660 0.190 — 0.590 
+
+Zo-1 (pub. ref.) 0.599 0.752 0.391 0.474 0.696 Control: No self-target clamping 0.606 0.707 0.409 0.431 0.705 Control: Pre-2019 GO ( ≤ 2018 ) 0.615 0.754 0.412 0.547 0.709 
+
+Theorema-Cell-1 (–privatize primal) 0.617 0.750 0.425 0.548 0.709 
+
+Theorema-Cell-1 (shipped dual) 0.615 0.755 0.417 0.554 0.713 Replogle K562 
+
+(GWPS , 1,362 )Perturbed mean (matched null) 0.297 0.485 0.071 −0.187 0.502 
+
+GEARS / scGPT (best pub. ref.) 0.290 0.460 0.030 — 0.530 
+
+Zo-1 (pub. ref.) 0.423 0.615 0.309 0.506 0.684 Control: No self-target clamping 0.428 0.615 0.344 0.422 0.682 Control: Pre-2019 GO ( ≤ 2018 ) 0.442 0.708 0.362 0.583 0.692 
+
+Theorema-Cell-1 (–privatize primal) 0.452 0.706 0.376 0.583 0.690 
+
+Theorema-Cell-1 (shipped dual) 0.444 0.708 0.365 0.589 0.695 
+
+Unified 7-channel Bio+RWR KRR with cis -censored trans fitting and OOF norm calibration exceeds published Zo-1 on every metric across all four screens ( 0.482 vs. 0.330 , 0.363 vs. 0.265 , 0.417 vs. 
+
+0.391 , and 0.365 vs. 0.309 ∆ pert ). Even without self-target clamping, pure trans pathway propagation 
+
+> 2
+
+Removing the upstream Adamson control-pool cells carrying ASCC3 /DNAJC19 guides changes seed-3 ∆pert by < 2×10 −5;additionally, no Adamson -citing GO annotation survives fold-local IDF filtering. 
+
+11 Adamson (n=63) Norman (n=108) RPE1 (n=1,059) K562 GWPS (n=1,362) 0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7       
+
+> Systema Pearson Δ pert  ( ↑ )
+> 0.330 0.265 0.391 0.309
+> 0.482 0.363 0.417 0.365
+> (a) Unseen single-gene perturbations (Systema, 3 seeds)
+> Pre-2019 GO (BP/CC/MF) Perturbed mean (null) Best pub. DL (GEARS / scGPT) Zo-1 (STRING v12) Theorema-Cell-1
+> HepG2 K562 RPE1 Jurkat 4-Line Mean 0.0 0.1 0.2 0.3 0.4 0.5 0.6
+> Zero-shot Pearson Δ ( ↑ )
+> 0.398 0.322 0.379 0.321 0.355
+> 0.431 0.344 0.461 0.343 0.395
+> (b) Zero-shot context (all four lines)
+> State X_hvg (released) Zo-1 Eq. 11 (matched) State SE-600M (released) Theorema-Cell-1 (LOLO)
+> Both Singles Seen (n=54) One Single Seen (n=146) Neither Seen (small n=25)
+> 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1
+> Norman Pearson Δ ( ↑ , mean ± SD)
+> Δ = +0.0024 Δ = +0.0362 Δ = +0.0243
+> (c) Combinatorial gain over matched addition
+> Pre-2019 GO ( ≤ 2018) Matched additive ( δA+δB)Theorema-Cell-1 (full priors)
+
+Figure 3: Unseen single-gene targets ( Systema ), zero-shot cell lines, and combinatorial gains over matched addition. (a) Mean Pearson ∆pert across three GEARS seeds on four Systema screens; white diamonds mark the ≤ 2018-12-31 GO cutoff, ahead of published Zo-1 on all four screens. (b) 
+
+Zero-shot transfer across four Replogle cell lines ( 5,486 matched gene–line pairs) from target controls alone vs. released State SE-600M and X_hvg scores and matched Zo-1 Eq. 11. (c) Norman two-gene CRISPRa accuracy (mean ± SD across 3 seeds, train +val ) comparing Theorema-Cell-1 against matched single-gene addition ( δA + δB ); callouts mark mean gain ∆, concentrated when one partner is unseen ( +0 .0362 , n = 146 ), with wide seed variance on Neither Seen (n = 25 ). (0.428 /0.329 /0.409 /0.344 ∆ pert ) already exceeds Zo-1 on all four screens; rank-128 –privatize spectral denoising lifts genome-wide RPE1 and K562 GWPS further to 0.425 and 0.376 . Under the ≤ 2018-12-31 GO cutoff, ∆pert remains ahead of unrestricted published Zo-1 on all four screens ( 0.374 , 0.334 , 0.412 , 0.362 ), while CentroidAcc leads on the three single-gene screens and scored 0.669 versus 0.673 on Norman ’s all-condition pool. 
+
+Illustrative pathway biology and co-complex cis -censoring. Inspecting the highest-scoring withheld seed-1 Adamson knockdowns illustrates that multi-hop propagation reconstructs unfolded-protein-response (UPR) and secretory signatures for EIF2B2 (∆pert = 0 .864 , r ∆ = 0 .919 ), CARS 
+
+(0.857 ), ufmylation cofactor DDRGK1 (0.819 , r ∆ = 0 .973 ), and ER–Golgi receptors TMED2 (0.670 ) and 
+
+TMED10 (0.625 ). Across all 11 withheld seed-1 Adamson target–readout pairs sharing protein-complex annotations, censoring on-target cis guide entries during fitting reduces spurious self-knockdown effects in co-complex predictions, cutting co-complex readout MAE from 0.172 → 0.047 : for example, on withheld ER-translocon SEC61A1 knockdown, predicted SEC61B flips from −0.263 (uncensored) to 
+
++0 .110 (observed +0 .181 ), and on OST subunit DAD1 knockdown, predicted DDOST shifts from −0.017 
+
+(uncensored) to +0 .218 (observed +0 .242 ). To evaluate the same unseen-gene operator on the four Replogle–Nadig cell lines studied by 
+
+CellGemma-E4B [8] (with zero donor lines), Table 7 reports within-line unseen-gene prediction on the 
+
+B3 2,000-gene panel with norm calibration disabled ( κ = 1 , primal export) alongside CellGemma-E4B ’s published micro-pseudobulk reference scores ( +0 .105 lift over matched Mean Shift, +0 .104 pre-2019 GO; vs. +0 .103 published lift under CellGemma-E4B ’s protocol). 
+
+5.3 Combinatorial CRISPRa Generalization ( Norman 2019 )
+
+Table 8 and Figure 3c evaluate two-gene CRISPRa prediction ( 1.16 s CPU fit/seed on Apple M4 Pro; mean ± sample SD across GEARS seeds 1–3) against matched local single-gene addition ( δA + δB ,substituting ¯δsingle for unseen partners) and Mean Shift, alongside published CellGemma-E4B micro-pseudobulk reference values. 12 Table 7: 4-Line Replogle–Nadig within-line unseen-gene prediction ( B3 2,000-gene panel, 0
+
+donor lines, κ = 1 , primal export, Pearson ∆ ↑). CellGemma-E4B values are published micro-pseudobulk protein-coding references.                                     
+
+> Model / Protocol ( 0Donor Lines) HepG2 ( 380 )K562 ( 407 )RPE1 ( 421 )Jurkat ( 449 )Mean (Lift)
+> Mean Shift (matched local, B3 2,000-gene panel) 0.413 0.280 0.523 0.318 0.383 (—) Theorema-Cell-1 (Pre-2019 GO ≤2018 ,κ= 1 )0.490 0.439 0.590 0.431 0.487 ( +0 .104 )
+> Theorema-Cell-1 (Full 7-ch priors, κ= 1 , primal) 0.490 0.442 0.590 0.434 0.489 ( +0.105)
+> CellGemma-E4B (pub. ref. / study MS) 0.57 / 0.44 0.45 / 0.34 0.61 / 0.54 0.45 / 0.35 0.520 / 0.418 ( +0 .103 )
+
+Table 8: Combinatorial CRISPRa generalization on Norman 2019 (GEARS simulation , mean ±
+
+SD across 3 seeds, Pearson ∆ ↑; nobs pooled pair–seed test observations). Additive and Mean Shift in main columns match train +val ; CellGemma-E4B is a published micro-pseudobulk reference.                                                                       
+
+> Split ( nobs )Ours (tr+val) Pre-2019 GO Add. (tr+val) Mean Shift Ours (train †)CellGemma (pub./MS)
+> Both Singles Seen ( 54 )0.916 ±0.013 0.916 ±0.013 0.914 ±0.010 0.558 0.869 ±0.042 0.74 ±0.02 / 0.53 One Single Seen ( 146 )0.764 ±0.023 0.760 ±0.022 0.728 ±0.034 0.562 0.751 ±0.012 0.49 ±0.02 / 0.46 Neither Seen ( 25 )0.595 ±0.126 0.604 ±0.102 0.571 ±0.111 0.563 0.575 ±0.173 0.55 ±0.03 / 0.48
+> †Withholds val singles/pairs during fitting ( 15 /54 and 14 /146 partners unseen); matched train -only additive scores 0.867 ±0.047 ,
+> 0.719 ±0.027 (+0 .032 lift), and 0.573 ±0.107 .
+
+The largest aggregate advantage over single-gene addition occurs on One Single Seen (+0 .0362 : 0.764 vs. 
+
+0.728 ; +0 .032 under train -only: 0.751 vs. 0.719 ), illustrated by top seed-1 unseen-partner gains on CBL + UBASH3A (unseen CBL : r = 0 .812 vs. 0.682 additive), CEBPB + PTPN12 (unseen CEBPB : 0.728 vs. 0.591 ), and MAP2K6 + SPI1 (unseen SPI1 : 0.582 vs. 0.387 ). When Both Singles are measured, simple addition already nearly matches the full model ( 0.914 ± 0.010 vs. 0.558 Mean Shift, compared with 0.916 ± 0.013 
+
+for Theorema-Cell-1; +0 .0024 aggregate gain). Among three of the largest seed-1 improvements over 
+
+δA + δB , transcriptome RMSE fell by 32% for UBASH3B + PTPN12 (0.0284 → 0.0193 ), 18% for FEV + ISL2 (0.0425 → 0.0349 ), and 14% for FOXA1 + HOXB9 (0.0333 → 0.0287 ), while Pearson ∆ rose from 
+
+0.942 to 0.976 , 0.920 to 0.956 , and 0.929 to 0.961 , respectively. Neither Single Seen (nobs = 25 ) reaches 
+
+0.595 (0.604 pre-2019) vs. 0.571 additive with wide seed variance. 
+
+5.4 Zero-Shot Context Transfer from Target Controls Alone 
+
+Table 9 and Figure 3b evaluate Regime IV on the preprint X_hvg 2,000-gene panel when zero per-turbations from the target cell line are available. We restricted evaluation to 5,486 gene–line pairs with at least one measured donor response in another cell line; for each State model, we averaged the released per-perturbation Pearson ∆ scores over the same matched targets within each cell line, then averaged across the four lines. Blending control-cosine donor weighting, cross-donor gene reliability, and donor-only LODO ridge reaches 0.395 under nested 2 → 1 LOLO-CV , outperforming State SE-600M 
+
+(0.355 , released scores on matched targets) and matched local Zo-1 Eq. 11 ( 0.330 ) across all four held-out cell lines . A fixed 50/50 blend scores 0.397 (differing only on Jurkat: 0.351 vs. 0.343 ), indicating that the transfer gain comes primarily from combining basal weighting with donor-only LODO denoising rather than fold-specific blend tuning. 13 Table 9: Zero-shot context transfer across four unscreened Replogle cell lines (preprint 
+
+X_hvg 2,000-gene panel, 5,486 matched pairs, Pearson ∆ ↑, target controls only). State rows aggregate released per-perturbation scores over identical targets; Zo-1 Eq. 11 is matched local.                                           
+
+> Zero-Shot Method (Tier) HepG2 ( 1,278 )K562 ( 1,309 )RPE1 ( 1,433 )Jurkat ( 1,466 )Mean
+> State zero-shot X_hvg (released scores, matched targets) 0.170 0.187 0.163 0.184 0.176
+> Zo-1 Eq. 11 undamped ratio, γ= 1 .0(matched local) 0.362 0.326 0.333 0.301 0.330
+> State zero-shot SE-600M , 167M cells (released scores, matched) 0.398 0.322 0.379 0.321 0.355
+> Theorema-Cell-1 (Primary: Nested LOLO-CV Blend) 0.431 0.344 0.461 0.343 0.395
+> Theorema-Cell-1 (Sensitivity: Fixed 50/50 Blend) 0.431 0.344 0.461 0.351 0.397
+
+5.5 Selective Prediction Calibration, Optional Primal Export, and Footprint 
+
+Selective prediction. Table 10 and Figure 4 evaluate ReliabilityHead on B3 , ranking queries within each cell line and averaging across lines. Ranking predictions by expected reliability increases mean Pearson ∆ from 0.546 at full coverage ( 17 .1% failures below 0.2) to 0.753 at 50% coverage ( 2.4% 
+
+failures) and 0.858 at 25% coverage. Among the 414 highest-ranked queries ( 162 distinct genes), no prediction falls below Pearson ∆ = 0 .2, and per-query win rates against rescored State rise from 83 .6% 
+
+(Q1) and 94 .2% (Q2) to ∼97% in Q3–Q4 ( 97 .3% , 97 .0% ). 
+
+Comparison with shift-norm ranking. Predicted shift magnitude ∥ˆδq∥2 provides a strong alternative ranking, reaching 0.754 at 50% coverage and 0.857 with 0.0% failures across its 414 top-quarter queries (169 distinct genes). ReliabilityHead improves rank correlation ( ρ = 0 .848 vs. 0.835 ) and failure discrimination (AUROC 0.877 vs. 0.860 ; 75% -coverage failures 6.2% vs. 7.1% ) while additionally providing calibrated estimates of expected Pearson ∆.
+
+Expected-correlation calibration and illustrative queries. Across 5 quantile bins under the benchmark ranking order, expected calibration error (ECE) is 0.021 in-line OOF and 0.039 under train-only out-of-line calibration (vs. published Zo-1 0.051 ); a 20-bin sensitivity check under the same ordering yields 0.038 in-line and 0.050 out-of-line. Of the 442 queries at or above their cell line’s 25% 
+
+coverage cutoff, 361 scored strictly above it and 81 tied at it; all 442 achieved Pearson ∆ ≥ 0.2, so the zero-failure result holds for any choice among the tied queries. Inspecting the extreme top and bottom predicted-reliability queries illustrates that ReliabilityHead assigns top expected correlations (ˆr ∈ [0 .952 , 0.973] ) to conserved essential complexes ( EIF2B5 on RPE1: ˆr = 0 .964 , realized r = 0 .982 ;ribosomal RPL23A on HepG2: ˆr = 0 .973 , r = 0 .978 ; spliceosomal SF3B5 : ˆr = 0 .952 , r = 0 .928 ; Integrator 
+
+INTS2 : ˆr = 0 .952 , r = 0 .937 ) while scoring transcriptionally silent knockdowns near zero ( TMEM127 on Jurkat: ˆr = −0.015 , r = 0 .038 ; ARL4D on HepG2: ˆr = −0.004 , r = 0 .199 ). Table 10: Selective prediction and 5-bin expected-correlation calibration across 1,657 B3 
+
+queries. Queries are ranked within each line and averaged across the four lines; Zo-1 is a published reference.                                                 
+
+> 5-Bin ECE ↓Mean Pearson ∆↑(Failed <0.2↓)Confidence Head Spear. ρAUROC In Out 100% 75% 50% 25%
+> Zo-1 (pub. ref.) 0.867 0.899 —0.051 0.503 (22.3%) 0.618 (8.6%) 0.732 ( 2.3% )0.845 (0.2%) Shift norm ( ∥ˆδq∥2)0.835 0.860 ——0.546 (17.1% )0.650 (7.1%) 0.754 (2.4%) 0.857 ( 0.0% )
+> ReliabilityHead 0.848 0.877 0.021 0.039 0.546 (17.1% )0.654 (6.2% )0.753 (2.4%) 0.858 (0.0% )
+
+The eight dual checkpoints ( 249 .7 MiB for B3 , 64 .0 MiB for seed-1 Systema ) and prior pack ( 51 .7
+
+MiB) total 365 .4 MiB including JSON configs. The –privatize exports omit training-row tensors and target-gene lists (Table 12). Fits take 5.3–6.1 s per B3 line ( 254 .7 MiB total) and 0.17 –11 .2 s per 
+
+Systema screen ( 70 .9 MiB total). 14 20 40 60 80 100            
+
+> Retained query coverage (%)
+> 0.5 0.6 0.7 0.8 0.9
+> 4-line mean Pearson Δ ( ↑ )
+> (a) Selective accuracy vs. coverage
+> Oracle ordering Theorema-Cell-1 (ReliabilityHead) Theorema-Cell-1 (‖̂ δ‖2)Zo-1 (published head) Unordered (100% mean)
+> 20 40 60 80 100
+> Retained query coverage (%)
+> 0510 15 20
+> Failed queries: Pearson Δ < 0.2 (%) ( ↓ )
+> (b) Failure rate under abstention
+> Theorema-Cell-1 (ReliabilityHead) Theorema-Cell-1 (‖̂ δ‖2)Zo-1 (published head)
+> 0.2 0.4 0.6 0.8
+> Predicted expected Pearson Δ (̂ r)
+> 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9
+> Realized mean Pearson Δ ( r)
+> Zo-1 published 5-bin ECE: 0.051
+> (c) 5-bin expected Pearson Δcalibration
+> OOF isotonic (ECE = 0.021) Out-of-line (ECE = 0.039) Perfect calibration (̂ r=r)
+
+Figure 4: Selective abstention and expected-correlation calibration across 1,657 B3 queries. (a) 4-line mean Pearson ∆ vs. retained coverage. (b) Failed query rate ( r < 0.2) under abstention ( 0.0% 
+
+at 25% coverage). (c) 5-quantile-bin calibration curve comparing predicted ˆrq against realized Pearson 
+
+∆ for strictly nested in-line OOF (ECE = 0 .021 ) and train-only out-of-line calibration ( ECE = 0 .039 ). 
+
+## 6 Discussion and Limitations 
+
+Across partially screened cross-context transport, unseen single-gene screens, two-gene CRISPRa combinations, and zero-shot transfer into unscreened cell lines, compact closed-form and spectral operators grounded in measured perturbation screens and curated molecular graphs match or outperform models pretrained on tens to hundreds of millions of profiles while fitting in seconds on a CPU. Because these benchmarks vary model architecture, training corpora, and biological priors simultaneously, our results do not isolate the marginal effect of adding pretraining to an identical operator; rather, they establish that large-scale observational pretraining is not required to achieve competitive transfer, unseen-target propagation, or single-cell differential-expression recovery. Four limitations bound our claims: (1) Genetic-only scope: Small-molecule compound–dose screens (e.g., Tahoe-100M ) are outside this release. (2) DE Recall & external protocols: Our unshrunk control pool trails published Zo-1 DE Recall by 0.009 (0.345 vs. 0.354 ), and comparisons against published Zo-1 , X-Cell 55M , and CellGemma-E4B reflect literature reference points rather than shared-preprocessing reruns. (3) Two-gene additive baseline: When both single-gene responses are measured, global condition-mean correlation is already dominated by δA + δB (0.914 vs. 0.916 ), while 
+
+combo_seen0 (nobs = 25 ) has high seed variance. (4) Marginal vs. joint cell distributions: Our coordinatewise iterative decoder targets marginal DE and condition-mean conservation rather than gene–gene covariance shifts, bimodal subpopulations, or per-cell UMI simplex coupling, regimes where calibrated metrics highlight complementary strengths of deep generative models [25]. Taken together, the value of additional modeling complexity depends on which experimental mea-surements are missing. When both constituent single-gene responses are available, simple addition is already highly effective. When a target gene or entire cellular context is unmeasured, curated biological annotations and cross-context perturbation measurements become particularly valuable. These findings support treating the structure of available experimental information as a central design consideration for virtual-cell models. 15 Reproducibility, Code, and Weights Availability 
+
+All source code, SHA-256-pinned prior builders ( scripts/build_priors.py ), benchmark downloaders (scripts/download_benchmark_data.py ), split manifests ( splits/ ), evaluation scripts (benchmarks/run_b3.py , benchmarks/run_decoder_ablation.py , benchmarks/run_systema.py ,
+
+benchmarks/audit_receipt.py –verify ), and machine-readable result JSONs are released on GitHub ( https://github.com/TheoremaAI/theorema-cell-1 ), while the eight pre-fitted dual 
+
+safetensors model checkpoints and 7-channel prior pack are distributed on Hugging Face (https://huggingface.co/TheoremaAI/theorema-cell-1 ), all under CC BY-NC-SA 4.0 for non-commercial research ( CC BY 4.0 /CC0 upstream priors; commercial licensing available via Theorema AI). Artifact hashes are verified via benchmarks/AUDIT_RECEIPT.json ; cold-start refits across OS/BLAS backends produce deterministic config.json manifests and reproduce metrics within < 10 −8 (Systema ) and ±0.001 (B3 4-line means). 
+
+## References 
+
+[1] Charlotte Bunne, Yusuf Roohani, Yanay Rosen, Ankit Gupta, Xikun Zhang, Marcel Roed, Theo Alexandrov, Mohammed AlQuraishi, Patricia Brennan, Daniel B. Burkhardt, et al. How to build the virtual cell with artificial intelligence: Priorities and opportunities. Cell , 187(25):7045–7063, 2024. [2] Joseph M. Replogle, Reuben A. Saunders, Angela N. Pogson, Jeffrey A. Hussmann, Alexander Lenail, Alina Guna, Lauren Mascibroda, Eric J. Wagner, Karen Adelman, Gila Lithwick-Yanai, et al. Mapping information-rich genotype-phenotype landscapes with genome-scale Perturb-seq. Cell , 185(14):2559–2575, 2022. [3] Christina V. Theodoris, Ling Xiao, Anant Chopra, Mark D. Chaffin, Zeina R. Al Sayed, Matthew C. Hill, Helene Mantineo, Elizabeth M. Brydon, Zexian Zeng, X. Shirley Liu, and Patrick T. Ellinor. Transfer learning enables predictions in network biology. Nature , 618(7965):616–624, 2023. [4] Haotian Cui, Chloe Wang, Hassaan Maan, Kuan Pang, Fengning Luo, Nan Duan, and Bo Wang. scGPT: toward building a foundation model for single-cell multi-omics using generative AI. Nature Methods , 21(8): 1470–1480, 2024. [5] Minsheng Hao, Jing Gong, Xin Zeng, Chiming Liu, Yucheng Guo, Xingyi Cheng, Taifeng Wang, Jianzhu Ma, Le Song, and Xuegong Zhang. Large-scale foundation model on single-cell transcriptomics. Nature Methods , 21(8):1481–1491, 2024. [6] Abhinav K. Adduri, Dhruv Gautam, Beatrice Bevilacqua, Mohsen Naghipourfar, Alishba Imran, Rohan Shah, Noam Teyssier, Rishi Verma, Christopher Carpenter, Basak Eraslan, et al. Predicting cellular responses to perturbation across diverse contexts with State. Cell , 189(19):5914–5931, 2026. [7] Chloe Wang, Mehran Karimzadeh, Neal G. Ravindra, Lexi R. Bounds, Nader Alerasool, Ann C. Huang, et al. X-Cell: Scaling causal perturbation prediction across diverse cellular contexts via diffusion language models. Technical report, Xaira Therapeutics, 2026. [8] Eric Wang, Parsa Mahmoudieh, Wei Zhou, Daniel Zhu, Samuel Alber, et al. Predicting transcriptional responses to diverse perturbations with CellGemma. bioRxiv , 2026. Model release: google/cellgemma-e4b 
+
+(Gemma 4 E4B architecture). [9] Constantin Ahlmann-Eltze, Wolfgang Huber, and Simon Anders. Deep-learning-based gene perturbation effect prediction does not yet outperform simple linear baselines. Nature Methods , 22:1657–1661, 2025. [10] Yusuf Roohani, Kexin Huang, and Jure Leskovec. Predicting transcriptional outcomes of novel multigene perturbations with GEARS. Nature Biotechnology , 42(6):927–935, 2024. [11] Kasia Z. Kedzierska, Lorin Crawford, Ava P. Amini, and Alex X. Lu. Zero-shot evaluation reveals limitations of single-cell foundation models. Genome Biology , 26:101, 2025. [12] Ramon Viñas Torné, Maciej Wiatrak, Zoe Piran, Shuyang Fan, Liangze Jiang, Sarah A. Teichmann, Mor Nitzan, and Maria Brbić. Systema: a framework for evaluating genetic perturbation response prediction 
+
+16 beyond systematic variation. Nature Biotechnology , 44(6):1050–1059, 2026. Epub 2025; doi:10.1038/s41587-025-02777-8. [13] Danai Brilli and Maria Georgila. Retrieval, not pretraining: Zo-1 sets the state of the art in single-cell perturbation prediction. arXiv preprint arXiv:2612.04139 , 2026. [14] Lawrence Page, Sergey Brin, Rajeev Motwani, and Terry Winograd. The PageRank citation ranking: Bringing order to the web. Technical report, Stanford InfoLab, 1999. [15] Matan Hofree, John P. Shen, Hannah Carter, Andrew Gross, and Trey Ideker. Network-based stratification of tumor mutations. Nature Methods , 10(11):1108–1115, 2013. [16] Damian Szklarczyk, Rebecca Kirsch, Mikaela Koutrouli, Katerina Nastou, Farrokh Mehryary, Radja Hachilif, Annika L. Gable, Tao Fang, Nadezhda T. Doncheva, Sampo Pyysalo, et al. The STRING database in 2023: protein–protein association networks and functional enrichment analyses for any sequenced genome of interest. Nucleic Acids Research , 51(D1):D638–D646, 2023. [17] Sture Holm. A simple sequentially rejective multiple test procedure. Scandinavian Journal of Statistics , 6 (2):65–70, 1979. [18] Ajay Nadig, Joseph M. Replogle, Angela N. Pogson, Mukundh Murthy, Steven A. McCarroll, Jonathan S. Weissman, Elise B. Robinson, and Luke J. O’Connor. Transcriptome-wide analysis of differential expression in perturbation atlases. Nature Genetics , 57(5):1228–1237, 2025. [19] Britt Adamson, Thomas M. Norman, Marco Jost, Min Y. Cho, James K. Nuñez, Yuwen Chen, Jacqueline E. Villalta, Luke A. Gilbert, Max A. Horlbeck, Marco Y. Hein, et al. A multiplexed single-cell CRISPR screening platform enables systematic dissection of the unfolded protein response. Cell , 167(7):1867–1882, 2016. [20] Thomas M. Norman, Max A. Horlbeck, Joseph M. Replogle, Alex Y. Ge, Albert Xu, Marco Jost, Luke A. Gilbert, and Jonathan S. Weissman. Exploring genetic interaction manifolds constructed from rich single-cell phenotypes. Science , 365(6455):786–793, 2019. [21] The Gene Ontology Consortium. The Gene Ontology knowledgebase in 2023. Genetics , 224(1):iyad031, 2023. [22] Marija Milacic, Deidre Beavers, Patrick Conley, Chuqiao Gong, Marc Gillespie, Johannes Griss, Robin Haw, Bijay Jassal, Lisa Matthews, Bruce May, et al. The Reactome pathway knowledgebase 2024. Nucleic Acids Research , 52(D1):D672–D678, 2024. [23] Agnan Kessy, Alex Lewin, and Korbinian Strimmer. Optimal whitening and decorrelation. The American Statistician , 72(4):309–314, 2018. [24] Peter H. Schönemann. A generalized solution of the orthogonal Procrustes problem. Psychometrika , 31(1): 1–10, 1966. [25] Henry E. Miller, Gabriel M. Mejia, Francis J. A. Leblanc, Brendan Swain, Bo Wang, and Lucas Paulo de Lima Camillo. Deep learning perturbation models can outperform baselines on calibrated metrics. 
+
+Nature Biotechnology , 2026. doi:10.1038/s41587-026-03307-w. 
+
+17 A Frozen Hyperparameters, Metric Suite, and Checkpoint Footprint 
+
+Every result uses the frozen configuration ( ModelConfig in src/theorema_cell/operator.py ) in Table 11. Upstream prior archives are verified against exact SHA-256 digests in scripts/build_ priors.py :• STRING v12.0 info ( 9606.protein.info.v12.0.txt.gz ): 
+
+> 144de4b0d98c6a7dfde6ddc2591cf88657f27b989eadff4f501450c3ed1f0f1c
+
+• STRING v12.0 links ( 9606.protein.links.detailed.v12.0.txt.gz ): 
+
+> 28a2ea3b22c964e691c0f2f934c5e3e397a4b0a12c833d8787fa02b7847b91b6
+
+• EBI GOA v249 (goa_human.gaf.249.gz ): 
+
+> 10e4bbd1655098e01f471359fb10c1b82c9a66cf6afe3011e04d2373e72256cc
+
+• Reactome v98 (UniProt2Reactome.txt ): 
+
+> e16cf600292fc592957daf696ab5ffd9373ed6b49582def5988ec5bedfcc48cf
+
+The 23 cell-eval v0.8.2 metrics per B3 cell line are: pearson_delta , de_spearman_lfc_sig ,
+
+de_direction_match , de_sig_genes_recall , overlap_at_N , overlap_at_50 , overlap_at_100 ,
+
+overlap_at_200 , overlap_at_500 , precision_at_N , precision_at_50 , precision_at_100 ,
+
+precision_at_200 , precision_at_500 , roc_auc , pr_auc , discrimination_score_l1 ,
+
+discrimination_score_l2 , discrimination_score_cosine , mae , mae_delta , mse , and mse_delta .Table 11: Frozen hyperparameters of Theorema-Cell-1 across all four genetic perturbation regimes. 
+
+Module Component Frozen Value 
+
+7-Channel Priors 
+
+STRING v12.0 experimental , database only (Noisy-OR p0 = 0 .041 , ≥ 0.70 , top-32 
+
++ RWR α ∈ { 0.50 , 0.75 }, T ∈ { 18 , 24 }, top-128 )Ontologies & modules GO_BP , GO_CC , GO_MF (GOA v249 ), Reactome v98 , STRING modules (≥ 0.80 , degree 2.. 80 )Fold-local TF-IDF 2 ≤ df( t) ≤ 0.95 Nfit , idf( t) = √︁ ln(1 + Nfit /df( t)) , double-centered, unit mean diagonal Regime I: Transport Linear & KRR/MLP Pooled ridge ( μ = 0 .1, λ = 10 , r = 128 ); slot ridge (μslot = 0 .25 , λ slot = 25 , r = 128 ); Linear ( α ∈ { 1, 3}), Cosine ( 0.6+0 .4), RBF ( 0.5+0 .5) + 0.14 Kbio ; Bio KRR ( α = 3 ); MLP (30 , 80 , 200) 
+
+Retrieval & stacking Slot cosine kNN ( k = 20 , τ = 10 ); ZCA Procrustes kNN (r = 64 , k = 20 , τ = 10 , top-2 donor gate, winv ∈ { 0.. 0.20 }); 5-fold OOF 
+
+Pearson-simplex ( λw = 10 −4)Regime II: Unseen 7-ch Bio+ RWR KRR 5-fold OOF αm ∈ { 0.3, 1, 3, 10 }, MSE-simplex wch 
+
+(λw = max(10 −4, 5/N ), 0.15 uniform floor), 
+
+α∗ ∈ { 0.3, 0.7, 1.5, 3, 6, 12 }, Pareto κ ∈ [1 , 5] (¯rκ ≥ ¯r1 − 0.006 )Regime III: Pairs Epistasis + OOF rules 6-term basis ( 10 −3I6) + rank-≤ 32 SVD ridge (λepi ∈ { 1, 5, 20 , 100 , 500 , 10 6}); 5-term OOF seen1 /seen0 (10 −2I5)Regime IV: Zero-Shot Cosine + Rel + LODO Control-cosine ( τ = 0 .08 , γ = 0 .5, ratio clip [0 .1, 4] ) × donor reliability (β = 0 .5, floor 0.1) + LODO ridge ( γ = 0 .75 , μ = 10 , λ = 100 ); nested 
+
+LOLO-CV wlodo ∈ { 0.. 1}
+
+Decoder & Calibration Newton + 
+
+ReliabilityHead 
+
+Library scale slib , η = 0 .50 (clip [0 , 20] ), gs = 0 .20 , 18 steps, 
+
+M = ln(10 4); strictly nested 5-fold outer-refit OOF Ridge ( α = 10 ) + Isotonic [−0.2, 1.0] 
+
+## B Algorithmic Details 
+
+Sign canonicalization, transport views, and reliability observables. Every singular or eigenvec-tor column vk is sign-fixed by sign( vpk ,k ) at pk = arg max i |vi,k |. In fit_transport , missing donor en-18 Table 12: Dual checkpoints and –privatize exports (Apple M4 Pro, two CPU threads). 
+
+Stored entries include features, responses and indices. Per-line times are rounded. The row/list audit covers primal exports. B3 times show fitting alone and, in parentheses, fitting with calibration. B3 scores use preprint X_hvg pseudobulks (Table 4). Systema sizes and times use seed 1 and scores pool three seeds (Table 6).                                                                                                    
+
+> Checkpoint Nfit ×G(Stored Entries) Dual –privatize CPU Fit Time Priv. 0-Row/List Dual Priv.
+> B3 HepG2 900 ×2,000 (15 .4M )58 .9 MiB 82 .1 MiB 7.7 s (38 .0 s cal.) Yes / Yes 0.543 0.542
+> B3 K562 910 ×2,000 (15 .6M )59 .4 MiB 57 .0 MiB 7.9 s (39 .6 s cal.) Yes / Yes 0.493 0.491
+> B3 RPE1 1,014 ×2,000 (15 .1M )57 .5 MiB 58 .0 MiB 9.1 s (42 .0 s cal.) Yes / Yes 0.631 0.629
+> B3 Jurkat 1,010 ×2,000 (19 .1M )72 .7 MiB 57 .6 MiB 8.4 s (43 .1 s cal.) Yes / Yes 0.498 0.496
+> Systema Adamson (s1) 54 ×5,060 (0.58M )2.2 MiB 9.2 MiB 0.17 s Yes / Yes 0.482 0.482
+> Systema Norman (s1) 68 ×5,045 (0.72M )2.8 MiB 11 .7 MiB 0.23 s Yes / Yes 0.363 0.363
+> Systema RPE1 (s1) 951 ×5,700 (6.69M )25 .5 MiB 24 .7 MiB 5.60 s Yes / Yes 0.417 0.425
+> Systema K562 (s1) 1,223 ×5,848 (8.57M )32 .7 MiB 25 .3 MiB 11 .19 s Yes / Yes 0.365 0.376
+
+tries are mean-imputed per gene; centered slots Ac,i,d = Xi,d − ¯X·,d feed per-gene (D×D) ridge ( 0.25 ID)plus rank-128 residual SVD ridge ( λslot = 25 ). Concatenated slot features [mi,d Ac,i,d /σ slot , 0.1 mi]
+
+(zero-donor vectors zeroed so cosine kNN falls back to μy) define linear, cosine, and median-bandwidth RBF Gram matrices, double-centered and scaled by τ = 1 
+
+> N
+
+tr( Kc) before adding 0.14 Kbio . The single-threaded spectral GELU MLP ( 128 → 256 → 128 , zero-init output, inverse-squared-norm sample weights, AdamW lr = 10 −3, weight decay 0.05 , dropout 0.10 , 5 batches/epoch, 200 epochs, snapshots 
+
+30 /80 /200 ) predicts rank-128 residuals around krr_lin_a1 and stacks via SLSQP ( ftol = 10 −12 ); rank-
+
+64 donor projections in Procrustes kNN use ZCA whitening ( max( λk, 10 −5)−1/2). ReliabilityHead 
+
+refits the entire transport predictor inside each outer 5-fold training complement and extracts seven query features from the held fold’s inference path: ∥ˆδq∥2, log1p( ∥ˆδq∥2), 1 − cos( ˆδq − ¯ˆδq1, μy − ¯μy1),observed donor fraction 1
+
+> D
+
+∑︁ d mq,d , mean pairwise cosine among observed donor shifts ( 0.25 if 1 donor, 
+
+0 if 0), mean pairwise cosine across base heads, and log1p( STRING neighbor mass ).
+
+Censored-diagonal trans KRR, target clamping, and combinatorial bases. In fit_unseen ,starting from B = G−1(Y − 1μ⊤
+
+> y, trans
+
+) with G = Kw + α∗I, each readout column c = ji targeted by rows Ic (|I c| < N fit , excluded from μy, trans ,c ) is projected by Btrans ,·,c = B·,c − G−1 
+
+> ·,Ic
+
+(G−1 
+
+> Ic,Ic
+
+)−1BIc,c 
+
+(enforcing Btrans ,Ic,c = 0) prior to rank-128 SVD. In predict_unseen and predict_combinatorial ,on-target column jq is clamped via Tfit medians: 
+
+ˆμq,j q ={︄ max (︂ cjq · median i∈T fit :cji >0.05 (ypost ,i,j i /c ji ), 0)︂ if modality = crispri ,
+
+max (︁ cjq + median i∈T fit (ypost ,i,j i − cji ), 0)︁ if modality = crispra . (5) In fit_combinatorial , setting rg = ˆδoof (g) − ¯δsingle for unseen partner(s), the 5-term ridge basis (10 −2I5) is [δs, ru, smax( δs, ˆδoof  
+
+> u
+
+), δs ⊙ ru, ¯δcombo ] for combo_seen1 (seen s, unseen u) and [rA +
+
+rB , smax( rA, rB ), rA ⊙ rB , ¯δsingle , ¯δcombo ] for combo_seen0 .
+
+Safeguarded Newton–bisection solver. Let Σ• =∑︁ g expm1( ¯C•,g ) and scale slib =Σtarget / max(Σ model , 10 −8). Whenever |slib − 1| > 10 −4, set ˆμ′ 
+
+> q,g
+
+= log1p( slib expm1(ˆ μq,g )) , form shrunk carriers bc,g = (expm1( xc,g )) gs (gs = 0 .20 ), and apply Eq. 3 (adding a +0 .05 scarce-support fallback if 
+
+ppos ,g · 0.95 M ≤ ˆμ′
+
+> q,g
+
+). For ˆμ′ 
+
+> q,g
+
+> 10 −12 , 18 vectorized steps match N −1cells ,q ∑︁ c min(log1p( agbc,g ), M )
+
+to ˆμ′ 
+
+> q,g
+
+on [0 , a max ,g ] with upper bound amax ,g = expm1( M )/ max( bmin ,g , 10 −12 ), taking Newton steps inside the bracket and bisecting otherwise. 19
