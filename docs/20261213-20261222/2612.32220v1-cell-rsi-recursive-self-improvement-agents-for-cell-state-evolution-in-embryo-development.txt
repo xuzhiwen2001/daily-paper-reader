@@ -1,0 +1,409 @@
+Title: Cell-RSI: Recursive Self-Improvement Agents for Cell State Evolution in Embryo Development
+
+URL Source: https://arxiv.org/pdf/2612.32220v1
+
+Published Time: Tue, 22 Dec 2026 02:27:38 GMT
+
+Number of Pages: 14
+
+Markdown Content:
+# Cell-RSI: Recursive Self-Improvement Agents for Cell State Evolution in Embryo Development 
+
+Yang Liu 1, He Wang 2, Qianqian Xu 3,4,∗, Peisong Wen 1, Siran Dai 5,6, and Qingming Huang 1,3,∗
+
+> 1
+
+School of Computer Science and Technology, University of Chinese Academy of Sciences 
+
+> 2
+
+Department of Laboratory Medicine, Peking University Third Hospital 
+
+> 3
+
+State Key Laboratory of AI Safety, Institute of Computing Technology, CAS 
+
+> 4
+
+Beijing Academy of Artificial Intelligence 
+
+> 5
+
+Institute of Information Engineering, Chinese Academy of Sciences 
+
+> 6
+
+School of Cyber Security, University of Chinese Academy of Sciences 
+
+## Abstract 
+
+Virtual embryo modeling aims to predict how embryonic cells modulate gene expression, organize into 3D tissues, and respond to genetic perturbations. Because single-cell and spatial transcriptomic profiles capture only static snapshots of em-bryos, uncovering the biological principles that govern cellular evolution across unobserved stages and knockouts remains difficult. Recent autonomous agents can iteratively discover and test such developmental rules from data, yet optimizing a scalar validation score alone can erode cellular heterogeneity or deplete major lineages. To this end, we present Cell-RSI , a recursive self-improvement frame-work that models each developmental task as constrained cell-state evolution with explicit verification and decision control. Under a fixed policy, toolset, and evalua-tor, one agent alternates among three roles. The Executor proposes model edits, the Verifier runs matched-seed validation and post-refit biological checks, and the 
+
+Monitor accepts or rejects updates and logs failures for the next round. Across T1, T2 Embryo, T2 Heart, and T3, Cell-RSI improved local accuracy over baselines while rejecting biologically invalid updates and recovering developmental patterns. On the Phase 3 Agent Track test-set leaderboard of the NeurIPS 2026 Virtual Embryo Challenge, our team, MR-CAS, ranked first with a weighted composite score of 238.34 .
+
+## 1 Introduction 
+
+A central goal of developmental biology is to predict how changes in gene expression shape the cells and tissues of an embryo. Single-cell transcriptomic atlases chart cell lineages throughout mouse development [1–3]. Complementary studies trace cell fates and use spatial transcriptomics to map cells within tissues [4–9]. These atlases describe development in detail, yet each experiment captures only a few moments in the life of an embryo. Predicting how a tissue develops between observations, or how it responds when a gene is disrupted, remains difficult. A model must account for changes within individual cell types as well as shifts in their abundance and spatial organization. Building predictive models across unobserved transitions still depends on manual rounds of hypothesis design and error analysis. To accelerate this iteration, recent autonomous coding agents write, test, and refine algorithms directly against automated evaluators [10–13]. Developmental biology presents a deeper scientific challenge than routine code optimization. Because single-cell and spatial transcriptomic assays sample unpaired snapshots across stages and genotypes, distinct cellular dynamics can agree on coarse expression averages yet diverge in lineage structure, spatial organization, and perturbation responses [9, 14–18]. Discovering valid rules of cellular state evolution requires pairing quantitative accuracy with biological verification of cellular heterogeneity and lineage fidelity across unobserved stages and perturbations.                      
+
+> *Corresponding authors. arXiv:2612.32220v1 [cs.AI] 19 Dec 2026 Donors
+> Global tilt
+> Pool lineages
+> Lineage quotas
+> Sample by type
+> Matched
+> seeds
+> Gain?
+> No Revise Yes
+> Refit Gain Refit Decision Tilt Reject Quotas Keep E6.75 E7.25 E7.5 E7.75 E8.0 E8.25 E8.5 E8.75 E9.5 E10.5 E12.5
+> Training P3 opt-in Known knockout Test target
+> Mouse developmental stage T1 Cardiac scRNA-seq
+> 32,285 genes
+> T2 3D embryo
+> 497 genes
+> T2 3D heart
+> 500 genes
+> T3 Ctnnb1 knockout
+> 500 genes
+> 2-day extrapolation E7.75 interpolation 2-day extrapolation
+> Wild type Known knockouts Target knockout
+> Gata4, opt-in Mab21l2
+> Ctnnb1
+
+(a) Developmental prediction tasks    
+
+> E9.5 heart anatomy Reweight lineages Transport gene expression Map cells to 3D sites
+> One agent with a fixed policy, tools and evaluator
+
+Executor 
+
+> Weight donors by maturity
+
+Verifier 
+
+> Test paired score gains
+
+Monitor    
+
+> Gate by gain and balance
+> Keep the heart scaffold fixed Check variance and composition Log decision Keep quotas
+> Use failed checks to guide the next edit
+
+(b) Cell-RSI refinement loop for the heart prediction task Figure 1: Overview of the developmental prediction tasks and Cell-RSI. (a) Using observed single-cell RNA-seq, spatial, and knockout profiles (diamonds mark optional Phase 3 stages), the four tasks infer and predict embryonic gene expression, 3D tissue organization, or perturbation states at target stages. (b) The Cell-RSI recursive refinement loop, where one agent alternates as Executor 
+
+to propose model edits, Verifier to test matched-seed gains and post-refit biological checks, and 
+
+Monitor to gate updates and feed failures into the next round (schematic adapted from Spateo [9]). We investigate this problem in the Virtual Embryo Challenge [19–21], covering cardiac transcriptome extrapolation, 3D tissue morphogenesis, and mesodermal knockout prediction. Every task requires generalizing beyond the stages or genotypes available during local selection. In cardiac extrapolation, for instance, favoring late-maturation expression can boost accuracy at an earlier validation stage yet skew lineages and underrepresent cardiomyocytes at a later target stage. Preventing such failures requires an autonomous workflow that tests model hypotheses against developmental constraints and uses failure diagnostics to guide the next iteration. To address this challenge, we introduce Cell-RSI , a recursive self-improvement framework for mod-eling cellular state evolution in embryonic development. Cell-RSI combines paired local validation with post-refit biological checks on predicted cells. As shown in Figure 1, one agent alternates among three roles under a fixed policy. The Executor proposes targeted model changes, the Verifier 
+
+evaluates matched-seed accuracy and refitted predictions, and the Monitor accepts or rejects updates and logs failures for subsequent rounds. This loop applies across tasks because each model transforms source embryonic cells into a target state via donor reweighting, expression updates, and, in spatial tasks, 3D assignments. Across T1, T2 Embryo, T2 Heart, and T3, Cell-RSI outperformed starting baselines and recovered specific developmental patterns. It sharpened lineage-specific Postn boundaries on T1, recovered germ-layer polarity on T2 Embryo, switched from maturity tilting to lineage quotas after catching cardiomyocyte loss on T2 Heart, and separated Tbx5 –Wnt2 and Tbx1 –Fgf8 programs under Ctnnb1 deletion on T3. On the Phase 3 Agent Track test-set leaderboard, our team, MR-CAS, ranked first with a weighted composite score of 238.34. 22 Related Work 
+
+2.1 Computational Developmental Biology 
+
+Single-cell transcriptomic methods infer developmental trajectories and learn shared representations through graph embedding, variational inference and data integration [22–24]. Other studies explored lineage relationships [5, 6], RNA velocity and time-resolved RNA kinetics [25–28], causal regulatory networks and vector fields [29–31], and fate mapping [32, 33]. Single-cell and spatial transcriptomic atlases of mouse embryogenesis provide a reference for these analyses [1–3, 7, 8]. Optimal transport provides a principled way to align cellular states across developmental stages, relying on entropic regularization [34, 35] and unbalanced scaling [36] to account for uneven proliferation and death in developmental trajectories [14, 16]. Flow matching, rectified flows, and stochastic interpolants [37–39], together with continuous neural dynamics for cellular trajectories [15, 40–42], extend discrete couplings into continuous trajectories in gene space. Parallel efforts map gene expression onto 3D tissue scaffolds [9, 43–45] or predict perturbation outcomes and learn transferable cell representations [17, 18, 46–55]. Selecting models that generalize reliably across developmental stages and unseen perturbations remains a core open challenge [19]. 
+
+2.2 Autonomous Scientific Agents 
+
+Machine learning models have accelerated protein structure prediction and materials discovery [56–58], while autonomous laboratories and language-model agents increasingly support chemical synthesis, tool use, and biological design [59–62]. In automated algorithm design, evolutionary frameworks such as FunSearch and AlphaEvolve pair language models with programmatic verifiers [10, 11]. Related lines of work span formal self-modification [63], interleaved reasoning and tool use [64], and feedback-driven refinement of responses, code, or agent architectures [65–72]. Evaluation suites and coding agents such as MLAgentBench, SWE-agent, AI Scientist, and AIDE further evaluate or automate experimental iteration [12, 13, 73–75]. Because repeated selection on fixed biological validation splits risks adaptive overfitting [76], Cell-RSI pairs validation scoring with post-refit biological constraints. 
+
+2.3 Spatiotemporal Representation Learning 
+
+Modeling embryonic morphogenesis and cellular state transitions requires representations that capture both spatial structure and temporal continuity across stages. Recent work on structured generative dynamics and spatiotemporal representation learning [77, 78], with point tracking, hierarchical matching, and temporal correspondence [79–83], examines how evolving systems maintain structural consistency over time. Image-based cellular profiling and self-supervised visual learning [84–88] also preserve fine-grained spatial and phenotypic variation across single cells. 
+
+## 3 Method 
+
+3.1 Problem Formulation 
+
+The Virtual Embryo Challenge [20, 21] comprises four developmental prediction tasks. Let Pt,g 
+
+denote the observed embryonic cells on embryonic day t with genotype g, either wild type or knockout. For each cell i, counts are normalized to 10 4 transcripts per cell, denoted by ˜ci, giving log-normalized expression xi = log(1 + ˜ ci) ∈ RG
+
+> ≥0
+
+. Spatial assays also provide unregistered 3D positions ri ∈ R3
+
+in arbitrary per-embryo coordinate units. For each task, Cell-RSI evaluates candidate edits on an observed local validation split and then refits the promoted model on all permitted stages to predict the held-out Phase 3 test target. • T1 Cardiac Temporal predicts E12.5 cardiac scRNA-seq from official E8.5–E9.5 training and Phase 3 opt-in E10.5 data. Local validation predicts E10.5 from E8.5 and E9.5. • T2 Embryo Interpolation predicts E7.75 3D profiles from official E6.75, E7.25, and E8.0 training and Phase 3 opt-in E7.5 data. Local validation interpolates E7.5 from E7.25 and E8.0. • T2 Heart Extrapolation predicts the E12.5 3D heart from official E8.25, E8.75, and E9.5 training and Phase 3 opt-in E8.5 and E10.5 data. Local validation extrapolates E9.5 to E10.5 on depth-matched regions and whole hearts. 3Algorithm 1 Recursive Self-Improvement Loop in Cell-RSI 
+
+Input: Starter model M0, deterministic verifier V, constraint suite C, round budget R
+
+Output: Promoted predictor M ∗ and decision memory HR+1  
+
+> 1:
+
+Set M1 ← M0 and initialize H1 with the starter scores and biological checks  
+
+> 2:
+
+for r = 1 to R do  
+
+> 3:
+
+[Executor ] Propose K focused edits {M ′ 
+
+> r,j
+
+}Kj=1 ← E (Mr , Hr ) 
+
+> 4:
+
+for j = 1 to K in parallel do  
+
+> 5:
+
+[Verifier ] Run five-seed paired validation (∆ vr,j , σ r,j , {∆vr,j,k }) ← V (M ′ 
+
+> r,j
+
+, M r ) 
+
+> 6:
+
+[Verifier ] Set cr,j ← FAIL . If score criteria hold, refit and set cr,j ← C (M ′ 
+
+> r,j
+
+) 
+
+> 7:
+
+end for  
+
+> 8:
+
+[Monitor ] Collect Ar = {j | ∆vr,j > τ v σr,j ∧ (∀k, ∆vr,j,k ≥ − δk ) ∧ cr,j = PASS } 
+
+> 9:
+
+[Monitor ] If Ar̸ = ∅, combine compatible edits from Ar and re-verify both criteria  
+
+> 10:
+
+Set Mr+1 to the verified update or keep Mr . Log the decision and failed checks in Hr+1  
+
+> 11:
+
+end for  
+
+> 12:
+
+return M ∗ ← MR+1 
+
+• T3 Genetic Perturbation predicts the E8.75 mesodermal Ctnnb1 knockout from official wild-type embryos (E8.0–E9.5), an E9.5 Mab21l2 knockout, and two Phase 3 opt-in E8.75 Gata4 knockout replicates. The overall competition score averages the two spatial tasks and sums them with T1 and T3 [20] as 
+
+Stotal (M) = ST1 (fT1 ) + 12 ST2e (fT2e ) + 12 ST2h (fT2h ) + ST3 (fT3 ). (1) Each task is scored using complementary metrics of expression, cellular state, spatial architecture, and perturbation response. DES and DCS measure differential expression similarity and directional concordance, MMD compares single-cell expression distributions via maximum mean discrepancy, and CSS measures gene co-expression. For spatial tasks, SDD, ODS, TSR, and NFS assess spatial distance distribution, occupancy distribution, tissue scale ratio, and neighborhood fidelity. For T3, PSS measures perturbation severity. 
+
+3.2 Recursive Self-Improvement Framework 
+
+Figure 1 and Algorithm 1 summarize the Cell-RSI recursive self-improvement loop. Under a locked Agent Track setup [20], the starter model M0, deterministic evaluator V, biological constraint suite C,agent policy, and toolset are fixed before launch, and only the cell-state models evolve across rounds 
+
+r = 1 , . . . , R with recorded outcome history Hr .1. The Executor inspects Mr and failure history Hr to propose K targeted model modifications 
+
+{M ′ 
+
+> r,j
+
+}Kj=1 , each addressing one modeling mechanism such as flow integration, covariance masking, spatial assignment, or regulatory priors. 2. The Verifier evaluates each candidate against two coupled verification criteria within the same round, both of which must be satisfied for promotion. First, paired local validation compares the candidate with its parent across five matched seeds controlling subsampling and calibration (depth-matched when needed), yielding mean gain ∆vr,j , paired standard deviation σr,j , and per-metric shifts {∆vr,j,k }. Candidates meeting these score thresholds are then refitted for the target stage and checked against structural and biological constraints C(·).3. The Monitor accepts a candidate or combined update M ′ under the empirical signal-to-noise criterion 
+
+Accept( M ′, M r ) ⇐⇒ ∆v > τ v σ ∧(︁ ∀k, ∆vk ≥ − δk)︁ ∧ C (M ′) = PASS , (2) with τv = 0 .50 and δk = 1 .50 . To limit adaptive overfitting on a fixed validation split [76], com-bined updates are re-tested across whole-heart and leave-one-knockout checks before promoting 
+
+Mr+1 , and all outcomes are recorded in Hr+1 .Closing the loop, each promoted model Mr+1 becomes the next parent while Hr+1 feeds verified gains and failure diagnostics back to the Executor , enabling recursive self-improvement. 
+
+3.3 Unified Constrained Cell-State Model 
+
+To unify the search space across all four tasks, Cell-RSI casts each predictor as a constrained transformation of source cells Psrc into a target distribution ˆ︁ P via donor weights w, an expression 4map Tθ , and a spatial assignment πR, subject to biological constraints Cbio , as ˆ︁ 
+
+P = Fw,θ,R (Psrc ) ≜ (πR ◦ Tθ )∗ Pw
+
+> src
+
+, s.t. ˆ︁ P ∈ C bio , (3) where (·)∗ denotes the pushforward of the w-reweighted source distribution Pw
+
+> src
+
+. The feasible set 
+
+Cbio enforces task-specific bounds on mean expression shift ∥μ(ˆ︁ P) − μref ∥2, total transcriptomic variance tr Σ( ˆ︁ P), mean detected genes per cell ¯d(ˆ︁ P), and lineage composition ρ(ˆ︁ P). Below are the final task-specific operators evolved by the agent. 
+
+T1. Cardiac Temporal Extrapolation. For transcriptomes, πR is the identity, and E10.5 anchor cells are mixed with transported cells within each lineage. The evolved T1 predictor estimates entropic unbalanced optimal transport couplings Π [34, 36] in a standardized SVD space and draws cell pairs with probabilities proportional to Πij to train an ensemble of velocity fields [39, 42]. Fourth-order Runge–Kutta integration yields latent shifts ∆zi ∈ R1×d. It tapers component k by 
+
+1/[1+( k/k 0)2] to form ∆ztap  
+
+> i
+
+and projects back through the basis matrix Vd ∈ Rd×G. For expression vector xi ∈ R1×G, scaling the shift by λcov and clipping at magnitude c gives 
+
+δi = clip [−c,c ](︁ λcov ∆ztap  
+
+> i
+
+Vd)︁ , yi = clip [0 ,x max ](︁ xi + 1{xi>0} ⊙ (δi − ¯δnz ))︁ , (4) where xmax = log(1 + 10 4) denotes the log-CP10K ceiling and ¯δnz averages the update for each gene over cells expressing it in that lineage. After clipping, genes are rescaled toward their target means and renormalized to log-CP10K. Two transport branches apply the atlas-guided maturation shift either before or after this covariance update. 
+
+T2. Spatial Morphogenesis. For each spatial task, a 3D coordinate scaffold Rtgt is constructed from official stages and held fixed during refinement of Tθ and πR. On T2 Embryo, Tθ partitions donors via joint SVD into four expression groups, adjusts counts within each group, and synchronizes global gene means. On T2 Heart, w up-weights mature donors under per-lineage retention quotas, and Tθ advances linear CP10K counts with a two-stage maturation rate. Both tasks optimize πR by one-to-one linear assignment, where B spans all sites in each of ten embryo sweeps and one local spatial block per sweep across twenty heart sweeps, solving 
+
+π∗ ∈ arg min 
+
+> π∈S B
+
+∑︂ i∈B(︂ 
+
+∥˜eπ(i) − ˆei∥22 + γsp ∥˜rπ(i) − ri∥22)︂ , (5) where SB is the set of permutations of B, matching donor embeddings ˜e to site targets ˆe while γsp 
+
+penalizes displacement from current positions ˜r to target coordinates r.
+
+T3. Genetic Perturbation Response. Deleting Ctnnb1 in mesodermal progenitors disrupts canon-ical Wnt signaling in the second heart field, impairing progenitor expansion and cardiac looping [89–92]. On T3, we use only official competition datasets together with published Wnt and car-diogenesis gene sets. First, w harmonizes cell-type labels across stages, filters technical artifacts, mixes stages and known knockouts to represent developmental arrest, and imputes sparse MERFISH counts from nearby cells of the same lineage where available. Next, Tθ scales linear counts before log-CP10K normalization in targeted lineages as 
+
+ˆxKO  
+
+> i
+
+= log (︂ 1 + CP10K (︁ carrest  
+
+> i
+
+⊙ f ωcomp (i))︁)︂ , μtarget = [ μarrest + η d bio ]+. (6) Here ωcomp (i) marks putative Mesp1 -lineage cells, and f ∈ [0 .35 , 3.00] G is fitted so that mean log expression in that compartment moves toward μtarget . The direction dbio combines cross-knockout effects, wild-type MERFISH and scRNA-seq gene associations, and Wnt/maturation priors. Predicted cells are drawn from a mixture of three models spanning distinct prior strengths η, including η = 0 ,with coordinates sampled without replacement from the E8.75 wild-type embryo. 
+
+## 4 Experiments 
+
+4.1 Experimental Setup Autonomous Execution Protocol. We track a single locked recursive self-improvement run from Starter through two checkpoints to Final using the Antigravity Autonomous Coding Agent with 5181.81 184.30 190.80 191.62 Composite           
+
+> 0246
+> Gain over Starter, points Starter Cycle 1 Cycle 2 Final
+> T2 heart +6.29
+> T1 RNA +4.48
+> T3 KO +1.94
+> T2 embryo +0.50
+> (a) Local gains across refinement cycles
+> Cycle 1 Trial Final Failed refit checks Gain over Starter, points
+> 02468
+> T1 RNA
+> Maturation Rank 120 Masked flow
+> Taper
+> T2 embryo
+> Smoothing 6 groups 6 + sync
+> 4 + sync
+> T2 heart
+> Rate Hybrid tilt Global tilt
+> Quotas
+> T3 KO
+> Align labels No E9.5 Stage mix
+> Local fill
+> (b) Candidate models from Starter to Final
+
+Figure 2: Local five-seed validation gains over Starter across T1, T2 Embryo, T2 Heart, and T3 (n = 5 ). (a) Mean trajectories with heart-crop composite below each checkpoint, where shading marks the final T1 update. (b) Representative candidates, where checkmarks denote retained models and the cross denotes a refit failure. Gemini 4 Neon ( gemini-4-neon-xhigh ). Before launch, the policy, toolset, and evaluator were fixed, and all candidate generation, verification, and promotion ran autonomously without human intervention. Trajectories, prompts, and code histories are archived locally and available upon request. Under identical five-seed draws and splits, the Verifier compares each candidate against its parent and Starter, depth-matching T2 Heart and T3. On T3, leave-one-knockout validation averages the two Gata4 replicates before equal weighting with Mab21l2 . Submitted cell counts follow challenge specifications and are unscored. 
+
+Data Sources and Preprocessing. Every predicted cell comes strictly from official training and Phase 3 opt-in validation datasets [20, 21], with no external cells injected. Under competition rules, three public mouse cardiac scRNA-seq datasets, GSE193346 [93], GSE230531 [94], and GSE109247 
+
+[95] compiled in GSE150817 [96], were filtered before analysis to remove every held-out stage and exclusion window and were used only to calibrate gene-level cardiac maturation trends. External reference cells for T1 were annotated by a classifier trained solely on official E9.5 training and Phase 3 opt-in E10.5 data. T2 Embryo and T3 relied exclusively on official datasets, with published cardiac Wnt literature guiding the T3 prior [89–92]. 
+
+4.2 Iterative Refinement Dynamics and Decision Analysis 
+
+Figure 2 tracks five-seed local progression across T1, T2 Embryo, T2 Heart, and T3 over the autonomous run, which completed in 6.6 hours across 407 steps. The local composite rose by 5.4% from 181.81 to 191.62, with gains on every task and the largest increases on the two cardiac tasks, including an 8.8% gain on whole-heart extrapolation. Once the spatial and knockout models passed both checks, Cell-RSI held them fixed and continued refining T1. 
+
+What Drove the Verified Gains. On T1, the agent calibrated cardiac maturation directions from the filtered reference atlases, added coupled flow matching restricted to expressed genes, and tapered high-index SVD components with residual gene-mean correction, raising the five-seed mean by 7.4% (+4.48). On T2 Embryo, adjusting six clusters independently lowered accuracy, and synchronizing global gene means reversed the drop. Using four germ-layer groups on the fixed scaffold gained 0.7% (+0.50). On T3, harmonizing cell-type labels across stages and imputing sparse MERFISH counts from same-lineage neighbors outperformed stage mixing alone, adding 3.2% (+1.94). 
+
+Why Biological Verification Matters. The 3D heart trajectory in Figure 2b shows how biological checks change model selection. Global maturity weighting gave the largest local heart-crop gain (13.9%) by tracking late-stage expression shifts. After refitting to E12.5, this unconstrained rule over-sampled non-myocyte donors, dropping the cardiomyocyte proportion to 23.4% and pushing total variance below the 575 threshold. The Verifier and Monitor rejected the candidate and logged the failure, prompting the Executor to adopt lineage-stratified donor quotas. That rule kept cardiomyocytes at 43.3% and variance at 581.2 with an 11.5% local gain (+6.29). 6Table 1: Phase 3 Agent Track test-set results of Team MR-CAS under Eq. (1), where ST1 =0.25 DES + 0 .25 DCS + 0 .30 MMD + 0 .20 CSS , ST2 = 0 .25[0 .5(DES + DCS) + 0 .6 MMD + 0.4 CSS + (1 /3)(SDD + ODS + TSR) + NFS] , and ST3 = 0 .30 DES + 0 .25 DCS + 0 .25 PSS + 0.20(0 .6 MMD + 0 .4 CSS) .
+
+Gene expr. Cell state Spatial org. Nbr. KO Cell-RSI DES DCS MMD CSS SDD ODS TSR NFS PSS Score T1 Cardiac 75.75 85.51 85.20 82.55 – – – – – 82.38 
+
+T2 Embryo 66.90 73.24 79.82 69.47 98.01 100.00 100.00 81.47 – 81.64 
+
+T2 Heart 68.66 74.48 75.34 81.62 90.05 50.95 100.00 78.69 – 77.11 
+
+T3 Ctnnb1 67.52 75.05 64.74 70.24 – – – – 96.67 76.57 
+
+Weighted composite 238.34 Tnnt2 Myh7                
+
+> Both 52.11%
+> Pecam1 Cdh5
+> Both 60.53%
+> Postn Wt1
+> Both 6.56%
+> Hand2 Isl1
+> Both 19.28%
+> First gene only Second gene only Both genes Neither
+> (a) Marker co-detection in individual cells predicted at E12.5
+> Cardiomyocytes Endothelium Epi. / mesench. SHF progenitors Blood / immune
+> Lineage Starter predictions
+> 1,087 1,519 1,509 442 561
+> Tnnt2 Myh7 Myl7 Pecam1 Cdh5 Postn Wt1 Hand2 Isl1 Hba-a1
+> Cells
+> Final predictions
+> 1,073 1,550 1,451 483 561
+> Tnnt2 Myh7 Myl7 Pecam1 Cdh5 Postn Wt1 Hand2 Isl1 Hba-a1
+> Cells
+> Detection
+> 10% 50% 90%
+> Mean log1p
+> 02.60 5.20
+> (b) Predicted cell counts and marker expression by lineage at E12.5
+
+Figure 3: T1 Final E12.5 cardiac prediction (5,118 cells). (a) t-SNE with marker co-detection among expressing cells. (b) Lineage counts and markers, where dot area denotes detection rate, color denotes mean log(1 + CP10K) , and SHF is second heart field. 
+
+4.3 Phase 3 Test-Set Evaluation 
+
+Table 1 reports the Phase 3 Agent Track test-set leaderboard results of Team MR-CAS, which ranked first overall with a weighted composite score of 238.34 under Eq. (1) [20]. Both spatial tasks reached 100.00 on tissue scale but diverged on occupancy, scoring 100.00 on embryo and 50.95 on heart. On T3, perturbation severity reached 96.67, and cell-state distribution scored 64.74. Tissue scale and mean perturbation amplitude can miss errors in local cell placement and cellular heterogeneity, so multi-metric monitoring is necessary. 
+
+4.4 Agent-Discovered Biological and Spatial Insights T1. Sharpening lineage boundaries in cardiac transcriptomes. In the predicted E12.5 heart, Cell-RSI kept distinct cellular states separate (Figure 3a). Canonical endothelial markers Pecam1 and Cdh5 
+
+co-occurred in 60.53% of expressing cells, but epicardial Wt1 and mesenchymal Postn co-occurred in only 6.56% despite both being abundant in the epicardial–mesenchymal compartment. Under identical lineage weights (Figure 3b), whole-heart mean Postn expression stayed nearly constant (0.71 to 0.69). Within Pecam1 +Cdh5 + endothelial cells, Cell-RSI lowered ectopic Postn from 0.83 to 0.44 and raised it in non-endothelial cells from 0.69 to 0.75, tightening lineage boundaries with little change in lineage proportions. 700.5 11.5 2                        
+
+> −200 0200
+> Mean log expression Position along the X axis, units Mesoderm Epiblast Endoderm
+> Starter Final ± SE
+> (a) Embryonic marker profiles at E7.75
+> Myl7 +Pecam1 +Tbx18 +
+> Enrichment (fold)
+> Cardiomyocyte
+> k = 5
+> 1.95
+> k = 15
+> 1.81
+> k = 50
+> 1.58
+> k = 100
+> 1.43
+> k = 200
+> 1.29 Endocardial 3.08 2.71 2.17 1.87 1.57 Epicardial 2.49 2.23 1.83 1.61 1.40 None 3.34 2.78 2.04 1.68 1.41
+> (b) Cardiac neighborhoods at E12.5
+
+Figure 4: T2 Final spatial predictions. (a) Nine X-bin means of 5,000 E7.75 cells (167–737/bin, ±1SE). (b) 100-unit XY slice (3,435 cells) and 3D k-NN enrichment (25,179 cells, k = 15 boxed). Tbx5 + Tbx1 − Tbx1 + Tbx5 −       
+
+> 010 20 30 40 50
+> Wnt2 Wnt3a Wnt5a Fgf8 Fgf10
+> Predicted detection rate (%)
+> (a) Wnt and Fgf detection by Tbx status
+> Gene detection rate 0% 80%
+> 0123
+> ≥4
+> Erbb4 Tbx5 Hand2 Mef2c Wnt2 Sfrp5 Tbx2 Daam1 Fgf10 Fgf8 Isl1 Rspo3 Pitx2 Wnt5a Osr1 Tbx3 Aldh1a2 Wnt3a Sfrp1 Bmp4 Tbx1 Foxf1
+> (b) Wnt and second heart field gene expression
+
+Figure 5: T3 Final E8.75 Ctnnb1 knockout prediction (7,449 cells). (a) Wnt/Fgf detection in 733 
+
+Tbx5 +Tbx1 − and 1,318 Tbx1 +Tbx5 − cells. (b) 22 Wnt/SHF genes by cardiac marker count. 
+
+T2. Embryonic axis polarity and 3D cardiac microdomains. On T2 Embryo, synchronizing global gene means across four germ-layer groups recovered the opposing spatial polarity of mesoderm and epiblast programs across the E7.75 embryo (Figure 4a). On T2 Heart, block-local assignment organized predicted E12.5 cells into coherent anatomical neighborhoods. At k = 15 , same-lineage enrichment reached 1.81 × for cardiomyocytes, 2.71 × for endocardial cells, and 2.23 × for epicardial cells relative to whole-heart frequencies. This enrichment persisted from k = 5 to k = 200 
+
+(Figure 4b), consistent with layered myocardial, endocardial, and epicardial organization. 
+
+T3. Lineage-selective disruption under mesodermal Ctnnb1 deletion. In the predicted E8.75 mesodermal Ctnnb1 knockout, Cell-RSI separated two cardiac progenitor states marked by Tbx5 and 
+
+Tbx1 (Figure 5a). Among mutually exclusive cells, Wnt2 appeared in 48.84% of Tbx5 +Tbx1 − cells and 5.61% of Tbx1 +Tbx5 − cells. Fgf8 showed the reverse pattern at 6.41% and 28.68%. Stratifying all 7,449 cells by six contractile markers ( Myl7 , Ttn , Csrp3 , Nppa , Nppb , and Bmp10 ) showed that among cells with at least four markers ( n = 282 ), 51.06% expressed Tbx5 and 3.55% expressed 
+
+Tbx1 , compared with 6.05% and 20.32% among marker-negative cells (Figure 5b). This matches the known effect of mesodermal Ctnnb1 deletion [89–92]. Loss of canonical Wnt/ β-catenin signaling selectively impairs Tbx1 +/Fgf8 + second heart field deployment into cardiomyocytes while leaving 
+
+Tbx5 +/Wnt2 + first heart field differentiation relatively intact. 
+
+## 5 Conclusion and Future Work 
+
+We developed Cell-RSI to automate iterative refinement of developmental models across cardiac transcriptomes, 3D morphogenesis, and genetic perturbations. Across all four tasks, Cell-RSI consistently outperformed starting baselines by pairing matched-seed validation with post-refit biological checks. Feeding failure diagnostics back into subsequent edits filtered out invalid updates and recovered coherent lineage boundaries, 3D architecture, and perturbation-selective programs. Future work will extend Cell-RSI by integrating chromatin and lineage-tracing priors into hypothesis generation and verification, alongside cross-task memory in the Monitor . These structural improve-ments will generalize the framework to broader developmental settings, helping agents propose testable hypotheses and uncover developmental rules in organogenesis, lineage specification, and combinatorial perturbations. 8Acknowledgments 
+
+We acknowledge the Virtual Embryo Challenge [19, 20] and its organizers for maintaining the evaluation server, and we credit Dr. Qingquan Zhang, Dr. Neil Chi, and Dr. Neil Chi’s group at the University of California, San Diego (UCSD) for generating the datasets [21]. The competition datasets are used in this work with prior approval from Dr. Neil Chi and the data-generating team. 
+
+## References 
+
+[1] Blanca Pijuan-Sala, Jonathan A. Griffiths, Carolina Guibentif, Tom W. Hiscock, Wajid Jawaid, Fernando J. Calero-Nieto, et al. A single-cell molecular map of mouse gastrulation and early organogenesis. Nature , 566(7745):490–495, 2019. [2] Junyue Cao, Malte Spielmann, Xiaojie Qiu, Xingfan Huang, Daniel M. Ibrahim, Andrew J. Hill, et al. The single-cell transcriptional landscape of mammalian organogenesis. Nature , 566 (7745):496–502, 2019. [3] Chengxiang Qiu, Beth K. Martin, Ian C. Welsh, Riza M. Daza, Truc-Mai Le, Xingfan Huang, et al. A single-cell time-lapse of mouse prenatal development from gastrula to birth. Nature ,626(8001):1084–1093, 2024. [4] Kok Hao Chen, Alistair N. Boettiger, Jeffrey R. Moffitt, Siyuan Wang, and Xiaowei Zhuang. Spatially resolved, highly multiplexed RNA profiling in single cells. Science , 348(6233): aaa6090, 2015. [5] Jeffrey A. Farrell, Yiqun Wang, Samantha J. Riesenfeld, Karthik Shekhar, Aviv Regev, and Alexander F. Schier. Single-cell reconstruction of developmental trajectories during zebrafish embryogenesis. Science , 360(6392):eaar3131, 2018. [6] Daniel E. Wagner, Caleb Weinreb, Zach M. Collins, James A. Briggs, Sean G. Megason, and Allon M. Klein. Single-cell mapping of gene expression landscapes and lineage in the zebrafish embryo. Science , 360(6392):981–987, 2018. [7] T. Lohoff, S. Ghazanfar, A. Missarova, N. Koulena, N. Pierson, J. A. Griffiths, et al. Inte-gration of spatial and single-cell transcriptomic data elucidates mouse organogenesis. Nature Biotechnology , 40(1):74–85, 2022. [8] Ao Chen, Sha Liao, Mengnan Cheng, Kailong Ma, Liang Wu, Yiwei Lai, et al. Spatiotemporal transcriptomic atlas of mouse organogenesis using DNA nanoball-patterned arrays. Cell , 185 (10):1777–1792.e21, 2022. [9] Xiaojie Qiu, Daniel Y. Zhu, Yifan Lu, Jiajun Yao, Zehua Jing, Kyung Hoi Min, et al. Spa-tiotemporal modeling of molecular holograms. Cell , 187(26):7351–7373.e61, 2024. Erratum available. [10] Bernardino Romera-Paredes, Mohammadamin Barekatain, Alexander Novikov, Matej Balog, M. Pawan Kumar, Emilien Dupont, et al. Mathematical discoveries from program search with large language models. Nature , 625(7995):468–475, 2024. [11] Alexander Novikov, Ngân V˜ u, Marvin Eisenberger, Emilien Dupont, Po-Sen Huang, Adam Zsolt Wagner, et al. AlphaEvolve: A coding agent for scientific and algorithmic discovery. arXiv preprint arXiv:2506.13131 , 2025. [12] Chris Lu, Cong Lu, Robert Tjarko Lange, Jakob Foerster, Jeff Clune, and David Ha. The AI scientist: Towards fully automated open-ended scientific discovery. arXiv preprint arXiv:2408.06292 , 2024. [13] Zhengyao Jiang, Dominik Schmidt, Dhruv Srikanth, Dixing Xu, Ian Kaplan, Deniss Ja-cenko, and Yuxiang Wu. AIDE: AI-driven exploration in the space of code. arXiv preprint arXiv:2502.13138 , 2025. 9[14] Geoffrey Schiebinger, Jian Shu, Marcin Tabaka, Brian Cleary, Vidya Subramanian, Aryeh Solomon, et al. Optimal-transport analysis of single-cell gene expression identifies developmen-tal trajectories in reprogramming. Cell , 176(4):928–943.e22, 2019. Erratum available. [15] Alexander Tong, Jessie Huang, Guy Wolf, David van Dijk, and Smita Krishnaswamy. Trajecto-ryNet: A dynamic optimal transport network for modeling cellular dynamics. In International Conference on Machine Learning , pages 9526–9536, 2020. [16] Dominik Klein, Giovanni Palla, Marius Lange, Michal Klein, Zoe Piran, Manuel Gander, et al. Mapping cells through time and space with moscot. Nature , 638(8052):1065–1075, 2025. [17] Charlotte Bunne, Stefan G. Stark, Gabriele Gut, Jacobo Sarabia del Castillo, Mitch Levesque, Kjong-Van Lehmann, et al. Learning single-cell perturbation responses using neural optimal transport. Nature Methods , 20(11):1759–1768, 2023. Author Correction available. [18] Yusuf Roohani, Kexin Huang, and Jure Leskovec. Predicting transcriptional outcomes of novel multigene perturbations with GEARS. Nature Biotechnology , 42(6):927–935, 2024. [19] Natalie Cao, Yifan Lu, and Xiaojie Qiu. Towards predictive virtual embryos with genomics and AI. Nature Methods , 23(9):1666–1670, 2026. [20] Jiayuan Ding, Yifan Lu, Qingquan Zhang, Zehua Zeng, Weize Xu, Nic Fishman, You He, Siyu He, Le Song, Eric Xing, James Zou, Emily Fox, Marinka Zitnik, Neil Chi, and Xiaojie Qiu. The Virtual Embryo Challenge: Generative modeling of embryogenesis across space, scale and time. NeurIPS 2026 Competition Track, 2026. [21] Qingquan Zhang, Yifan Lu, Haowen Zhou, Dingcheng Yi, Elie N. Farah, Mengchen Wang, Fugui Zhu, Shaina Tran, Qixuan Ma, Junfei Xiong, Chen Yu Li, David Ellison, Sylvia Evans, Xiaojie Qiu, and Neil C. Chi. 4D spatiotemporal multiomic analyses reveal morphogenetic mechanisms forming the early mammalian heart. bioRxiv , 2026. [22] Xiaojie Qiu, Qi Mao, Ying Tang, Li Wang, Raghav Chawla, Hannah A. Pliner, and Cole Trapnell. Reversed graph embedding resolves complex single-cell trajectories. Nature Methods ,14(10):979–982, 2017. [23] Romain Lopez, Jeffrey Regier, Michael B. Cole, Michael I. Jordan, and Nir Yosef. Deep generative modeling for single-cell transcriptomics. Nature Methods , 15(12):1053–1058, 2018. [24] Tim Stuart, Andrew Butler, Paul Hoffman, Christoph Hafemeister, Efthymia Papalexi, William M. Mauck, et al. Comprehensive integration of single-cell data. Cell , 177(7):1888– 1902.e21, 2019. [25] Gioele La Manno, Ruslan Soldatov, Amit Zeisel, Emelie Braun, Hannah Hochgerner, Viktor Petukhov, et al. RNA velocity of single cells. Nature , 560(7719):494–498, 2018. [26] Volker Bergen, Marius Lange, Stefan Peidli, F. Alexander Wolf, and Fabian J. Theis. Generaliz-ing RNA velocity to transient cell states through dynamical modeling. Nature Biotechnology ,38(12):1408–1414, 2020. [27] Qi Qiu, Peng Hu, Xiaojie Qiu, Kiya W. Govek, Pablo G. Cámara, and Hao Wu. Massively parallel and time-resolved RNA sequencing in single cells with scNT-seq. Nature Methods , 17 (10):991–1001, 2020. [28] Jingyi Ren, Haowen Zhou, Hu Zeng, Connie Kangni Wang, Jiahao Huang, Xiaojie Qiu, et al. Spatiotemporally resolved transcriptomics reveals the subcellular RNA kinetic landscape. Nature Methods , 20(5):695–705, 2023. [29] Xiaojie Qiu, Arman Rahimzamani, Li Wang, Bingcheng Ren, Qi Mao, Timothy Durham, et al. Inferring causal gene regulatory networks from coupled single-cell expression dynamics using Scribe. Cell Systems , 10(3):265–274.e11, 2020. [30] Xiaojie Qiu, Yan Zhang, Jorge D. Martin-Rufino, Chen Weng, Shayan Hosseinzadeh, Dian Yang, et al. Mapping transcriptomic vector fields of single cells. Cell , 185(4):690–711.e45, 2022. 10 [31] Zehua Zeng, Sichao Yu, Ke Ni, Yan Zhang, Ukyeon Shin, Cinlong Huang, et al. Predictive modeling of single-cell transcriptomic dynamics with Dynamo. Nature Protocols , 2026. [32] Marius Lange, Volker Bergen, Michal Klein, Manu Setty, Bernhard Reuter, Mostafa Bakhti, et al. CellRank for directed single-cell fate mapping. Nature Methods , 19(2):159–170, 2022. [33] Philipp Weiler, Marius Lange, Michal Klein, Dana Pe’er, and Fabian Theis. CellRank 2: unified fate mapping in multiview single-cell data. Nature Methods , 21(7):1196–1205, 2024. [34] Marco Cuturi. Sinkhorn distances: Lightspeed computation of optimal transport. In Advances in Neural Information Processing Systems , pages 2292–2300, 2013. [35] Gabriel Peyré and Marco Cuturi. Computational optimal transport with applications to data sciences. Foundations and Trends in Machine Learning , 11(5–6):355–607, 2019. [36] Lénaïc Chizat, Gabriel Peyré, Bernhard Schmitzer, and François-Xavier Vialard. Scaling algorithms for unbalanced optimal transport problems. Mathematics of Computation , 87(314): 2563–2609, 2018. [37] Michael S. Albergo and Eric Vanden-Eijnden. Building normalizing flows with stochastic interpolants. In International Conference on Learning Representations , 2023. [38] Xingchao Liu, Chengyue Gong, and Qiang Liu. Flow straight and fast: Learning to generate and transfer data with rectified flow. In International Conference on Learning Representations ,2023. [39] Yaron Lipman, Ricky T. Q. Chen, Heli Ben-Hamu, Maximilian Nickel, and Matt Le. Flow matching for generative modeling. In International Conference on Learning Representations ,2023. [40] Grace Hui Ting Yeo, Sachit D. Saksena, and David K. Gifford. Generative modeling of single-cell time series with PRESCIENT enables prediction of cell trajectories with interventions. 
+
+Nature Communications , 12(1):3222, 2021. [41] Guillaume Huguet, Daniel Sumner Magruder, Alexander Tong, Oluwadamilola Fasina, Manik Kuchroo, Guy Wolf, and Smita Krishnaswamy. Manifold interpolating optimal-transport flows for trajectory inference. In Advances in Neural Information Processing Systems , pages 29705–29718, 2022. [42] Alexander Tong, Kilian Fatras, Nikolay Malkin, Guillaume Huguet, Yanlei Zhang, Jarrid Rector-Brooks, Guy Wolf, and Yoshua Bengio. Improving and generalizing flow-based generative models with minibatch optimal transport. Transactions on Machine Learning Research , 2024. [43] Mor Nitzan, Nikos Karaiskos, Nir Friedman, and Nikolaus Rajewsky. Gene expression cartog-raphy. Nature , 576(7785):132–137, 2019. [44] Tommaso Biancalani, Gabriele Scalia, Lorenzo Buffoni, Raghav Avasthi, Ziqing Lu, Aman Sanger, et al. Deep learning and alignment of spatially resolved single-cell transcriptomes with Tangram. Nature Methods , 18(11):1352–1362, 2021. [45] Ron Zeira, Max Land, Alexander Strzalkowski, and Benjamin J. Raphael. Alignment and integration of spatial transcriptomics data. Nature Methods , 19(5):567–575, 2022. [46] Atray Dixit, Oren Parnas, Biyu Li, Jenny Chen, Charles P. Fulco, Livnat Jerby-Arnon, et al. Perturb-Seq: Dissecting molecular circuits with scalable single-cell RNA profiling of pooled genetic screens. Cell , 167(7):1853–1866.e17, 2016. [47] Thomas M. Norman, Max A. Horlbeck, Joseph M. Replogle, Alex Y. Ge, Albert Xu, Marco Jost, Luke A. Gilbert, and Jonathan S. Weissman. Exploring genetic interaction manifolds constructed from rich single-cell phenotypes. Science , 365(6455):786–793, 2019. [48] Mohammad Lotfollahi, F. Alexander Wolf, and Fabian J. Theis. scGen predicts single-cell perturbation responses. Nature Methods , 16(8):715–721, 2019. 11 [49] Mohammad Lotfollahi, Anna Klimovskaia Susmelj, Carlo De Donno, Leon Hetzel, Yuge Ji, Ignacio L. Ibarra, et al. Predicting cellular responses to complex perturbations in high-throughput screens. Molecular Systems Biology , 19(6):e11517, 2023. [50] Kenji Kamimoto, Blerta Stringa, Christy M. Hoffmann, Kunal Jindal, Lilianna Solnica-Krezel, and Samantha A. Morris. Dissecting cell identity via network inference and in silico gene perturbation. Nature , 614(7949):742–751, 2023. [51] Christina V. Theodoris, Ling Xiao, Anant Chopra, Mark D. Chaffin, Zeina R. Al Sayed, Matthew C. Hill, et al. Transfer learning enables predictions in network biology. Nature , 618 (7965):616–624, 2023. [52] Haotian Cui, Chloe Wang, Hassaan Maan, Kuan Pang, Fengning Luo, Nan Duan, and Bo Wang. scGPT: toward building a foundation model for single-cell multi-omics using generative AI. 
+
+Nature Methods , 21(8):1470–1480, 2024. [53] Minsheng Hao, Jing Gong, Xin Zeng, Chiming Liu, Yucheng Guo, Xingyi Cheng, et al. Large-scale foundation model on single-cell transcriptomics. Nature Methods , 21(8):1481–1491, 2024. [54] Charlotte Bunne, Yusuf Roohani, Yanay Rosen, Ankit Gupta, Xikun Zhang, Marcel Roed, et al. How to build the virtual cell with artificial intelligence: Priorities and opportunities. Cell , 187 (25):7045–7063, 2024. [55] Alejandro Tejada-Lapuerta, Anna C. Schaar, Robert Gutgesell, Giovanni Palla, Lennard Halle, Mariia Minaeva, et al. Nicheformer: a foundation model for single-cell and spatial omics. 
+
+Nature Methods , 22(12):2525–2538, 2025. [56] John Jumper, Richard Evans, Alexander Pritzel, Tim Green, Michael Figurnov, Olaf Ron-neberger, et al. Highly accurate protein structure prediction with AlphaFold. Nature , 596(7873): 583–589, 2021. [57] Hanchen Wang, Tianfan Fu, Yuanqi Du, Wenhao Gao, Kexin Huang, Ziming Liu, et al. Scientific discovery in the age of artificial intelligence. Nature , 620(7972):47–60, 2023. Publisher Correction available. [58] Amil Merchant, Simon Batzner, Samuel S. Schoenholz, Muratahan Aykol, Gowoon Cheon, and Ekin Dogus Cubuk. Scaling deep learning for materials discovery. Nature , 624(7990):80–85, 2023. [59] Nathan J. Szymanski, Bernardus Rendy, Yuxing Fei, Rishi E. Kumar, Tanjin He, David Milsted, et al. An autonomous laboratory for the accelerated synthesis of inorganic materials. Nature ,624(7990):86–91, 2023. Author Correction available. [60] Daniil A. Boiko, Robert MacKnight, Ben Kline, and Gabe Gomes. Autonomous chemical research with large language models. Nature , 624(7992):570–578, 2023. [61] Andres M. Bran, Sam Cox, Oliver Schilter, Carlo Baldassari, Andrew D. White, and Philippe Schwaller. Augmenting large language models with chemistry tools. Nature Machine Intelli-gence , 6(5):525–535, 2024. [62] Kyle Swanson, Wesley Wu, Nash L. Bulaong, John E. Pak, and James Zou. The Virtual Lab of AI agents designs new SARS-CoV-2 nanobodies. Nature , 646(8085):716–723, 2025. [63] Jürgen Schmidhuber. Gödel machines: Fully self-referential optimal universal self-improvers. In Artificial General Intelligence , pages 199–226. Springer, 2007. [64] Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak Shafran, Karthik Narasimhan, and Yuan Cao. ReAct: Synergizing reasoning and acting in language models. In International Conference on Learning Representations , 2023. [65] Noah Shinn, Federico Cassano, Ashwin Gopinath, Karthik Narasimhan, and Shunyu Yao. Re-flexion: Language agents with verbal reinforcement learning. In Advances in Neural Information Processing Systems , pages 8634–8652, 2023. 12 [66] Aman Madaan, Niket Tandon, Prakhar Gupta, Skyler Hallinan, Luyu Gao, Sarah Wiegreffe, et al. Self-Refine: Iterative refinement with self-feedback. In Advances in Neural Information Processing Systems , pages 46534–46594, 2023. [67] Eric Zelikman, Eliana Lorch, Lester Mackey, and Adam Tauman Kalai. Self-taught optimizer (STOP): Recursively self-improving code generation. In Conference on Language Modeling ,2024. [68] Mert Yüksekgönül, Federico Bianchi, Joseph Boen, Sheng Liu, Pan Lu, Zhi Huang, Carlos Guestrin, and James Zou. Optimizing generative AI by backpropagating language model feedback. Nature , 639(8055):609–616, 2025. [69] Shengran Hu, Cong Lu, and Jeff Clune. Automated design of agentic systems. In International Conference on Learning Representations , 2025. [70] Xunjian Yin, Xinyi Wang, Liangming Pan, Li Lin, Xiaojun Wan, and William Yang Wang. Gödel Agent: A self-referential agent framework for recursively self-improvement. In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics , pages 27890–27913, 2025. [71] Jenny Zhang, Shengran Hu, Cong Lu, Robert Tjarko Lange, and Jeff Clune. Darwin Gödel Machine: Open-ended evolution of self-improving agents. In International Conference on Learning Representations , 2026. [72] Dhruv Srikanth, Bingchen Zhao, Dixing Xu, Yuxiang Wu, and Zhengyao Jiang. Recursive self-improvement of AI research agents. arXiv preprint arXiv:2609.26457 , 2026. [73] Qian Huang, Jian Vora, Percy Liang, and Jure Leskovec. MLAgentBench: Evaluating language agents on machine learning experimentation. In International Conference on Machine Learning ,pages 20271–20309, 2024. [74] John Yang, Carlos E. Jimenez, Alexander Wettig, Kilian Lieret, Shunyu Yao, Karthik Narasimhan, and Ofir Press. SWE-agent: Agent-computer interfaces enable automated software engineering. In Advances in Neural Information Processing Systems , pages 50528–50652, 2024. [75] Yutaro Yamada, Robert Tjarko Lange, Cong Lu, Shengran Hu, Chris Lu, Jakob Foerster, Jeff Clune, and David Ha. The AI scientist-v2: Workshop-level automated scientific discovery via agentic tree search. arXiv preprint arXiv:2504.08066 , 2025. [76] Cynthia Dwork, Vitaly Feldman, Moritz Hardt, Toniann Pitassi, Omer Reingold, and Aaron Roth. The reusable holdout: Preserving validity in adaptive data analysis. Science , 349(6248): 636–638, 2015. [77] Yang Liu, Qianqian Xu, Peisong Wen, Siran Dai, and Qingming Huang. From perception to simulation: A survey of physics-guided video representation learning. Preprints.org , 2026. Preprint 202612.1242.v1. [78] Yang Liu, Xilin Zhao, Peisong Wen, Siran Dai, and Qingming Huang. Bootstrapping physics-grounded video generation through VLM-guided iterative self-refinement. arXiv preprint arXiv:2511.20280 , 2025. [79] Nikita Karaev, Ignacio Rocco, Benjamin Graham, Natalia Neverova, Andrea Vedaldi, and Christian Rupprecht. CoTracker: It is better to track together. In European Conference on Computer Vision , pages 18–35, 2024. [80] Adrien Bardes, Quentin Garrido, Jean Ponce, Xinlei Chen, Michael Rabbat, Yann LeCun, Mahmoud Assran, and Nicolas Ballas. Revisiting feature prediction for learning visual repre-sentations from video. Transactions on Machine Learning Research , 2024. [81] Yang Liu, Qianqian Xu, Peisong Wen, Siran Dai, and Qingming Huang. Not all pairs are equal: Hierarchical learning for average-precision-oriented video retrieval. In Proceedings of the 32nd ACM International Conference on Multimedia , pages 3828–3837, 2024. 13 [82] Yang Liu, Qianqian Xu, Peisong Wen, Siran Dai, and Qingming Huang. When the future becomes the past: Taming temporal correspondence for self-supervised video representation learning. In IEEE/CVF Conference on Computer Vision and Pattern Recognition , pages 24033– 24044, 2025. [83] Yang Liu, Qianqian Xu, Peisong Wen, Siran Dai, and Qingming Huang. Variation-aware temporal correspondence for self-supervised video representation learning. IEEE Transactions on Pattern Analysis and Machine Intelligence , pages 1–18, 2026. [84] Mark-Anthony Bray, Shantanu Singh, Han Han, Chadwick T. Davis, Blake Borgeson, Cathy Hartland, et al. Cell Painting, a high-content image-based assay for morphological profiling using multiplexed fluorescent dyes. Nature Protocols , 11(9):1757–1774, 2016. [85] Juan C. Caicedo, Sam Cooper, Florian Heigwer, Scott Warchal, Peng Qiu, Csaba Molnar, et al. Data-analysis strategies for image-based cell profiling. Nature Methods , 14(9):849–863, 2017. [86] Srinivas Niranj Chandrasekaran, Beth A. Cimini, Amy Goodale, Lisa Miller, Maria Kost-Alimova, Nasim Jamali, et al. Three million images and morphological profiles of cells treated with matched chemical and genetic perturbations. Nature Methods , 21(6):1114–1121, 2024. [87] Maxime Oquab, Timothée Darcet, Théo Moutakanni, Huy V. Vo, Marc Szafraniec, Vasil Khalidov, et al. DINOv2: Learning robust visual features without supervision. Transactions on Machine Learning Research , 2024. [88] Siran Dai, Qianqian Xu, Peisong Wen, Yang Liu, and Qingming Huang. Self-supervised representation learning with local aggregation for image-based profiling. arXiv preprint arXiv:2506.14265 , 2025. [89] Alexandra Klaus, Yumiko Saga, Makoto M. Taketo, Eldad Tzahor, and Walter Birchmeier. Distinct roles of Wnt/ β-catenin and Bmp signaling during early cardiogenesis. Proceedings of the National Academy of Sciences , 104(47):18531–18536, 2007. [90] Lizhu Lin, Li Cui, Wenlai Zhou, Daniel Dufort, Xiaoxue Zhang, Chen-Leng Cai, et al. β-catenin directly regulates Islet1 expression in cardiovascular progenitors and is required for multiple aspects of cardiogenesis. Proceedings of the National Academy of Sciences , 104(22):9313–9318, 2007. [91] Chulan Kwon, Joshua Arnold, Edward C. Hsiao, Makoto M. Taketo, Bruce R. Conklin, and Deepak Srivastava. Canonical Wnt signaling is a positive regulator of mammalian cardiac progenitors. Proceedings of the National Academy of Sciences , 104(26):10894–10899, 2007. [92] Alexandra Klaus, Marion Müller, Herbert Schulz, Yumiko Saga, James F. Martin, and Walter Birchmeier. Wnt/ β-catenin and Bmp signals control distinct sets of transcription factors in cardiac progenitor cells. Proceedings of the National Academy of Sciences , 109(27):10921– 10926, 2012. [93] Wei Feng, Abha Bais, Haoting He, Cassandra Rios, Shan Jiang, Juan Xu, et al. Single-cell transcriptomic analysis identifies murine heart molecular features at embryonic and neonatal stages. Nature Communications , 13(1):7960, 2022. [94] Huiying Ren, Xiaolin Zhou, Jun Yang, Kun Kou, Tangting Chen, Zhaoli Pu, et al. Single-cell RNA sequencing of murine hearts for studying the development of the cardiac conduction system. Scientific Data , 10(1):577, 2023. [95] Florian Wünnemann, Asaf Ta-Shma, Christoph Preuss, Severine Leclerc, Patrick Piet van Vliet, Andrea Oneglia, et al. Loss of ADAMTS19 causes progressive non-syndromic heart valve disease. Nature Genetics , 52(1):40–47, 2020. [96] Lara Feulner, Florian Wünnemann, Naimeh Rafatian, Jenna Liang, Anaïs Medouni, Philipp Hofmann, et al. Transcriptional dynamics of the murine heart during perinatal development at single-cell resolution. Biology Open , 15(9):bio062493, 2026. 14

@@ -1,0 +1,3242 @@
+Title: CLAMP predicts knockdown responses across cell types from gene attributes and prior measurements
+
+URL Source: https://arxiv.org/pdf/2612.32901v1
+
+Published Time: Tue, 22 Dec 2026 03:34:50 GMT
+
+Number of Pages: 53
+
+Markdown Content:
+# CLAMP predicts knockdown responses across cell types from gene attributes and prior measurements 
+
+Cheng Zuo 1† , Shuming Wang 1† , Xiaojun Qian 2, Bizu Feng 2,Yifeng Jiao 2,3 , Zuyun Liu 4, Yuan Cheng 2,3 , Jiucun Wang 5,Li Jin 5, Hongwei Zhang 6* & Zixin Hu 2,3*  
+
+> 1
+
+Human Phenome Institute, Fudan University, Shanghai, China  
+
+> 2
+
+Institute of Artificial Intelligence Innovation and Incubation, Fudan University, Shanghai, China  
+
+> 3
+
+Shanghai Academy of Artificial Intelligence for Science, Shanghai, China  
+
+> 4
+
+School of Public Health, Zhejiang University School of Medicine, Hangzhou, China  
+
+> 5
+
+School of Life Sciences, Fudan University, Shanghai, China  
+
+> 6
+
+Department of Systems Engineering and Engineering Management, The Chinese University of Hong Kong, Hong Kong SAR, China  
+
+> †
+
+These authors contributed equally to this work.  
+
+> *
+
+e-mail: huzixin@fudan.edu.cn, zhanghw.hongwei@gmail.com 
+
+# Abstract 
+
+Predicting cellular responses to genetic perturbations across unseen genes and cell types remains a central challenge in building virtual cells. Here we introduce CLAMP, a multimodal framework integrating molecular priors with recipient basal transcriptomes to enable zero-shot prediction of knockdown responses and progressive calibration as experimental measurements accumulate. We show that resting co-expression is insufficient to resolve intervention direction, whereas learning across held-out gene families nearly doubled zero-shot recovery of sparse responses over linear models while covering poorly annotated targets. Across 3,627 matched target–cell pairs, three cross-cell measurements closed 69% of the precision gap between sequence-only and full inputs, allowing sequence-only predictions to surpass unreferenced eight-source priors. Direct predictions further isolated target-specific signals missed by foundation models and improved combined precision. Across 39,697 candidates from seven external studies, CLAMP enriched top-decile signed precision 2.7-fold, linking biological priors with accumulating measurements to guide perturbation modeling and experimental design. 
+
+# Introduction 
+
+Predicting the transcriptional response to gene silencing in unscreened cell types remains a central challenge in functional genomics [1]. Researchers may have only basal RNA profiles, partial target annotations and, occasionally, a measurement of the same knockdown in another cell line. Even for a well-studied gene such as PSMB5 , the direction of change is hard to infer. Proteasome subunit transcripts correlate positively in resting cells. Will silencing PSMB5 reduce its partners’ transcript levels, or will the cell compensate by producing more? For less studied genes, functional information is often incomplete. A gene lacking a Gene Ontology (GO) annotation may have a known protein sequence, interaction partners in STRING and a DepMap dependency profile. Expression atlases span diverse human cell types [2, 3], whereas genome-scale Perturb-seq screens measure thousands of interventions in relatively few cell lines [4, 5, 6, 7]. For a target that has yet to be screened, predictors can draw on gene networks, functional descriptions or molecular features [8, 9, 10, 11]. To transfer predictions between cell types, models can use representations of resting cell state [12, 13, 14, 15, 16] or learn from perturbations across cellular contexts, as in State [17, 18]. 
+
+> 1arXiv:2612.32901v1 [q-bio.GN] 20 Dec 2026
+
+PIE combines biological knowledge with basal expression and measured responses [19]. Macro calibrates predictions with measurements of the same perturbation in other cell lines [20]. Richly annotated genes have often been screened in several cell types, making the contributions of annotations and measurements hard to separate. Can one measurement compensate for missing annotations? Once it is available, what can a model trained on other genes still add? Answering both questions requires varying the two sources of information for the same target in the same recipient cells. We developed CLAMP (Cross-context Learning with Activity-gated Multimodal Priors) to make a prediction before the first measurement of a target and update it thereafter (Fig. 1d). A masked transformer learns to reconstruct gene attributes without seeing transcriptional responses to knock-down. We can therefore test its functional predictions against later GO annotations. A separate response model learns from knockdowns of other genes how to combine the target representation with the recipient’s basal RNA to rank transcript changes and predict their direction. We call measurements of the same knockdown in other cell types references. CLAMP adapts the measured responses to the recipient and calibrates their contribution according to how many references are available. We tested direct prediction in held-out gene families, then varied the inputs for fixed target– cell pairs. Because different knockdowns can elicit similar responses [21, 22], we asked how many changes CLAMP recovered beyond the donor measurements and how much recovery depended on matching each prediction to the correct target. Finally, we tested whether CLAMP could guide target selection (Supplementary Table 1a in Supplementary_Tables.xlsx). Supplementary Table 2 summarizes split-half reproducibility and discovery counts. 
+
+# Results 
+
+CLAMP learns response direction where resting correlations are ambiguous 
+
+The proteasome and the cytosolic ribosome pose a simple test for a model of gene silencing. In resting cells, transcripts encoding subunits of either complex tended to rise and fall together. After knockdown of one subunit, however, mean expression of the other subunits rose in all six screens for the proteasome and fell in five of six for the ribosome (Fig. 1a). Across 327 complexes, 213 showed responses of both signs across screens (Extended Data Fig. 1a and Supplementary Fig. 1a). The proteasome response was consistent with compensatory transcription [23]. We compared rest-ing correlations with knockdown responses (Extended Data Fig. 2a,b). To check whether a decrease in unrelated transcripts could account for the apparent rise, we matched 5,986 perturbed cells to controls by batch and total RNA molecule count (Supplementary Table 3). Raw counts of the re-maining proteasome subunits increased in all 62 eligible target–screen pairs (Fig. 1b and Extended Data Fig. 2d). A rule based on positive resting correlations that predicted a decrease missed all 21 proteasome targets shared across the covariance screens in HepG2 [24] (Extended Data Fig. 2c). We also compared profile retrieval across six backgrounds (Supplementary Fig. 2a). Even simi-lar basal TP53 expression in two cell types accompanied markedly different frequencies of p53 programme activation after ribosomal knockdown (Fig. 1c). CLAMP learns response direction from the measured effects of silencing other genes (Fig. 1d). A masked encoder represents the target using its molecular attributes (Supplementary Table 4). A nonlinear predictor combines this representation with the recipient’s basal RNA profile to pre-dict a response in a low-dimensional space learned from screens. Two parallel branches use linear regression and signed regulatory edges. Basal expression weights individual transcripts and mod-
+
+> 2
+
+ulates the contribution of upstream regulators. We assessed regulator activity separately using an RNA proxy (Extended Data Fig. 3a). CLAMP combines the branches with weights learned on development data. The sign of each score gives the predicted direction and its magnitude deter-mines the rank (Supplementary Table 5). We evaluated the effects of decoded attributes, donor measurements and target ranking (Supplementary Figs. 3–6). Without a reference, CLAMP predicted that silencing PSMB5 in K562 cells would induce other proteasome subunits. In the withheld experiment, 18 of 21 measurable partners had standardized effects Z > 2.5 (Extended Data Fig. 1b,c). Across the full list of 100 predicted transcripts, 83 changed in the predicted direction with |Z| > 2.5. We call this fraction signed precision at 100. We ranked transcripts expressed at five or more counts per million (CPM) in independent controls. A measurement from RPE1 cells also supported induction of one partner, PSMA1 .
+
+Reconstructed gene attributes point to functions of understudied genes 
+
+Knowing that PSMB5 encodes a proteasome subunit tells us which partners to examine. For less studied genes, even this clue may be missing. We trained a transformer to recover deliberately hidden attributes from eight molecular sources, scoring only known entries (Fig. 2a). We kept each of 7,216 homology families intact when assigning 19,317 genes to five folds. The encoder learned without access to perturbation-induced transcriptional responses. Starting with all eight sources (T0), we removed curated annotations (T1), retained basal RNA and sequence (T2), or retained sequence alone (T3). At T1, the decoder recovered fine-grained functional terms with a mean area under the precision–recall curve (AUPRC) of 0.262 versus 0.223 for ridge regression on the same inputs. The advantage diminished at T2 and T3. At T0, where related gene sets were available, ridge performed better (0.538 versus 0.341, Fig. 2b,c). We next asked whether the rankings could have helped prioritize genes for functional studies. We identified 331 genes with placeholder names in 2019 whose names or symbols subsequently changed [25, 26]. By May 2026, 224 had gained evaluable GO annotations. Direct assays or mu-tant phenotypes supported annotations for 68 genes across 110 terms. For each term we ranked candidate genes using reconstructed historical inputs. At T1, the mean area under the receiver operating characteristic curve (AUROC) was 0.733 versus 0.686 for sequence-based ridge. After excluding candidate families from training, CLAMP retained the higher AUROC but sequence-based ridge led by AUPRC (Fig. 2d and Extended Data Fig. 4a,c). The annotated gene ranked among the top ten candidates in 32 of 122 directly supported gene– term pairs at T1 (Fig. 2e and Extended Data Fig. 4d). For example, C11orf53 , now POU2AF2 ,ranked first of 330 candidates for sequence-specific DNA binding and 17th of 329 for transcription coactivator activity (Fig. 2a). The rankings suggested a transcriptional role. Experiments in 2022 identified the protein as a coactivator of POU2F3 in the tuft cell lineage [27]. The rankings alone could not establish direct DNA binding. Did the historical inputs also distinguish the effects of silencing different genes? Of 456 X-Atlas tasks, 215 had discoveries and a partner for exchanging predictions. At T1, assigning lists to the correct target gave no clear improvement in recovery (correct minus exchanged, 0.11 percentage points, 95% confidence interval (CI) −0.83 to 1.04, Extended Data Fig. 4b). 
+
+CLAMP predicts responses in held-out gene families without a reference 
+
+We trained the response model on K562, RPE1, HepG2 and Jurkat cells, holding out the family of each test gene. Excluding targets measured in any of these lines left 13,861 target–recipient 
+
+> 3
+
+pairs in two X-Atlas lines, HCT116 and HEK293T. We compared direct prediction with borrowing responses from genes nearby in the learned representation (Fig. 3a). We also tested the role of basal RNA (Supplementary Table 6 and Extended Data Fig. 5). On the 12,790 tasks also covered by annotation-based neighbours, direct CLAMP achieved 1.609% signed precision versus 1.440% for transfer from 16 learned neighbours adjusted for recipient RNA (Fig. 3b and Supplementary Table 7). The difference of 0.169 percentage points (95% CI 0.128 to 0.206) amounts to about one extra correctly signed hit per six lists. Combining the two predictions gave 1.533%. The difference between direct prediction and neighbour transfer was less clear for whole-profile retrieval (Extended Data Fig. 3c). Both CLAMP and full-input ridge covered all 912 tasks in the least annotated stratum, where curated neighbours returned no predictions. Signed precision was similar (1.24% for CLAMP and 1.31% for ridge). CLAMP gained 0.132 and 0.147 points over ridge in the two richest strata (Fig. 3c). Across all 13,861 tasks, removing the nonlinear branch cost 0.168 points. Shuffling de-coded attributes reduced precision in the fitted model, yet adding them to the 416 latent features when retraining the two prediction branches changed full-input precision by only 0.002 points (Supplementary Fig. 7b,c and Supplementary Fig. 3a). We held the target fixed and exchanged basal RNA profiles between cell types. Across 15,513 tasks in eight cohorts, the matched profile avoided 1.20 calls below 1 CPM per 100 predictions. Among expressed transcripts, signed precision barely changed ( −0.001 percentage points, 95% CI −0.011 
+
+to 0.008, Fig. 3d and Extended Data Fig. 6). Basal RNA also gave a clue to where the overall response would be stronger. For 82 targets across 16 Broad cell lines, a separate model correctly ordered 56.78% of 7,263 cell-line pairs, compared with 50.00% after exchanging RNA profiles (Fig. 3e and Supplementary Fig. 7d). Within each line, adding RNA-derived estimates of genetic dependency improved the ranking of targets by response strength in all 16 lines and reduced mean squared error in 12 (Extended Data Fig. 5 and Supplementary Fig. 7e). These strength estimates do not enter CLAMP’s transcript scores. 
+
+A first measurement helps more with sequence alone than with full inputs 
+
+Once another cell type has been screened, CLAMP adjusts the donor response for the recipient and combines it with the direct prediction. Among several donors, higher-quality measurements from cells with profiles similar to the recipient’s receive more weight. We selected 3,627 target–recipient pairs from X-Atlas, Feng and Broad with at least three donors each. For each pair, we crossed four levels of molecular information, from all eight sources to sequence alone, with zero to three references (Fig. 4a). We averaged over donor subsets of each size and weighted studies equally for signed precision. The first reference raised signed precision from 4.06% to 4.65% with sequence alone and from 5.67% to 5.70% with full inputs. The difference in improvements was 0.56 percentage points (95% CI 0.26 to 0.99). With three references and only sequence information about the target, CLAMP achieved 6.17%, above the 5.67% obtained with all eight sources and no reference. The gap between input tiers at matched reference counts narrowed from 1.61 points without references to 0.50 with three (reduction 1.11, 95% CI 0.58 to 1.75). Sharing fusion weights across tiers and positive counts preserved most of this narrowing (1.03 points, Supplementary Fig. 4a,d,e). A short list can recover much of a sparse response even when few of its 100 entries are hits. We therefore divided correctly signed discoveries in the list by the smaller of 100 and the number of discoveries at a 5% false discovery rate (FDR), giving normalized recovery (Extended Data 
+
+> 4
+
+Fig. 2e,f and Extended Data Fig. 7a). Among 2,083 fixed-panel tasks with 1–99 discoveries, full-input CLAMP recovered 8.22% without references versus 4.21% for input-matched ridge (difference 4.01 points, 95% CI 3.06 to 5.31). One reference raised recovery to 18.22% with full inputs and 17.07% with sequence alone (Fig. 4b). At two or three references, most differences from ridge were uncertain, and ridge led at T3 with three references. Supplementary Table 8 stratifies the State comparison by available reference count. Supplementary Table 9 reports fixed-panel recovery by assigned count. With full inputs, one measurement added little to direct prediction on average. Transferring that measurement alone gave 3.82% precision versus 5.70% for CLAMP (difference 1.88 points, 95% CI 1.45 to 2.44, Fig. 4c). On 1,186 tasks with only one naturally available reference, the difference was 0.49 points (95% CI 0.23 to 0.83, Supplementary Table 9). On the fixed panel, CLAMP’s advantage over ridge fell from 1.16 points with one reference to 0.33 with three. At one reference, the separately calibrated nonlinear branch (P2) trailed full CLAMP by approximately 0.10 points. Disabling gate U alone had a much smaller effect than jointly removing both gates, filtering and donor normalization (Supplementary Fig. 4b,f). With references withheld, we retrained the two prediction branches with and without the 912 decoded attributes. Adding them improved precision when curated annotations were masked (T1, 0.203 points, 95% CI 0.029 to 0.339). With full inputs, precision changed by −0.042 points (95% CI −0.231 to 0.093) and retrieval fell by 2.78 percentile points (Supplementary Fig. 7a). The T1 gain on repeatedly screened targets did not clearly extend to naturally underannotated genes (Supplementary Fig. 3b). For PSMB5 in K562, the RPE1 reference agreed with the direct prediction of PSMA1 induction. Only 43 transcripts remained in the top 100 after the update. Predicted decreases rose from 4 to 56 and correctly signed hits fell from 83 to 44 (Fig. 4d). 
+
+Direct predictions add information beyond the donor response 
+
+Many knockdowns affect the same transcripts. Across 6,987 X-Atlas tasks without references, a list of frequent responders in training recovered more discoveries than CLAMP (4.34% versus 2.45%). Exchanging lists between targets reduced recovery by only 0.03 percentage points for frequent responders and by 0.78 for CLAMP (Fig. 5a and Extended Data Fig. 8a). We call this drop the target-pairing gain. Exchanges preserved recipient, readout panel and reference count. On 5,086 tasks with donors and exchange partners, the mean donor response alone gave 25.20% normalized recovery and a pairing gain of 14.92 percentage points. Adding direct CLAMP predic-tions with fitted weights increased correctly paired recovery by 2.29 points (95% CI 2.00 to 2.67) and pairing gain by 1.49 points (95% CI 1.21 to 1.84, Fig. 5b and Supplementary Fig. 5a). We used frozen State predictions [17] to ask how reference access affected these two outcomes. Under the original workflows, only CLAMP received explicit references. Recovery was similar for CLAMP and State (25.43% and 25.21%), but after exchanging lists it fell to 8.76% and 18.24%, respectively. With explicit references withheld from both on the same tasks, CLAMP recovered fewer discoveries (21.88% versus 25.21%) yet had a larger pairing gain (9.99 versus 6.97 points, paired difference 3.03, 95% CI 2.13 to 4.14). The difference was largest in HepG2 and RPE1 (5.55 and 5.12 points, Supplementary Fig. 8a). Withholding a reference did not change State’s training exposure to the Replogle–Nadig screens, which lacked CLAMP’s family holdouts. Giving both predictors the same donor mean with separately fitted weights brought recovery to 27.50% for CLAMP and 27.58% for State. Pairing gain rose by 1.49 and 0.97 points over the donor 
+
+> 5
+
+mean, respectively. The difference in pairing gain fell from 9.70 points under the original workflows to 0.51 points in favour of CLAMP (95% CI 0.23 to 0.87, Fig. 5b). It was 1.07 points with equal weights (95% CI 0.60 to 1.69) and 1.06 with a shared gated donor profile (Extended Data Fig. 8b). Under the original reference conditions, signed precision across 5,579 tasks was 19.06% for CLAMP, 20.58% for State and 23.16% for their calibrated combination (gain over State 2.58 points, 95% CI 2.29 to 2.80, Fig. 5c). CLAMP had references for 99% of tasks. The gain was uncertain on the 57 without references. Among the 54 eligible for exchange (Supplementary Table 8), State recovery changed little on reassignment (17.50% to 17.74%). Combinations with AtlasShift or TxPert [9] also improved precision over each predictor alone. These exploratory comparisons and the smaller CellGemma analysis [28] used different readouts and tasks (Supplementary Fig. 5b,c and Supplementary Fig. 8b,c). 
+
+CLAMP scores identify more predictable responses within screens 
+
+To prioritize targets, CLAMP estimates the precision of each list before the experiment. The 12 features used for ranking include a pan-cancer dependency estimate decoded from the gene rep-resentation, agreement between prediction branches and the availability and quality of references. Among 39,697 candidates in 28 external cohorts, selecting the highest-scoring tenth within each cohort raised study-averaged signed precision from 3.02% to 8.21% (Fig. 6a and Extended Data Fig. 9a). The score ranked candidates within reference counts but overestimated precision at the high end (Supplementary Fig. 9). In 25 cohorts we simulated choosing ten targets from fifty. CLAMP recovered 28.4 correctly signed transcript hits per ten selections, compared with 19.1 for calibrated ridge (difference 9.32, 95% CI 0.95 to 19.50) and 14.1 for random selection using CLAMP lists (Fig. 6b,c). A transcript could count once for each target. On average, 2.07 CLAMP selections and 1.42 ridge selections passed a nominal binomial test (difference 0.65, 95% CI 0.16 to 1.18). The difference was less certain under a reassignment test (0.28, 95% CI −0.02 to 0.62). We repeated selection on 33,000 candidates without references in ten cohorts. CLAMP yielded more qualifying perturbations per ten selections than calibrated ridge under all three criteria. The gains were 0.55 for the binomial test (95% CI 0.03 to 1.21), 0.23 for reassignment (0.04 to 0.59) and 1.21 for two or more signed hits among at least five discoveries (0.32 to 2.20, Fig. 6c). With either predictor’s lists held fixed, ranking by the CLAMP score also increased the expected multi-hit yield (Supplementary Fig. 6a). We examined variation across cohorts at observed reference counts (Supplementary Fig. 6b) and selection of two targets per basal-expression quintile (Supplementary Fig. 6c). Performance varied across seven independent conditions. The higher-scoring half had greater pre-cision in two. Across 207 candidates, condition-averaged precision was 4.79% for CLAMP, 4.90% for full-input ridge and 5.94% for resting covariance (Extended Data Fig. 9c,d and Extended Data Fig. 10c). At matching quotas of 42 selections, CLAMP recovered more signed hits than calibrated ridge (124 versus 89) and more multi-hit perturbations (12 versus 9). More ridge selections passed the binomial threshold (8 versus 5, Fig. 6d). The preferred workflow thus depended on which experimental outcome counted as success. 
+
+# Discussion 
+
+How much a knockdown measurement tells us about another cell type depends on what we already know about the target. The first measurement improved CLAMP’s precision more with sequence 
+
+> 6
+
+alone than with full molecular inputs. Even with donor measurements available, predictions learned from other genes recovered additional changes and helped distinguish the intended target. The gene representation links functional hypotheses to the choice of perturbations. For POU2AF2 ,the reconstructed attributes suggested a transcriptional role. Identifying its partner and cell lineage required experiments [27]. As in time-based tests of protein function prediction [29], we assessed rankings against later annotations. Our retrospective analysis used current sequences and identi-fiers, with ESM-2 pretraining extending beyond the historical cutoff. Predicting the direction of a response also requires learning from interventions. Proteasome and ri-bosome transcripts showed similar resting correlations yet responded in opposite directions. Learn-ing from other gene families yielded more correctly signed hits than transferring responses from neighbouring genes. Explicit decoding helped when curated annotations were masked, while sim-ple regression remained competitive on naturally underannotated targets [30, 31]. Reconstructed dependency is one of several features used to prioritize experiments. Its individual contribution to that ranking remains untested. Basal RNA helped identify which cell line would respond more strongly in a separate analysis. In CLAMP it helped exclude transcripts with low basal expression but barely changed average precision among expressed transcripts. Knowing where a response will be strong may still leave uncertainty about which transcripts will change. Like PIE and Macro [19, 20], CLAMP can incorporate responses measured in other cell types. Our fixed panel comprised repeatedly screened targets. The gain over transfer alone was smaller for targets with just one naturally available donor. For PSMB5 , agreement on a proteasome partner concealed a loss of correct predictions elsewhere. Whether donor quality can flag such cases before updating remains open. Recovering common changes and distinguishing targets can lead to different choices. A list of frequent responders performed well even after exchanging target labels. Shared responses can be biologically informative [21, 22, 32], and their strength can vary by target. A loss on reassignment can therefore reflect differences in amplitude as well as transcript identity [33]. With the same donor mean and fitted weights, CLAMP and State achieved similar normalized recovery, yet CLAMP retained a small advantage in pairing gain. Combining the two predictors improved precision under their original reference conditions. For a screen with limited capacity, the biological endpoint matters. In independent assays, re-covering more transcript hits did not guarantee finding more perturbations above a statistical threshold. Measurement variability also limits how closely expected precision can track the ob-served response [34] (Supplementary Fig. 2c). Should the next assay test another target or provide a reference? We retrospectively charged for references only on selected targets, although the entire donor pool was available for ranking (Supplementary Fig. 6d). With ten assay units and one recipient, testing ten targets chosen from direct CLAMP predictions yielded 3.50 perturbations passing the binomial threshold. Testing five targets with one reference each yielded 2.09 (difference −1.41 , 95% CI −1.96 to −1.03 ). Direct selection still yielded more qualifying targets when two or four recipients shared the cost. With nine, the difference was uncertain ( −0.06 , 95% CI −0.46 to 0.24). A prospective comparison should count every new measurement used for ranking and test whether reusing a reference justifies measuring fewer targets in the recipient cells. 
+
+> 7
+
+# Methods 
+
+Study design 
+
+We analysed 43 screening arms, each defined by a cell background and experimental condition. For example, resting and stimulated cells from the same study formed separate arms. Each target paired with one arm constituted a task. We used four arms for development holdouts, 28 for external ranking tests and seven to test transfer across assays. The remaining four were outside both evaluation pools. We used separate eligibility criteria for measuring recovery and for ranking candidates (Supplementary Table 1a). 
+
+The CLAMP prediction model 
+
+For a target gene q and a recipient population c, CLAMP predicts a signed change for each downstream transcript g (Fig. 1d). The encoder learns what can be inferred about q from its molecular attributes. We freeze the encoder before fitting the response model, so the same gene representation can be used in different recipients. Basal RNA determines how that representation is used in c. The model makes a direct prediction Pqc for every target and can also transfer a response Rqc if the same perturbation has been measured elsewhere. 
+
+Learning gene attributes by reconstruction 
+
+We trained a masked transformer on 19,317 genes without using perturbation-induced transcrip-tional responses. The first three inputs were protein associations from STRING [35], dependency and constraint measures [36, 37] and regulatory features from DoRothEA and OmniPath [38, 39]. The other five comprised basal RNA abundance [40, 41], subcellular localization from the Human Protein Atlas [42], gene sets [26, 43, 44, 45], protein sequence features including ESM-2 embeddings [46], and functional text (Supplementary Table 4). GTEx, the Human Protein Atlas and DepMap provided expression profiles. Gene sets included GO, CORUM, Reactome and KEGG annotations. Each input was projected to 320 dimensions, with learned embeddings for missing inputs. Two pre-normalized transformer layers used eight attention heads and a feed-forward width of 640. Six learned queries yielded a similarity vector (128 coordinates), a detail vector (192) and two vectors representing the source and destination of regulatory edges (96 each). For each gene we constructed a full view containing all available inputs and a masked view in which we hid some of those inputs. The encoder learned to reconstruct the observations, align representations across views and predict the direction and sign of regulatory edges. We minimized a weighted sum of six losses, 
+
+Lenc = λfull Lfull + λmask Lmask + λalign Lalign 
+
++ λcon Lcon + λdir Ldir + λsign Lsign . (1) 
+
+Reconstruction. Both Lfull and Lmask used the same observed targets. Naturally missing entries contributed to neither loss. Continuous attributes used cosine distance plus half the mean squared error, and binary labels used weighted binary cross-entropy. Within the masked reconstruction loss, artificially hidden observations received whide = 2 .5 times the weight of visible observations. This multiplier acts on individual errors before the loss for the entire view is weighted. 
+
+Alignment and contrast. The alignment loss Lalign matched the masked similarity and detail vectors to the full-view vectors using cosine distances and a squared-error term. We stopped gradi-ents through the full-view targets. The contrastive loss Lcon averaged two symmetric comparisons 
+
+> 8
+
+at a temperature of 0.10, one between masked and full views and the other between complemen-tary subsets of available inputs. We added a cosine penalty with weight 0.3 to bring gene pairs connected by a positive regulatory edge closer in this space. 
+
+Regulatory supervision. Two bilinear classifiers with intercepts predicted whether an edge ran from one gene to the other and whether its sign was positive. The corresponding losses Ldir and 
+
+Lsign each combined weighted cross-entropies from full and masked views. In both edge losses and in the positive-pair penalty, the full and masked views contributed with weights of 0.7 and 0.3, respectively. 
+
+Encoder training. We fixed the coefficients in equation (1) before training and used the same settings in all five gene-family folds. The full reconstruction loss had weight λfull = 3 . The masked reconstruction and alignment losses each had weight λmask = λalign = 2 .5. We set λcon = 0 .4 and gave both edge losses unit weight ( λdir = λsign = 1 ). We trained with AdamW for 110 epochs in batches of up to 512 genes, starting at a learning rate of 0.001 with cosine decay. Both the encoder and the response network used weight decay of 0.02 and a gradient norm limit of 2. For response prediction we concatenated the similarity, detail and source vectors (416 coordinates) with 912 decoded attributes. Within each block we standardized coordinates using training genes and normalized each gene vector to unit length before concatenation. The resulting vector uq has 1,328 coordinates. The regulatory branch uses the source and destination vectors directly. 
+
+Adapting a prediction to the recipient 
+
+Basal RNA informs the prediction at the level of both cells and individual genes. A context vector 
+
+hqc describes the recipient population and the target’s expression within it. Two gates weight individual transcripts according to their own abundance and the expression of their predicted regulators. We estimated a common basis for cell state from 998 healthy primary profiles [2, 3] and 1,647 DepMap profiles. Within each profile we converted expression of 7,088 genes to fractional midranks, centred each gene across profiles and retained 32 right singular vectors. We projected the recipient’s centred ranks onto this basis and divided each coordinate by its training standard deviation. Prepending the target’s log abundance and expression percentile gave the 34 coordinates of hqc .Let acg be mean basal abundance in counts per million (CPM) and tcr = ln (1 + acr ) for a regulator 
+
+r. With logistic function σ, direction logit Drg and sign logit Brg , the signed edge weight is 
+
+Crg = σ(Drg )[2 σ(Brg ) − 1] . We set self-edges to zero. For the set A of regulators with outgoing training edges, the two gates are 
+
+Gcg = acg 
+
+acg + κ , Ucg = umin + (1 − umin )
+
+∑ 
+
+> r∈A
+
+|Crg |σ(tcr )
+
+max {∑ 
+
+> r∈A
+
+|Crg |, ϵ } . (2) We set the half-saturation constant of the expression gate to κ = 3 CPM. Absolute edge weights allow both activating and inhibitory regulators to contribute to U . A transcript with no incoming weight receives the minimum weight umin = 0 .25 . We used a denominator floor of ϵ = 10 −8 here and in vector normalization. Throughout the response model, unit (v) divides a row vector by max (∥v∥2, ϵ ), and ⊙ denotes elementwise multiplication. 
+
+From measured changes to training responses 
+
+We fitted the response model using perturbations in K562, RPE1, HepG2 and Jurkat cells [5, 6]. For count data we divided each transcript count by the cell’s total count across the measured 
+
+> 9
+
+transcriptome and multiplied by 10 6 before selecting readouts. We split non-targeting controls into disjoint sets. Set A supplied basal expression to the model and set B supplied the baseline for measuring responses. For one readout, let m, b denote mean CPM in perturbed cells and controls B, vm, v b their cell-level variances and nm, n b the cell counts. Adding a pseudocount of δ = 1 CPM to each mean gives the log response L = ln [( m + δ)/( b + δ)] . We propagated sampling uncertainty through the logarithm, imposed a minimum standard error of smin = 0 .02 and shrank imprecisely measured responses towards zero, 
+
+S = max 
+
+{
+
+smin ,
+
+√ vm
+
+nm(m + δ)2 + vb
+
+nb(b + δ)2
+
+}
+
+, Y = L L2
+
+L2 + S2 + ϵY
+
+. (3) We used ϵY = 10 −12 to stabilize the denominator and fitted the response model to the shrunken values Y . For the nonlinear loss we used the standardized effect Z = L/S, clipped symmetrically at zmax = 15 . We set both entries for the perturbed gene to zero. We calculated the development signal-to-noise ratio (SNR) before clipping or excluding the target, summing squared L/S values over measured genes and dividing by the panel size. 
+
+Predicting transcriptional responses 
+
+Three branches map the same target to a common panel of J = 7 ,088 readouts. We first centred each response coordinate within its training cell line, obtaining ˜Yi for training row i. For training and reference transfer we clipped the SNR to [0 .25 , 4] . We took the square root of this clipped value and divided by its within-line mean to obtain the training weight ωi. The leading 128 right singular vectors of the matrix with rows ωi ˜Yi formed the columns of V .For a given target and recipient, the three branch outputs before centring are 
+
+P1 = Gc ⊙ 12
+
+(uqWfull + uqWsub V ⊤),P2 = Gc ⊙ [fθ(uq, ηh qc )V ⊤],P3 = Gc ⊙ Uc ⊙ [Cdirect + γ unit (C1)C2
+
+].
+
+(4) 
+
+Linear branch. Two ridge regressions predicted either the complete response or its coordinates in V . Both used the same design matrix, with each row of the inputs and outputs multiplied by 
+
+ωi. We set the ridge penalty to 10 for a single input tier and to 40 when stacking all four tiers, preserving the penalty per observation. We projected the lower-dimensional prediction back to the readout panel and averaged the two predictions equally. 
+
+Nonlinear branch. A residual network fθ took the concatenation of uq and the scaled context vector ηh qc and predicted 128 response coordinates. We set the context scale to η = 0 .1. The network used 384 hidden units, layer normalization, SiLU activations and dropout with probability 0.2. For a batch of B rows, the training objective was 
+
+Lnet = 1
+
+B
+
+> B
+
+∑
+
+> i=1
+
+ωi
+
+(Lcos ,i + Lreg ,i 
+
+) + λpair Lpair . (5) The cosine loss was one minus the cosine similarity of P2i and ˜Yi. The regression loss averaged smooth L1 errors (transition width 0.1) over readouts, weighting each error by 1+ min (|Zig |, z cap )2,with zcap = 6 . The batch loss Lpair used cross-entropy in both directions to match predicted and 
+
+> 10
+
+measured profiles by cosine similarity. We used a temperature of 0.07 and a weight of λpair = 0 .25 
+
+for this term. Only the cosine and regression losses received row weights. We trained the network with AdamW at a learning rate of 0.0015, alternating between cell lines for 32 batches of 512 rows per line. 
+
+Regulatory branch. The vector Cdirect contains signed edges from q to all readouts. The row C1
+
+connects q to intermediate regulators in A, and C2 connects those regulators to the readouts. For intermediate regulators and readouts in the training folds we used full-input representations. The target’s source vector and the destination vectors of held-out genes used the input tier under test. We normalized C1 to reduce the influence of the number of outgoing edges and set the weight of the two-step contribution to γ = 0 .5.
+
+Selecting the training scheme and calibrating the direct prediction 
+
+For each branch j, we subtracted its mean prediction μjc across training genes in the recipient context. The centre therefore stays fixed when other test targets are added or removed. After normalization, a binary mask Mqc excludes the target itself and transcripts below 5 CPM in controls A. We combined the resulting profiles using non-negative weights that sum to one, 
+
+Pqc =
+
+> 3
+
+∑
+
+> j=1
+
+αj [Mqc ⊙ unit (Pj − μjc )] , αj ≥ 0, ∑
+
+> j
+
+αj = 1 . (6) We reserved every fifth family after shuffling the training families and rotated the cell line held out for inner validation. At each level of molecular coverage, we compared training at that level alone with training across all four input tiers. When training across tiers, we stacked the four views for ridge regression and cycled through them for the nonlinear network. We evaluated 231 combinations of the three branch weights on a simplex grid with spacing 0.05. For retrieval percentile p, the validation score was signed precision at 100 on the proportion scale plus 0.001( p − 50) . We averaged this criterion across held-out lines to select the training scheme. We then recalibrated branch weights using training-derived centres, keeping the selected scheme fixed. 
+
+Transferring measurements of the same perturbation 
+
+When no same-target measurement is supplied, CLAMP returns the direct prediction. The ref-erence analyses used donor screens with basal RNA, estimates of measurement uncertainty and training targets shared across the selected donors. These data supplied the gate profiles, signal-to-noise ratios and centring terms described below. Let R contain the k source backgrounds with an available measurement of the same target q. For example, we transferred the response to PSMB5 
+
+knockdown in RPE1 to K562 (Fig. 1d and Extended Data Fig. 1c). To assess similarity between backgrounds, we formed a unit vector ds = unit (Gs ⊙ Us) for each source and analogously dc for the recipient. We gave each source more weight when its gate profile resembled the recipient’s and its response had a higher clipped SNR, denoted by SNR clip  
+
+> qs
+
+. We fixed the coefficient of gate similarity at τ = 2 .The recipient’s upstream gate then modulated the weighted mean, 
+
+vqcs = exp (τ d cd⊤
+
+> s
+
+) SNR clip  
+
+> qs
+
+, R∗ 
+
+> qc
+
+= Uc ⊙
+
+∑ 
+
+> s∈R
+
+vqcs Yqs 
+
+∑ 
+
+> s∈R
+
+vqcs 
+
+. (7) 
+
+> 11
+
+With a single donor, its positive weight cancels in the ratio in equation (7), leaving Uc ⊙ Yqs . We estimated μc, R by averaging the transferred profiles of training genes measured in every source in R. As for the direct branches, we centred and normalized before applying the mask, giving 
+
+Rqc = Mqc ⊙ unit (R∗ 
+
+> qc
+
+− μc, R). The final prediction was ̂
+
+Yqc =
+
+
+
+Pqc , k = 0 ,wP,j Pqc + wR,j Rqc , j = min (k, 3) , k ≥ 1. (8) We estimated wP,j and wR,j by non-negative least squares without constraining their sum. We fitted coefficients on one half of the calibration targets and applied them to the other, exchanging the roles of the halves. For targets outside the calibration partition, we averaged the two fitted coefficient vectors. The coefficients depended on whether one, two or at least three references were available. When calibration allowed only two sources, we reused the two-reference coefficients for the last group. For the fixed external panel in Fig. 4a, calibration used development predictions with K562 held out as recipient. 
+
+Scoring candidate perturbations 
+
+An auxiliary model estimates the fraction of the top 100 predicted changes expected to have the correct sign and exceed the detection threshold. This score orders candidate experiments. It leaves the response vector and the ranking of genes within each vector unchanged. The score uses a target-level measure of genetic dependency reconstructed by the gene encoder. We reversed the sign of the decoded pan-cancer dependency feature so that larger values indicate greater dependency. This feature is shared across recipients. The separate analysis of response strength used a cell-specific estimate of Chronos dependency. We trained the score on the signed precision of predictions made with each development line held out in turn. Crossing 1,258 targets with four lines and eight reference masks yielded 40,256 rows. For each row we computed 12 features. Four described the references (availability, count capped at three, maximum SNR and agreement among references). Two measured cosine similarity, first between the linear and nonlinear predictions and then between their sum and the regulatory prediction. The other six were decoded pan-cancer dependency, molecular input coverage, log target expression, mean upstream gate, prediction norm and mean absolute magnitude of the top 100 predictions. We standardized the 12 features and fitted a ridge regression. Inner cell-line holdouts selected a penalty of 1,000. We froze the fitted model and clipped its scores to the interval from zero to one. 
+
+Evaluation and statistical analysis 
+
+Screen sources and eligibility criteria 
+
+We used perturbation screens from K562, RPE1, HepG2 and Jurkat to fit the response model. We evaluated predictions within these four lines by holding out the recipient line. External tests used X-Atlas, Feng and Broad screens [7, 47, 48], as well as experiments in neurons, melanoma and primary T cells [49, 50, 51, 52]. The seven independent assay arms comprised four stimulated or unstimulated conditions from two Jurkat studies [53, 54], a neuronal CRISPR activation screen [49], an arrayed validation assay [55] and a Cas13d knockdown screen [56]. None of the external responses entered the fit of the four-line model. For CRISPR activation arms (both Schmidt primary T-cell 
+
+> 12
+
+conditions and the Tian neuronal activation screen), we reversed predicted signs across all methods. Four additional arms in Calu-3, THP-1, neurons and induced pluripotent stem cells [55, 57, 58] were outside both analysis populations in Supplementary Table 1a. 
+
+Recovery ( Extended Data Fig. 2e,f ). In the four development and 28 external ranking cohorts, we required a mapped target, at least 30 perturbed cells and target expression of at least 10 CPM in controls A. The seven independent arms used their own quality filters. Of 28,983 tasks in 39 arms, 9,787 had no discoveries at a 5% false discovery rate. The remaining 19,196 had defined recovery. Requiring an alternative target for reassignment left 19,179 tasks for the common comparison in Extended Data Fig. 8a. 
+
+Candidate ranking ( Fig. 6a , Supplementary Fig. 9a, Extended Data Fig. 10a,b and Ex-tended Data Fig. 9a,b ). We ranked mapped candidates in the 28 external cohorts from seven studies without imposing the two additional cell-count and expression cutoffs. For example, X-Atlas con-tributed 34,880 candidates for ranking and 17,649 tasks for recovery. The seven independent arms were evaluated separately (Extended Data Fig. 10c and Extended Data Fig. 9c). 
+
+Test cohorts and held-out data 
+
+We held out gene families to evaluate new targets, held out cell lines to evaluate new recipients and varied the number of same-target references to estimate the value of earlier measurements. In all three settings the model had access to unperturbed recipient cells. We excluded the target gene itself from scoring. 
+
+Gene and cell-line holdouts. The homology graph connected 19,317 genes into 7,216 families. We kept families intact when assigning genes to five folds of 3,863 or 3,864 genes. For each test fold we estimated gene feature projections on training genes and removed regulatory training edges with either endpoint in the test fold. In cell-line holdouts we also excluded the recipient from response fitting. Any permitted knockdown response for the test target in a donor cell line entered only through the reference branch. Thus k = 0 specifies the absence of a same-target reference independently of whether the cell line was held out. 
+
+Scope of the holdouts. The holdouts apply to the transcriptional responses used to fit the predictor. The molecular inputs include DepMap genetic dependencies derived from perturbation assays. Both dependency and basal expression resources can include evaluation cell lines. We did not refit the final three-branch model after removing all such lines from these resources. The separate regression predicting dependency from RNA excluded evaluation lines and related clones. 
+
+Matched subsets. In Fig. 3a–c, excluding targets measured in the four development screens left 13,861 X-Atlas tasks without references. Restricting the comparison to tasks covered by curated neighbours left 12,790. The reassignment analysis in Fig. 5a instead required discoveries and an eligible exchange partner, leaving 6,987. The 912 tasks in Fig. 3c represent the least annotated stratum without a reference, including targets for which curated neighbours returned no prediction. 
+
+Independent controls. We constructed count-based external responses as in equation (3). Sepa-rating controls A and B prevents sampling error in the basal profile supplied to CLAMP from also entering the denominator of the observed fold change. The two sets also served different roles in filtering. Controls A determined the model mask in equation (6), whereas controls B determined which readouts were eligible for scoring. For example, after PSMD1 knockdown in K562, PSMA1 averaged 265.269 CPM in 281 perturbed cells and 218.583 CPM in 5,356 control B cells. The corresponding variances were 23,107.10 and 
+
+> 13
+
+19,470.63 CPM 2. These values give L = 0 .1928 , S = 0 .0351 , Z = 5 .485 and Y = 0 .1866 . The control A mean of 217.430 CPM entered the expression gate and was excluded from this contrast. 
+
+Scoring transcript lists and whole profiles 
+
+Signed precision and normalized recovery. We excluded the target and restricted scoring to transcripts with at least 5 CPM in controls B. Let TK contain the K largest absolute predictions among eligible transcripts. We used K = 100 unless specified otherwise. A prediction counted as correctly signed ( Ig = 1 ) if its absolute value exceeded 10 −12 and its sign agreed with Zg. Otherwise 
+
+Ig = 0 . Unfilled positions contributed zero. Signed precision counts correctly signed predictions that exceed a fixed threshold z∗ = 2 .5 in absolute observed Z. For normalized recovery we instead defined the discovery set D by applying the Benjamini–Hochberg procedure [59] to two-sided normal P values within each task at 5% FDR. The two scores are Precision K =
+
+∑ 
+
+> g∈TK
+
+Ig I{| Zg| > z ∗}
+
+K , Recovery K =
+
+∑  
+
+> g∈TK∩D
+
+Ig
+
+min (K, |D| ) . (9) Thus P@100 always has denominator 100, whereas recovery divides by the maximum number of discoveries the list could contain. When a task has no discoveries, recovery is undefined and we still report precision. For the alternative full-panel endpoint in Extended Data Fig. 3c we ranked the full panel before requiring at least 5 CPM in B and |Z| > 3 when counting hits. For the sensitivity analysis of exchanged cell profiles in Extended Data Fig. 6b we ranked all measured genes and required 
+
+|Z| > 2.5 or |Z| > 3 without an additional expression threshold. The comparison restricted to expressed genes is in Fig. 3d. 
+
+Whole-profile retrieval. We centred each profile, normalized it to unit length and compared its dot product with the correct response against the corresponding values for competing responses. A tied competitor counted as half a win. Zero profiles received percentile 50. The covariance benchmark gave ties full credit. 
+
+Reproducibility and tests of response direction 
+
+Split-half reproducibility. For each of 20 random splits per perturbation, we sampled half the cells without replacement and assigned the remaining cells to the second half. The first half and controls A established ranks and signs. The second half and controls B determined hits. This single-cell reproducibility analysis used a pseudocount of 0.01. For comparison, we simulated two independent Gaussian estimates around the full-sample log response, each with twice the estimated full-sample variance. For each of 25 cohorts we divided the mean signed precision at 100 in the simulations by the corresponding mean across observed splits, then reported the median of the 25 ratios. Repeated splits reuse cells and quantify sensitivity to partitioning. 
+
+Protein complexes and count matching. The six screens in Fig. 1a, Extended Data Fig. 1a and Extended Data Fig. 2a comprised the four development screens, HCT116 and a separate genome-wide K562 screen. The genome-wide K562 screen contributed only to the complex analyses and is separate from the 43 arms in Supplementary Table 1a. The normalization comparison also included HEK293T (Extended Data Fig. 2d). For each CORUM complex [43], we averaged the log responses of measurable subunits other than the target. We ordered the 327 complexes shared 
+
+> 14
+
+across six atlas screens by the unweighted mean of their screen-level responses. Programme scores summarize the corresponding standardized responses across eligible targets within a complex and screen (Supplementary Fig. 1b,c and Extended Data Fig. 6a). To assess the effect of library size in Fig. 1b, we matched each perturbed cell to non-targeting cells from the same batch whose total unique molecular identifier (UMI) counts differed by at most 2%. We widened the window to 5% when fewer than five controls qualified and excluded cells with fewer than three matches after widening. For each cell we subtracted the matched-control mean from the summed raw counts of other measurable complex subunits. We aggregated these differences by target and screen. For equivalence within ±0.05 log units (Supplementary Fig. 2b), we tested both one-sided nulls, took the larger P value and applied Benjamini–Hochberg correction across comparisons. Each plotted 90% interval applies to a single comparison. 
+
+Covariance benchmark. We used 6,626 common readouts across the four development back-grounds, HCT116 and HEK293T [24]. For a target q, the predicted profile was β Σ:q, where Σ is the sample covariance matrix of resting expression. We fitted β by least squares through the origin, regressing observed log changes on the corresponding covariance entries. We either evaluated the fit on the same readouts or estimated the coefficient on a disjoint set and excluded the target. To predict direction without observing a perturbation, we fixed the coefficient at β = −1. Retrieval in this benchmark was 100 times the fraction of candidates whose similarity did not exceed that of the correct profile, giving ties full credit. We averaged percentiles across backgrounds (Supplementary Fig. 2a). 
+
+Testing gene representations and annotation coverage 
+
+Direct and neighbour-based prediction. We gave HCT116 and HEK293T equal weight and paired predictions by task. On the 12,790 tasks covered by annotation-based neighbours, we com-pared CLAMP with state-adjusted transfer from 16 neighbours in the same learned embedding. We also tested the linear branch using latent features and decoded attributes, and ridge regression using observed features. The unadjusted embedding neighbour comparison covered all 13,861 tasks (Supplementary Table 7). 
+
+Representation and branch comparisons. Ridge predictors using only the 912 decoded at-tributes or the 416 latent features differ from CLAMP in both inputs and prediction head (Sup-plementary Fig. 7b and Supplementary Table 7). We renormalized branch weights after omitting an output and separately tested removal of the second regulatory step. Loss is the difference in signed precision between full CLAMP and the variant on matched tasks. 
+
+Retraining with matched prediction heads. With the encoder fixed we supplied P1 and P2
+
+with either the 416 latent coordinates or all 1,328 coordinates. For each input set we refitted both branches using the same family folds, training objectives, centring procedure and expression mask. Inner cell-line holdouts selected between single-tier and mixed-tier training and among 21 linear– nonlinear weight pairs at increments of 0.05. We also repeated selection with the regulatory branch available. Coverage required a maximum absolute score above 10 −12 . We paired tasks before taking differences, averaging the two X-Atlas lines equally overall and weighting tasks equally within each natural annotation stratum. The fixed external panel gave equal weight to lines within studies and then to studies. We withheld references for all comparisons in Supplementary Fig. 3 and Supplementary Fig. 7a,c. 
+
+> 15
+
+‘No gates or filter’ omits G, U and the 5 CPM filter in controls A for direct prediction. We centred ungated branches on training means, retaining recipient context and target exclusion. With one reference we used the centred, masked donor profile without gating or unit normalization. Fusion weights and scoring in controls B were unchanged. Without references, only the regulatory branch uses U .
+
+Upstream gate alone. We replaced U by one in the regulatory branch and in the transferred profile, using the corresponding ungated training means. We kept the graph, G, target exclusion, expression filter, unit normalization across 7,088 readouts and all branch and fusion weights fixed. We subtracted precision after this change from that of full CLAMP on matched tasks (Supple-mentary Fig. 4b,f). 
+
+Fixed-head tests. We froze the predictor and zeroed the decoded attributes or shuffled them across genes 50 times (Supplementary Fig. 7c). We also omitted each molecular source in turn, rebuilt the regulatory network and assessed edge classification and response retrieval (Extended Data Fig. 3b). 
+
+Natural annotation coverage. We grouped genes by their available annotations (Supplementary Table 10). Genes with no gene-set membership or at most one of four curated sources formed the least annotated group. We divided the remaining genes by the number of gene sets to which they belonged (1–3, 4–15 or more than 15). Coverage was the fraction of tasks with a non-zero prediction. Precision and paired differences gave equal weight to all tasks within a stratum, including those without predictions. 
+
+Masked attribute evaluation. Within each of five family folds, we evaluated the decoder and a ridge predictor on the same input tier. We averaged AUPRC and AUROC across folds for localization and functional labels, evaluated dependency by rank correlation and AUROC and evaluated regulatory edges by direction accuracy and sign AUROC. Fig. 2b reports decoder minus ridge for each endpoint. The T0 comparison permits the full set of sources, including functional gene sets. Related annotations can therefore contribute to T0 predictions. 
+
+Historical reconstruction. We used HGNC records to select genes with a symbol approved or reserved before 2020 and a change in name or symbol in 2020–2026. We required a previous symbol identifying an open reading frame on a numbered chromosome (for example, C11orf53 )or one beginning with FAM, KIAA, LOC, DKFZp, FLJ, MGC, TMEM or ZNF and followed by the corresponding numerical or alphanumeric suffix. This selected 331 genes. We excluded all 331 candidates from each training fold and, in a stricter analysis, also excluded their entire homology families. Separately, we required a change of symbol and a match between the earlier HGNC symbol and the symbol in the December 2019 GO annotation records. This restriction retained 76 genes (Extended Data Fig. 4c and Supplementary Table 11). We reconstructed inputs using STRING v11 [60], DepMap and CCLE 19Q3 [41], GTEx v8 [40] and the December 2019 GO release [26]. We excluded CORUM membership supported by publications from 2020 onwards. Current identifier mappings and reference sequences were used throughout. For each gene we identified GO biological process and molecular function annotations present on 21 May 2026 and absent on 9 December 2019. The direct-evidence subset required a direct assay (IDA) or mutant phenotype (IMP) annotation linked to a publication from 2020 onwards. Annotation dates establish when a gene–term pair appeared in the records, which may differ from the date of discovery. 
+
+> 16
+
+We evaluated terms represented in the 2019 vocabulary. For each term we excluded previously annotated gene–term pairs and genes whose training fold lacked a fitted predictor for that term. Terms required at least one newly annotated candidate and one remaining candidate without that annotation. We ranked candidates within each term and averaged AUROC and average precision (reported as AUPRC) over terms. The sequence comparators used ridge regression on biochemical and amino acid composition features or on ESM-2 embeddings and biochemical sequence features. The latter is a contemporary comparator for the retrospective analysis. For Fig. 2e, we linked the same 122 directly supported gene–term pairs across input tiers by gene and GO identifier. Tied genes shared the best rank among those tied. We counted each pair once per tier in ranks 1–10, 11–50, 51–100 or above 100, and counted the intersection of the three top-ten sets. Fig. 2a and Extended Data Fig. 4d give the number of eligible candidates for each example. POU2AF2 
+
+therefore has different denominators for GO:0043565 and GO:0003713. We evaluated perturbation predictions from historical inputs on 456 X-Atlas tasks. Of these, 215 had discoveries (97 in HCT116 and 118 in HEK293T) and entered the reassignment analysis in Extended Data Fig. 4b. We calculated paired family-bootstrap intervals for each of the three input tiers. 
+
+Testing recipient RNA in transcript prediction and strength ranking 
+
+We tested how exchanging basal RNA profiles affected predicted changes in individual transcripts. A separate model estimated the strength of a perturbation relative to other perturbations in the same screen. Its estimates did not enter the CLAMP response branches. 
+
+Exchanging cell profiles. For Fig. 3d and Extended Data Fig. 6b we used 15,513 tasks from eight cohorts, including the Calu-3 and THP-1 screens outside the recovery pool (Supplementary Table 1b). We fixed the target and measured response and recomputed the direct prediction using the resting profile of another eligible background. We compared matched and exchanged profiles for signed precision, retrieval and non-zero calls among readouts below 1 CPM in controls B. 
+
+Regulator activity. The analysis in Extended Data Fig. 3a used a separate RNA proxy com-bining a regulator’s expression with the weighted expression of its predicted positive targets. This proxy does not measure protein activity. We defined p53 programme activation after ribosomal perturbation as a programme Z score above 1. 
+
+Estimating dependency from recipient RNA. For the cell-specific dependency analyses we trained a multi-output ridge regression to predict Chronos dependency [36] from within-line expres-sion ranks in 1,079 DepMap lines, excluding evaluation lines and related clones. We filled missing Chronos values with training-column means and centred both matrices on their training means. Fivefold validation selected a penalty of 1,000. The fitted regression requires only an expression profile for a new recipient. 
+
+Strength within a screen. For target q in screen c, we summed L2 
+
+> qcg
+
+− S2 
+
+> qcg
+
+over measurable readouts other than the target, retaining negative contributions. We ranked these sums within the screen and assigned tied values their mean rank rqc . For Nc ranked targets the relative strength was zqc = Φ −1[( rqc − 0.5)/ Nc], where Φ is the standard normal cumulative distribution function. Higher scores indicate stronger responses relative to other targets in the same screen, irrespective of direction. To test whether inferred Chronos dependency improved ranking, we added it to a model containing target fixed effects and basal target expression. 
+
+> 17
+
+Null comparisons for inferred dependency. We compared mean squared error with and without the inferred dependency term. We used separate controls to construct expression features and estimate responses. In the label permutation test, we permuted entire rows of the Chronos matrix across DepMap lines to retain relationships between target genes. In separate tests we exchanged cellular profiles in Broad or DepMap, preserving their distribution while disrupting the correspondence with the recipient. Each null distribution in Extended Data Fig. 5c contains 1,000 draws. We defined the change in error as the error with dependency minus the error without it. The one-sided empirical P value was the number of null changes at or below the observed change, plus one, divided by 1,001. 
+
+Ordering cell lines for a fixed target. Using three features xqc derived from basal RNA, we scored each target–cell pair as sqc = β⊤xqc . For the same target in two cell lines, the difference 
+
+sqc − sqc ′ cancels any common target effect. We fitted a logistic model to predict whether zqc > z qc ′
+
+from this difference. For fitting only, we clipped the score difference to [−bclip , b clip ] before applying the logistic function, with bclip fixed at 12. We minimized the mean binary cross-entropy plus λrank ∥β − β0∥22 with L-BFGS-B. The fixed penalty was λrank = 0 .05 . We initialized the coefficients at the penalty centre 
+
+β0 = (1 , 0.65 , 0.35) ⊤ and constrained each to [0 , 3] .We held out each of the six development cell-line pairs in turn, then refitted on all six before evaluation in the 16 Broad cell lines. We evaluated the ordering using the unclipped linear scores. An ordering was correct if the predicted and observed differences were both positive or both non-positive. Broad comparisons required at least 30 perturbed cells and basal target abundance of at least 10 CPM in controls A. We required 25 shared targets and 15 eligible comparisons per line pair. For the swap control, each comparison received 1,000 draws of two distinct background profiles, allowing repeats across draws and retaining the target and fitted coefficients. The post hoc high-contrast analysis in Supplementary Fig. 7d required an absolute z difference of at least one. The first coordinate of xqc supplied the dependency-only score. In Broad, the joint analysis ranked targets before the final eligibility filter. The dependency-only comparison ranked them after filtering and computed its score on the expression features shared across lines. The selected high-contrast pairs could therefore differ between the two analyses. 
+
+Varying molecular inputs and same-target measurements 
+
+We varied the molecular information about each target while holding the recipient RNA profile fixed (Fig. 2b). T0 retained all eight molecular inputs. T1 retained associations, dependency and constraint, basal RNA and sequence. T2 retained basal RNA and sequence. T3 used 8,091 sequence features, excluding 262 domain features. These controlled masks differ from the naturally occurring gaps in annotation described above. For Fig. 4 and Extended Data Fig. 7, we crossed four tiers with k = 0 , 1, 2, 3 on 2,719 X-Atlas, 672 Feng and 236 Broad tasks eligible for all 16 combinations. The development analysis used 5,032 separate tasks. For each task and k, we averaged scores over all subsets of k designated sources. We subtracted T3 from T0 at each k. Narrowing is this gap at zero references minus the gap at three. For the first-reference contrast we also subtracted the gap at one reference from the gap at zero. This equals the precision increase at T3 minus the increase at T0. We used paired family draws from the joint calibration analysis for this contrast. 
+
+> 18
+
+We calculated the contrasts before rounding. For signed precision, we averaged tasks within each cell line, weighted lines equally within each study and weighted the three studies equally. We also averaged all 3,627 tasks directly, giving each task equal weight. A separate analysis omitted Broad (Supplementary Table 9). For secondary analyses of sparse recovery, each of the 2,083 tasks with 1–99 FDR discoveries received equal weight. To quantify performance retained with one reference we divided the T3 estimate by the T0 estimate at the same reference count, separately for each endpoint. 
+
+Comparing changes across predictors. We compared CLAMP with reference transfer alone, input-matched ridge, 16-neighbour transfer and the nonlinear branch (P2) in Fig. 4c. Supplemen-tary Table 9 also reports the linear branch (P1) and a predictor using decoded attributes. P2 used the nonlinear network trained with the input scheme selected for the full model (single tier or mixed tiers). For k = 0 we used its centred, normalized and masked output alone. For k > 0 P2 received the same transferred profile as CLAMP. We fitted the two non-negative coefficients for P2 and its reference separately from the coefficients for full CLAMP, using the same development splits, calibration halves and reference counts. We retained the upstream gate in the transferred profile. We subtracted each predictor’s signed precision from CLAMP’s at the same tier and reference count. For transfer alone, ridge and 16-neighbour transfer we report paired family-bootstrap in-tervals. Differences from the individual branches and the decoded predictor are point estimates. We also compared precision at one versus zero references within each study. For sparse recovery we bootstrapped the difference in narrowing between predictors (Supplementary Fig. 4c). 
+
+Reference calibration. We compared weights fitted separately by reference count with weights fitted at three references or pooled across counts (Extended Data Fig. 7d). This comparison used T0 inputs. When calibration involved only two sources, we applied the two-reference coefficients to the group with three or more references. 
+
+Shared fusion weights across input tiers. On the same 3,627 pairs we held the tier-specific direct predictions fixed. Within each calibration split we took the reference and direct coefficients fitted at T0, either pooling positive reference counts or using three references, and applied that pair across all tiers and k = 1 , 2, 3. At k = 0 we used the direct prediction alone. We compared the change in the T0 minus T3 gap under each rule with the change after separate fits, using the same family draws within each contrast. We report both equal study and equal task weights (Supplementary Fig. 4a,d,e). The joint bootstrap for these sensitivity analyses was run separately from the original analysis in Fig. 4a. 
+
+Centring and calibration. We compared three procedures on the same 3,627 tasks (Extended Data Fig. 7e). For batch centring, we subtracted the mean profile of the test batch and fitted coefficients without scaling each transferred profile to unit length. For the other two procedures, we used fixed training means and normalized the centred transferred profiles before applying the mask. We either reused the batch-fitted coefficients or refitted the branch and fusion coefficients on development folds while holding the underlying response predictors fixed. Branch and fusion coefficients could vary by molecular input tier, and fusion coefficients could also vary by reference count. We summarized the ratio of the reference coefficient to the direct coefficient over five folds and two calibration halves. This ratio depends on the scale of the input profiles. We averaged signed precision across tasks within each of the 16 settings and then across settings with equal weights. We estimated the reduction in the T0 minus T3 gap from zero to three 
+
+> 19
+
+references for each procedure. These task-weighted comparisons are descriptive. The same tasks recur in all 16 settings. The primary analysis in Fig. 4a gives equal weight to each study. 
+
+Reference-only transfer. For k ≥ 1 we compared full-input CLAMP with a baseline that trans-fers the same-target responses after shrinkage and expression masking, without a direct prediction from target attributes. We subtracted the gain over this baseline at three references from the gain at one on the same tasks (Supplementary Table 9). A separate analysis of 1,186 external tasks with one naturally available reference compared CLAMP with direct transfer on 6,530 shared readouts. The additional TxPert comparison used 3,315 shared readouts (Supplementary Table 9). 
+
+Independence from other test targets. For 100 K562 targets we compared individual predic-tions before and after shuffling targets into groups of 5, 50 or all eligible targets in the fold. We processed one target at a time in each group. We also calculated the maximum absolute difference between individual and vectorized predictions at each input tier (Supplementary Table 5). 
+
+Target reassignment and comparisons with other models 
+
+Target-pairing gain. To measure how much recovery required the correct target assignment, we exchanged predicted rows within strata defined by cohort, readout panel and exact k. In strata of 2 to 1,001 tasks each recipient received every other donor once. For larger strata we sampled 1,000 permutations without fixed points. We removed the recipient’s own gene from the donated list and backfilled at the cutoff. For recipient i, let r(i, j ) denote recovery using the prediction for target 
+
+j at list length K. We averaged the difference between matched recovery and mean reassigned recovery over the same n eligible tasks, Gain K = 1
+
+n
+
+> n
+
+∑
+
+> i=1
+
+r(i, i ) − 1
+
+|Bi|
+
+∑
+
+> j∈Bi
+
+r(i, j )
+
+ , (10) where Bi contains the donor draws for task i, with multiplicity. Both terms exclude singletons and tasks without discoveries, so strata contribute in proportion to their eligible task counts. Shared responses can contribute to both terms. 
+
+Frequent-response baseline. As a target-independent baseline we counted significant increases and decreases separately for each readout in eligible development screens, excluding the held-out gene fold. We excluded the recipient development line when applicable and omitted Jurkat for the Datlinger comparisons. We used the more frequent direction, favouring increases in a tie, and ranked by that count. For activation screens we reversed signs. The expression and target masks still applied, so eligible lists could vary with the fold and recipient even though the scoring rule did not use target features. 
+
+Combining outputs from fixed predictors. We aligned CLAMP and each comparator on shared target–recipient pairs and readouts [17, 9, 28]. We excluded the target, masked readouts below 5 CPM in controls A and reversed the comparator signs for the CRISPR activation screen. We kept all predictors fixed when combining their outputs. We used predictor-specific combinations to explore complementarity with frozen outputs. The fitted weights for State and TxPert came from development screens. For State, each development line was held out in turn while the weights were estimated on the remaining lines. For TxPert, a single pair of weights was estimated on RPE1 and Jurkat and applied to K562 and external screens. The calibration routine fits a two-predictor ridge regression against centred responses with an L2
+
+penalty of 0.02. 
+
+> 20
+
+We applied the following fixed modulation and clipping rules after fitting the ridge weights to preserve large baseline predictions. We applied U to positive entries of each input. We normalized the CLAMP profile by its root mean square with a floor of 10 −6. For each readout, we multiplied the weighted original score by 1 + 0 .28 tanh (s/1 .5) , where s is the normalized CLAMP score times the sign of the original prediction. We added the weighted CLAMP contribution x after soft clipping to b tanh (x/b), where b is 0.72 times the 97th percentile of absolute modulated baseline scores. We skipped clipping when that percentile was at most 10 −6. We multiplied the entire combined TxPert profile by 0.75 outside K562 and reapplied U to positive entries of both combinations. For AtlasShift (K. Zheng, https://github.com/kaipengm2/Virtual-Cell-Challenge-2026), we instead rescaled its masked vector to the Euclidean norm of the CLAMP prediction and averaged the two vectors with equal weights. We evaluated CellGemma alone. 
+
+Matched populations. Of 5,579 tasks shared with State (1,184 families), 5,141 had discoveries and 5,140 also had a reassignment partner. Among 5,522 candidates with at least one reference, 5,086 qualified for both analyses. Of 57 without references, 55 had discoveries and 54 qualified for reassignment. The overall correctly paired comparison included all tasks with discoveries. For example, State recovery without references was 17.27% on 55 tasks, whereas both sides of the exchange comparison used the same 54 tasks. We used only reassignable tasks in each comparison for Fig. 5b, Supplementary Fig. 5a,b and Supplementary Fig. 8. For each predictor on each panel, we subtracted the pairing gain at 100 transcripts from that at each list length in Supplementary Fig. 5b. The naturally reference-free subset is descriptive. For Fig. 5c, we compared CLAMP alone and the combination separately against frozen State under the original input conditions. We used all 5,579 tasks for precision and retrieval and kept the two contrasts paired within each family draw. Reference-count strata contain different targets. 
+
+Matching references at prediction time. We fixed the 1,930 readouts and the original reas-signment strata even when withholding references from the 5,086 matched tasks (1,126 families). We compared direct CLAMP, frozen State and the arithmetic mean of the same target’s mea-surements in the other development lines. This mean used no upstream gate, similarity weights or training centring. Before fusion we masked the target and low-expression readouts and scaled both the mean and the model prediction to unit length. We either averaged the two unit vectors or fitted non-negative least squares separately for each model and reference count, excluding the recipient line, held-out family fold and test calibration half. A sensitivity analysis used CLAMP’s gated reference and centred State on the other lines’ mean predictions outside the test fold. For the intermediate comparison we retained the original CLAMP predictions and changed only the State arm, combining frozen State with the donor mean using the same fitted weights as in the matched comparison. We resampled families for differences in pairing gain between arms (Fig. 5b and Supplementary Fig. 8a). For the gated sensitivity analysis we used the gated donor profile for both predictors (Extended Data Fig. 8b). We used frozen outputs from a State model trained on the Replogle–Nadig screens without CLAMP’s family holdouts. Withholding an explicit reference leaves prior training exposure intact. 
+
+Candidate selection and statistical inference 
+
+Calibration and selection. Within each cohort we sorted scores from lowest to highest and divided them into ten consecutive groups, assigning any extra candidates to the lowest-scoring groups first. For retention curves we selected candidates in descending score order, rounding each 
+
+> 21
+
+quota upwards. This gave 3,957 candidates in the highest calibration decile and 3,985 at 10% retention. We averaged cohort means within studies and weighted the seven studies equally. 
+
+Selection rules. In each of four settings we sampled 200 pools of 50 candidates (Extended Data Fig. 10a). We withheld all same-target references in X-Atlas and Feng. Stratified rules selected two candidates per quintile of basal expression. The branch-based score included agreement between branches, prediction magnitude and reconstructed dependency. Rules based on reference quality or agreement selected at random when references were absent. Relative improvement was 100 times the ratio of precision under each rule to precision under stratified random selection, minus 100. Supplementary Table 12 gives absolute precisions and paired differences. 
+
+Fixed budgets and independent assays. Each rule selected ten targets from the same 200 pools of 50 drawn without replacement within each of 25 eligible cohorts (39,626 candidates from six studies). For these pools and the retrospective cost analysis, we fixed PYTHONHASHSEED=0 before starting CPython 3.12. We ranked the entire pool or selected two per basal-expression quintile. For the strict no-reference analysis, we excluded targets with a reference or a match by Ensembl identifier or symbol in development screens. Ten cohorts retained at least 50 candidates (33,000 in total). We averaged cohorts within studies and weighted studies equally. 
+
+Ranking and predicting jointly. In Fig. 6b,c, calibrated ridge combined unit-normalized ridge and donor predictions with development weights where references were available. We fitted its selection score on the same development rows as the CLAMP score using the four reference features, input coverage, log target expression and ridge magnitude. Cell-line holdouts selected a penalty of 10,000. Each workflow scored its own predicted lists. For the ranking-only comparison in Fig. 6c, branch agreement was the cosine similarity between the linear and nonlinear predictions. This score, basal expression and random selection all used the same CLAMP transcript lists. Ranking by uncalibrated ridge magnitude used ridge lists. 
+
+Counting hits. For each perturbation we counted H correctly signed discoveries among up to 100 non-zero predictions. With D discoveries among M eligible readouts and list length L, the binomial criterion required H ≥ 1 and Pr {X ≥ H} ≤ 0.05 for X ∼ Binomial (L, D /(2 M )) . This nominal test assumes independent draws and equiprobable signs. For the reassignment criterion we applied the same 0.05 cutoff to the fraction of reassigned lists with at least H hits, adding one to numerator and denominator. Within each cohort we reassigned among candidates with the same reference count if the stratum contained at least 20 candidates. For smaller strata we used the whole cohort. The multi-hit criterion required D ≥ 5 and H ≥ 2. Total hits sum H over selected perturbations, so a transcript can contribute more than once. For the seven independent conditions we rounded one-fifth of each pool to the nearest integer, selected at least two targets per condition and summed counts. The ridge score ranked direct ridge predictions in this analysis. 
+
+Crossing ranking scores and predicted lists. We applied both scores to each set of lists in the 25 cohorts at observed reference counts and the ten without references (Supplementary Fig. 6a,b). If r of N candidates outrank a target, its probability of selection among the top ten in a random pool of 50 is ∑9
+
+> j=0
+
+(rj
+
+)( N −1−r
+
+> 49 −j
+
+)(N
+
+> 50
+
+) .
+
+We averaged probabilities over ties and used them to weight binomial and multi-hit indicators and signed hit counts. We summed over candidates and averaged first within and then across studies. These exploratory estimates average over all pools and have no bootstrap intervals. 
+
+> 22
+
+Ranking by reference count (Supplementary Fig. 9b). In the same 25 cohorts we held CLAMP transcript lists fixed. We used the selection probabilities above for four rules. We ranked the candidates by the frozen reliability score or by observed reference count k in descending order (range 0–4, with random ties). For random selection each candidate had probability 10/ N . For the within-count control we replaced each reliability-based selection probability by its mean among candidates in the same cohort with the same k. This is the exact expectation under random permutation of the scores within these groups. It preserves the expected number selected at every count. The score itself caps its count feature at three. We also recalculated the mean difference after omitting each study in turn. These post hoc comparisons have no resampling intervals. 
+
+Retrospective charges for using existing references. In each fixed external and development cohort we drew 200 pools of up to 50 targets per scenario and averaged yields across donors. For a reference shared among m = 1 , 2, 4, 9 recipients we assigned a charge of 1/ m assays per selected target. We screened 5, 10, 8 or 9 targets with one reference versus 10, 15, 10 or 10 directly. At m = 2 , 15 external cohorts met the larger quota and we scaled yields by 10/15 . Otherwise 19 cohorts qualified. Ranking used the complete donor pool. Only selected targets incurred the charge. This calculation excludes the expense of creating the pool (Supplementary Fig. 6d). In seven independent arms we split scores into halves, assigning an extra record to the upper half for odd totals. We reversed predicted signs for all methods in the Tian CRISPR activation arm. For low-expression calls, we ranked all readouts by absolute predicted change and counted non-zero predictions below 1 CPM in controls B among the top 100. The six comparators in Extended Data Fig. 9c used neither the upstream gate nor the basal expression mask before ranking. For the 182 candidates without a reference, transfer returned a zero vector. We assigned these predictions zero sign accuracy and included them in the condition means. This measure therefore reflects both coverage and direction. For signed precision, we calculated the paired difference between CLAMP and each comparator within each arm, then averaged the seven differences with equal weights. We also report a descriptive sensitivity analysis that weights each of the 207 candidates equally using the unrounded arm means (Extended Data Fig. 9d). 
+
+Uncertainty. We resampled homology families 2,000 times, keeping paired conditions and re-cipient lines together. Candidate rankings, bins and selected lists remained fixed during family resampling. For batch yields we weighted each candidate’s hit count by its selection frequency across the 200 pools. Intervals for model variants, sensitivity analyses and candidate selection are pointwise, without adjustment for multiple comparisons. For Extended Data Fig. 10a, we instead resampled the 200 candidate pools 2,000 times, keeping selection rules paired within pools. We used the 2.5th and 97.5th percentiles of the contrasts as 95% confidence limits conditional on the screens and fitted predictors. We report proportions as percentages, their differences in percentage points and batch yields as counts. 
+
+> 23
+
+# Data availability 
+
+Perturbation screens. K562 and RPE1 data are available from Figshare 20029387 [5, 61] and HepG2 and Jurkat data from GEO GSE264667 [6]. The external screens comprise X-Atlas/Orion for HCT116 and HEK293T [7], the Feng induced pluripotent stem cell screens (Figshare 26819743) [47, 62] and the Broad panel (Figshare 33273600) [48, 63]. The original studies describe the neu-ronal [49, 58], melanoma [50], primary T-cell [51, 52], Calu-3 [57] and THP-1 [55] screens. The Schmidt primary T-cell data are available from GEO GSE190604 [52]. The two Datlinger studies are available at GEO GSE92872 [53] and GSE168620 [54]. We obtained the Tian activation, Pa-palexi and Wessels data from scPerturb v1.4, Zenodo 13350497 [64, 65]. Supplementary Table 1b lists the individual screening conditions. 
+
+Molecular data. Basal expression profiles came from CELLxGENE, the Human Cell Atlas and DepMap Public 24Q4 [66]. We used the human GO annotation releases of 9 December 2019 and 21 May 2026 for the retrospective analysis. The molecular inputs and their processing are described in Methods. 
+
+Data underlying the results. Supplementary Tables 1–12 are provided in Supplementary_Tables.xlsx and include study populations, reproducibility, molecular inputs, response-prediction comparisons, historical analyses and candidate selection. Supplementary Table 1a summarizes screen eligibility and Supplementary Table 1b lists individual conditions. Figure-specific Source Data workbooks provide numerical values and statistical summaries in separate worksheets for individual panels. Original_CSV.zip contains the underlying CSV files. 
+
+# Code availability 
+
+The CLAMP source code will be publicly released under the MIT License upon acceptance of the manuscript. 
+
+> 24
+
+# References 
+
+[1] Bunne, C., Roohani, Y., Rosen, Y. et al. How to build the virtual cell with artificial intelligence: Priorities and opportunities. Cell 187 (25), 7045–7063 (2024). doi:10.1016/j.cell.2024.11.015 [2] Regev, A., Teichmann, S. A., Lander, E. S. et al. The Human Cell Atlas. eLife 6, e27041 (2017). doi:10.7554/elife.27041 [3] CZI Cell Science Program, Abdulla, S., Aevermann, B. et al. CZ CELLxGENE Discover: a single-cell data platform for scalable exploration, analysis and modeling of aggregated data. Nucleic Acids Research 53 (D1), D886–D900 (2025). doi:10.1093/nar/gkae1142 [4] Dixit, A., Parnas, O., Li, B. et al. Perturb-Seq: Dissecting Molecular Circuits with Scalable Single-Cell RNA Profiling of Pooled Genetic Screens. Cell 167 (7), 1853–1866.e17 (2016). doi:10.1016/j.cell.2016.11.038 [5] Replogle, J. M., Saunders, R. A., Pogson, A. N. et al. Mapping information-rich genotype–phenotype landscapes with genome-scale Perturb-seq. Cell 185 (14), 2559–2575.e28 (2022). doi:10.1016/j.cell.2022.05.013 [6] Nadig, A., Replogle, J. M., Pogson, A. N. et al. Transcriptome-wide analysis of differential expression in perturbation atlases. Nature Genetics 57 (5), 1228–1237 (2025). doi:10.1038/s41588-025-02169-3 [7] Huang, A. C., Hsieh, T.-H. S., Zhu, J. et al. X-Atlas/Orion: Genome-wide Perturb-seq Datasets via a Scalable Fix-Cryopreserve Platform for Training Dose-Dependent Biological Foundation Models. bioRxiv preprint (2025). doi:10.1101/2025.06.11.659105 [8] Roohani, Y., Huang, K. & Leskovec, J. Predicting transcriptional outcomes of novel multigene perturbations with GEARS. Nature Biotechnology 42 (6), 927–935 (2024). doi:10.1038/s41587-023-01905-6 [9] Wenkel, F., Tu, W., Masschelein, C. et al. TxPert: using multiple knowledge graphs for prediction of transcriptomic perturbation effects. Nature Biotechnology , published online 1 May (2026). doi:10.1038/s41587-026-03113-4 [10] Zhu, O. & Li, J. Scouter predicts transcriptional responses to genetic perturbations with large language model embeddings. Nature Computational Science 6(1), 21–28 (2026). doi:10.1038/s43588-025-00912-8 [11] Littman, R., Levine, J., Maleki, S. et al. Gene-embedding-based prediction and functional evaluation of perturbation expression responses with PRESAGE. bioRxiv preprint (2025). doi:10.1101/2025.06.03.657653 [12] Lotfollahi, M., Wolf, F. A. & Theis, F. J. scGen predicts single-cell perturbation responses. Nature Methods 16 (8), 715–721 (2019). doi:10.1038/s41592-019-0494-8 [13] Lotfollahi, M., Klimovskaia Susmelj, A., De Donno, C. et al. Predicting cellular responses to complex perturbations in high-throughput screens. Molecular Systems Biology 19 (6), e11517 (2023). doi:10.15252/msb.202211517 [14] Theodoris, C. V., Xiao, L., Chopra, A. et al. Transfer learning enables predictions in network biology. 
+
+Nature 618 (7965), 616–624 (2023). doi:10.1038/s41586-023-06139-9 [15] Cui, H., Wang, C., Maan, H. et al. scGPT: toward building a foundation model for single-cell multi-omics using generative AI. Nature Methods 21 (8), 1470–1480 (2024). doi:10.1038/s41592-024-02201-0 [16] Hao, M., Gong, J., Zeng, X. et al. Large-scale foundation model on single-cell transcriptomics. Nature Methods 21 (8), 1481–1491 (2024). doi:10.1038/s41592-024-02305-7 [17] Adduri, A. K., Gautam, D., Bevilacqua, B. et al. Predicting cellular responses to perturbation across diverse contexts with State. Cell 189 (19), 5914–5931.e20 (2026). doi:10.1016/j.cell.2026.07.052 [18] Miladinovic, D., Höppe, T., Chevalley, M. et al. In silico biological discovery with large perturbation models. Nature Computational Science 5(11), 1029–1040 (2025). doi:10.1038/s43588-025-00870-1 [19] Verma, R., Adduri, A., Bevilacqua, B. et al. PIE: Generalizing perturbation effects across unseen perturbations, contexts and datasets. bioRxiv preprint (2026). doi:10.64898/2026.10.02.756297 
+
+> 25
+
+[20] Li, Y., Liu, Z., Wu, G. et al. Macro, a virtual cell model for predicting perturbation responses across cellular contexts. arXiv:2612.21315v2 (2026). [21] Viñas Torné, R., Wiatrak, M., Piran, Z. et al. Systema: a framework for evaluating genetic perturbation response prediction beyond systematic variation. Nature Biotechnology 44 (6), 1050–1059 (2026). doi:10.1038/s41587-025-02777-8 [22] Liang, H. & Singh, R. COMPASS: Component-Wise Inference of Shared and Gene-Specific Perturbation Response. bioRxiv preprint (2026). doi:10.64898/2026.08.03.742643 [23] Radhakrishnan, S. K., Lee, C. S., Young, P. et al. Transcription factor Nrf1 mediates the proteasome recovery pathway after proteasome inhibition in mammalian cells. Molecular Cell 38 (1), 17–28 (2010). doi:10.1016/j.molcel.2010.02.029 [24] Kuznets-Speck, B., Kumari, N., Senthilkumar, I. et al. Co-fluctuations of genes in single cells predict transcriptome-wide outcomes to perturbations. bioRxiv preprint, version 2 (2026). doi:10.1101/2025.06.27.661814 [25] Seal, R. L., Braschi, B., Gray, K. et al. Genenames.org: the HGNC resources in 2023. Nucleic Acids Research 51 (D1), D1003–D1009 (2023). doi:10.1093/nar/gkac888 [26] The Gene Ontology Consortium, Aleksander, S. A., Balhoff, J. et al. The Gene Ontology knowledgebase in 2023. Genetics 224 (1), iyad031 (2023). doi:10.1093/genetics/iyad031 [27] Wu, X. S., He, X.-Y., Ipsaro, J. J. et al. OCA-T1 and OCA-T2 are coactivators of POU2F3 in the tuft cell lineage. Nature 607 (7917), 169–175 (2022). doi:10.1038/s41586-022-04842-7 [28] Wang, E., Mahmoudieh, P., Zhou, W. et al. Predicting transcriptional responses to diverse perturbations with CellGemma. Google DeepMind technical report (2026). https://storage.googleapis.com/deepmind-media/gemma/cellgemma-report.pdf [29] Radivojac, P., Clark, W. T., Oron, T. R. et al. A large-scale evaluation of computational protein function prediction. Nature Methods 10 (3), 221–227 (2013). doi:10.1038/nmeth.2340 [30] Ahlmann-Eltze, C., Huber, W. & Anders, S. Deep-learning-based gene perturbation effect prediction does not yet outperform simple linear baselines. Nature Methods 22 (8), 1657–1661 (2025). doi:10.1038/s41592-025-02772-6 [31] Wenteler, A., Occhetta, M., Branson, N. et al. PertEval-scFM: Benchmarking Single-Cell Foundation Models for Perturbation Effect Prediction. In Proceedings of the 42nd International Conference on Machine Learning , PMLR 267 , 66633–66677 (2025). https://proceedings.mlr.press/v267/wenteler25a.html [32] Molina, A. & Zhang, X. Perturbation response decomposition enables biologically aligned generalization to unseen perturbations and cellular contexts. bioRxiv preprint (2026). doi:10.64898/2026.07.24.740459 [33] Wei, Z., Wang, Y., Gao, Y. et al. Benchmarking algorithms for generalizable single-cell perturbation response prediction. Nature Methods 23 (2), 451–464 (2026). doi:10.1038/s41592-025-02980-0 [34] Miller, H. E., Mejia, G. M., Leblanc, F. J. A. et al. Deep learning perturbation models can outperform baselines on calibrated metrics. Nature Biotechnology , published online 1 October (2026). doi:10.1038/s41587-026-03307-w [35] Szklarczyk, D., Kirsch, R., Koutrouli, M. et al. The STRING database in 2023: protein-protein association networks and functional enrichment analyses for any sequenced genome of interest. 
+
+Nucleic Acids Research 51 (D1), D638–D646 (2023). doi:10.1093/nar/gkac1000 [36] Dempster, J. M., Boyle, I., Vazquez, F. et al. Chronos: a cell population dynamics model of CRISPR experiments that improves inference of gene fitness effects. Genome Biology 22 (1), 343 (2021). doi:10.1186/s13059-021-02540-7 [37] Karczewski, K. J., Francioli, L. C., Tiao, G. et al. The mutational constraint spectrum quantified from variation in 141,456 humans. Nature 581 (7809), 434–443 (2020). doi:10.1038/s41586-020-2308-7 [38] Garcia-Alonso, L., Holland, C. H., Ibrahim, M. M., Turei, D. & Saez-Rodriguez, J. Benchmark and integration of resources for the estimation of human transcription factor activities. Genome Research 
+
+29 (8), 1363–1375 (2019). doi:10.1101/gr.240663.118 
+
+> 26
+
+[39] Türei, D., Valdeolivas, A., Gul, L. et al. Integrated intra- and intercellular signaling knowledge for multicellular omics analysis. Molecular Systems Biology 17 (3), e9923 (2021). doi:10.15252/msb.20209923 [40] The GTEx Consortium. The GTEx Consortium atlas of genetic regulatory effects across human tissues. Science 369 (6509), 1318–1330 (2020). doi:10.1126/science.aaz1776 [41] Ghandi, M., Huang, F. W., Jané-Valbuena, J. et al. Next-generation characterization of the Cancer Cell Line Encyclopedia. Nature 569 (7757), 503–508 (2019). doi:10.1038/s41586-019-1186-3 [42] Thul, P. J., Åkesson, L., Wiking, M. et al. A subcellular map of the human proteome. Science 
+
+356 (6340), eaal3321 (2017). doi:10.1126/science.aal3321 [43] Tsitsiridis, G., Steinkamp, R., Giurgiu, M. et al. CORUM: the comprehensive resource of mammalian protein complexes–2022. Nucleic Acids Research 51 (D1), D539–D545 (2023). doi:10.1093/nar/gkac1015 [44] Milacic, M., Beavers, D., Conley, P. et al. The Reactome Pathway Knowledgebase 2024. Nucleic Acids Research 52 (D1), D672–D678 (2024). doi:10.1093/nar/gkad1025 [45] Kanehisa, M., Furumichi, M., Sato, Y., Kawashima, M. & Ishiguro-Watanabe, M. KEGG for taxonomy-based analysis of pathways and genomes. Nucleic Acids Research 51 (D1), D587–D592 (2023). doi:10.1093/nar/gkac963 [46] Lin, Z., Akin, H., Rao, R. et al. Evolutionary-scale prediction of atomic-level protein structure with a language model. Science 379 (6637), 1123–1130 (2023). doi:10.1126/science.ade2574 [47] Feng, C., Peets, E. M., Zhou, Y. et al. A genome-scale single-cell CRISPRi map of trans gene regulation across human pluripotent stem cell lines. Cell Genomics 6(2), 101076 (2026). doi:10.1016/j.xgen.2025.101076 [48] Maffa, S., Boyle, I. A., Ward, L. et al. Dissecting context-dependent cancer vulnerabilities using Perturb-seq. bioRxiv preprint (2026). doi:10.64898/2026.08.24.746802 [49] Tian, R., Abarientos, A., Hong, J. et al. Genome-wide CRISPRi/a screens in human neurons link lysosomal failure to ferroptosis. Nature Neuroscience 24 (7), 1020–1034 (2021). doi:10.1038/s41593-021-00862-0 [50] Frangieh, C. J., Melms, J. C., Thakore, P. I. et al. Multimodal pooled Perturb-CITE-seq screens in patient models define mechanisms of cancer immune evasion. Nature Genetics 53 (3), 332–341 (2021). doi:10.1038/s41588-021-00779-1 [51] Shifrut, E., Carnevale, J., Tobin, V. et al. Genome-wide CRISPR screens in primary human T cells reveal key regulators of immune function. Cell 175 (7), 1958–1971.e15 (2018). doi:10.1016/j.cell.2018.10.024 [52] Schmidt, R., Steinhart, Z., Layeghi, M. et al. CRISPR activation and interference screens decode stimulation responses in primary human T cells. Science 375 (6580), eabj4008 (2022). doi:10.1126/science.abj4008 [53] Datlinger, P., Rendeiro, A. F., Schmidl, C. et al. Pooled CRISPR screening with single-cell transcriptome readout. Nature Methods 14 (3), 297–301 (2017). doi:10.1038/nmeth.4177 [54] Datlinger, P., Rendeiro, A. F., Boenke, T. et al. Ultra-high-throughput single-cell RNA sequencing and perturbation screening with combinatorial fluidic indexing. Nature Methods 18 (6), 635–642 (2021). doi:10.1038/s41592-021-01153-z [55] Papalexi, E., Mimitou, E. P., Butler, A. W. et al. Characterizing the molecular regulation of inhibitory immune checkpoints with multimodal single-cell screens. Nature Genetics 53 (3), 322–331 (2021). doi:10.1038/s41588-021-00778-2 [56] Wessels, H.-H., Méndez-Mancilla, A., Hao, Y. et al. Efficient combinatorial targeting of RNA transcripts in single cells with Cas13 RNA Perturb-seq. Nature Methods 20 (1), 86–94 (2023). doi:10.1038/s41592-022-01705-x [57] Sunshine, S., Puschnik, A. S., Replogle, J. M. et al. Systematic functional interrogation of SARS-CoV-2 host factors using Perturb-seq. Nature Communications 14 (1), 6245 (2023). doi:10.1038/s41467-023-41788-4 
+
+> 27
+
+[58] Tian, R., Gachechiladze, M. A., Ludwig, C. H. et al. CRISPR Interference-Based Platform for Multimodal Genetic Screens in Human iPSC-Derived Neurons. Neuron 104 (2), 239–255.e12 (2019). doi:10.1016/j.neuron.2019.07.014 [59] Benjamini, Y. & Hochberg, Y. Controlling the False Discovery Rate: A Practical and Powerful Approach to Multiple Testing. Journal of the Royal Statistical Society. Series B (Methodological) 
+
+57 (1), 289–300 (1995). doi:10.1111/j.2517-6161.1995.tb02031.x [60] Szklarczyk, D., Gable, A. L., Lyon, D. et al. STRING v11: protein–protein association networks with increased coverage, supporting functional discovery in genome-wide experimental datasets. Nucleic Acids Research 47 (D1), D607–D613 (2019). doi:10.1093/nar/gky1131 [61] Replogle, J. & Weissman, J. “Mapping information-rich genotype-phenotype landscapes with genome-scale Perturb-seq” Replogle et al. 2022 processed Perturb-seq datasets. Figshare+ https://doi.org/10.25452/figshare.plus.20029387 (2022). [62] Feng, C. A genome-scale single cell CRISPRi map of trans gene regulation across many human pluripotent stem cell lines (Transcriptional Changes). figshare https://doi.org/10.6084/m9.figshare.26819743 (2025). [63] Ward, L. Dissecting context-dependent cancer vulnerabilities using Perturb-seq - Data. figshare https://doi.org/10.6084/m9.figshare.33273600 (2026). [64] Peidli, S., Green, T. D., Shen, C. et al. scPerturb: harmonized single-cell perturbation data. Nature Methods 21 (3), 531–540 (2024). doi:10.1038/s41592-023-02144-y [65] Peidli, S., Green, T. D., Shen, C. et al. scPerturb Single-Cell Perturbation Data: RNA and protein h5ad files. Zenodo, version 1.4 https://doi.org/10.5281/zenodo.13350497 (2022). [66] DepMap, Broad. DepMap 24Q4 Public. Figshare+ https://doi.org/10.25452/figshare.plus.27993248 (2024). 
+
+# Acknowledgements 
+
+We thank the CFFF platform of Fudan University for providing technical support for this work. 
+
+# Funding 
+
+This research was supported by the National Key R&D Program of China (grant no. 2025YFC3608000). 
+
+# Author contributions 
+
+Z.H. conceived and designed the study and supervised the project. C.Z. and S.W. performed the computational analyses and interpreted the results. H.Z. synthesized the findings and articulated the main conclusions of the study. C.Z., S.W. and H.Z. wrote the original manuscript. X.Q., B.F., Y.J., Z.L., Y.C., J.W. and L.J. provided scientific advice and contributed to discussions of the methodology and interpretation of the results. All authors reviewed and approved the final manuscript. 
+
+# Competing interests 
+
+The authors declare no competing interests. 
+
+> 28
+
+26S proteasome 
+
+Mean response 
+
+positive in 6/6 
+
+> screens
+
+Cytosolic ribosome 
+
+Mean response 
+
+negative in 5/6  
+
+> screens Proteasome Ribosome
+
+Screen Resting correlation 
+
+> Mean r
+
+Response of other subunits               
+
+> Mean log fold change 00.2 0.4 0.6 −0.2 00.2 0.4 0.6 HepG2 RPE1 Jurkat K562 K562 GW HCT116 XA +0.55
+> −0.11 +0.40
+> −0.04 +0.33
+> −0.16 +0.27
+> −0.13 +0.17
+> −0.15 +0.21 +0.05
+> Up / tested
+> 22/22 13/78 21/21 33/75 7/7 3/76 15/15 7/76 9/9 3/47 18/18 49/66
+
+a Resting correlations and responses to knockdown Change per cell and positive / total targets 26S PA700 Mito. 55S Complex I K562 RPE1 Jurkat HepG2 
+
+> +22.9 +14.3
+> −9.7
+> −7.2 +31.0 +19.3
+> −0.9 +1.5 +33.4 +20.2
+> −8.5
+> −10.0 +48.1 +25.2
+> −13.1
+> −18.5
+> 15/15 11/12 2/59 2/14 20/20 15/15 18/67 5/16 6/6 3/4 3/68 0/15 21/21 16/16 2/64 2/14
+> 26S counts rose in all 62 target–screen pairs
+
+b Raw counts after UMI matching RPE1 HepG2 HEK293T HCT116 Jurkat Feng fit K562 GW Feng non K562 59.0 30.7 2.7 5.2 6.2 5.4 0.2 1.2 54.3 51.9 32.4 25.2 16.0 13.5 0.7 0.0 Other Ribosomal Other Ribo.           
+
+> Not assessed 020 40 60 p53 programme Z > 1 (%) 1.4 1.6 1.7 1.5 1.2 1.6 1.6 1.9 1.9 1.3 2.2 1.6 1.4 1.8 2.3 2.0 2.0 1.9 1.9 1.6 1.8 1.6 2.3 2.4 2.0 1.9 2.0 2.6 2.0 2.5 2.0 0.7 1.5 1.0 1.2 1.6 1.3 1.5 1.2 TP53 CDKN1A MDM2 BAX BBC3 Basal RNA log10(CPM + 1) 02.6
+> NA NA NA NA NA NA
+
+c p53 activation and basal RNA PSMB5 K562 cells 
+
+β 5
+
+26S proteasome 21 other subunits 
+
+Unperturbed K562 cells 
+
+Control RNA hGU
+
+Target attributes 8 sources Association Dependency Regulation Basal RNA Localization Gene sets Sequence Text 
+
+Masked transformer 
+
+416 latent features 912 decoded attributes 
+
+Gene representation u Response prediction Gates Subunit scores 
+
+uh+ ×
+
+CSigned edges Direct and two-step paths GGG U
+
+GU
+
+Gate value 0.75 10.02 score units 21 subunits, ordered by Z Σ
+
+Optional reference from RPE1 
+
+Measured response U
+
+Transferred profile R 
+
+PSMB5 knockdown 
+
+Σ
+
+Direct prediction P k = 0 k = 1 
+
+Negative score PSMA1 Fourfold wider scale Calibrated combination 
+
+Target and cell context 
+
+> 32 state + 2 target features
+
+Expression gate 
+
+> Transcript abundance
+
+Upstream gate 
+
+> Edgeweighted regulator expression
+
+Reconstruct masked attributes Average of full and lowrank fits Residual network + projection 
+
+P1 Linear P2 Nonlinear P3 Regulatory 
+
+Combined prediction Ŷ 
+
+d Direct prediction in K562 and transfer of a PSMB5 measurement from RPE1 Fig. 1 | How CLAMP predicts a knockdown response with and without a reference. a, Mean resting correlation and mean log fold change of other subunits after knockdown in six screens. Fractions give targets with a positive mean log fold change among those tested. K562 and K562 GW are distinct screens. b, Changes in raw molecules per cell after matching controls by batch and total unique molecular identifier (UMI) count. Fractions give positive changes over eligible targets. The 26S analysis includes 5,986 perturbed cells. c, Percentage of perturbations in each group activating the p53 programme (Z > 1), alongside resting expression in log 10 (CPM + 1) .HepG2 and Feng fit had similar basal TP53 expression but different activation frequencies after ribosomal knockdown. CPM, counts per million. NA denotes missing basal RNA values. d, PSMB5 knockdown in K562. Target and recipient subscripts are omitted. Gene vector u contains 416 latent features and 912 decoded attributes. Context h
+
+combines cell state with the target’s log abundance and expression percentile. Gate G depends on transcript abundance. Gate U uses regulator expression weighted by the magnitudes of signed edges C to modulate P3 and reference transfer. The blue Σ gives reference-free prediction P . Branch weights sum to one. Here P3 has zero weight (dashed line). With k same-target references (here, one from RPE1), the green Σ combines P and transferred profile R to give ̂ Y . Its calibrated weights need not sum to one. Bars show signed scores ordered by withheld K562 measurements. Of 21 partners, 18 had Z > 2.5 (Extended Data Fig. 1b). P and R agree on PSMA1 (outlined), yet ̂ Y
+
+(fourfold wider scale) yields fewer top-100 hits (Fig. 4d). 
+
+29 Learning across genes                    
+
+> Sequence Interactions Dependency Basal RNA Function masked
+> Masked encoder Decoded function
+> Compare with known attributes Only known entries provide reconstruction targets Association Dependency Regulation Basal RNA Localization Functions Sequence Text T0 T1 T2 T3
+> 8421Sources
+> Inputs retained
+> +0.06 +0.01
+> −0.20
+> −0.03 +0.18 0.00 +0.04 0.00
+> −0.03
+> −0.06 +0.04 +0.03 +0.16 0.00 +0.02
+> −0.01
+> −0.02
+> −0.08 +0.01 +0.05 +0.03 0.00 +0.02
+> −0.01
+> −0.02
+> −0.07 0.00 +0.05 0.00
+> −0.03 +0.01
+> −0.02 Location PR Location ROC Function PR Function ROC Dependency ρ
+> Dependency ROC Direction accuracy Sign ROC T0 T1 T2 T3
+> Decoder minus ridge −0.2 0.2 Input tier 0.1 0.2 0.3 0.4 0.5 0.6 Fine-function AUPRC T0 T1 T2 T3 Input tier Ridge Decoder Mean
+
+a Reconstructing hidden target attributes and testing later annotations 
+
+b Eight input sources across four tiers c Finegrained functional terms Historical test of a functional prediction 
+
+2019 inputs 2022 assay May 2026 GO 
+
+C11orf53 POU2AF2 Ranks by term 
+
+Molecular function T1 T2 T3 Eligible 
+
+Sequence-specific DNA binding  
+
+> GO:0043565
+
+1 1 1 330 
+
+Transcription coactivator activity  
+
+> GO:0003713
+
+17 16 24 329 d Ranking later GO annotations 
+
+Decoder Sequence ridge 
+
+AUROC Terms T1 T2 T3 ESM-2 Basic 
+
+All evidence 315 0.735 0.692 0.641 0.717 0.563 
+
+Direct 110 0.733 0.723 0.645 0.686 0.558 
+
+Families out 110 0.718 0.718 0.654 0.683 0.571 
+
+Symbol match 36 0.714 0.684 0.648 0.707 0.516 
+
+AUPRC Terms T1 T2 T3 ESM-2 Basic 
+
+All evidence 315 0.138 0.106 0.083 0.131 0.052 
+
+Direct 110 0.122 0.127 0.086 0.117 0.040 
+
+Families out 110 0.106 0.094 0.088 0.132 0.046 
+
+Symbol match 36 0.265 0.260 0.183 0.269 0.156 Darker colour indicates a higher score within each row. e How the same 122 gene–term pairs rank 
+
+T1 
+
+1–10 32 
+
+11–50 24 
+
+51–100 22 
+
+>100 44 
+
+T2 
+
+31 24 20 47 
+
+T3 
+
+21 24 19 58 
+
+Rank 
+
+19 pairs ranked in the top ten at all three tiers. Fig. 2 | Reconstructing molecular attributes and ranking genes for subsequently annotated functions. a, Only known labels enter the reconstruction loss. Historical inputs combine earlier records with current sequences and identifiers. Genes were chosen through subsequent name or symbol changes. Ranks for C11orf53 (now POU2AF2 )refer to the eligible candidates for each Gene Ontology (GO) term. b, Filled circles mark retained sources. Tiles show mean decoder minus ridge performance across five family folds. PR and ROC denote areas under precision–recall and receiver operating characteristic curves. c, Lines pair fold scores for fine-grained functional terms. Black ticks mark means. T0 permits related gene sets. d, Of 331 historical candidates, 224 gained evaluable annotations and 68 had direct assay or mutant phenotype evidence. Scores average over terms. Families out excludes all candidate families from training. Symbol match restricts direct evidence to 21 genes with verified historical symbols. Sequence ridge uses composition and biochemical features (Basic) or ESM-2 and biochemical features. 
+
+e, Ribbon widths count directly supported gene–term pairs. Colour follows the T1 rank band. Dark teal marks the 19 pairs in the top ten throughout. 
+
+30 Training screens Held-out gene families X-Atlas recipients   
+
+> K562 RPE1 HepG2 Jurkat
+> Fit on other gene families
+> Four development lines
+
+Direct prediction 
+
+> Learned mapping
+
+16-neighbour transfer 
+
+> Adjusted for recipient RNA No measurement of the same target (k = 0)
+
+HCT116 HEK293T 
+
+> Both methods in both lines
+> 12,790 matched tasks
+> 13,861 without references
+
+a Prediction for gene families held out of response training CLAMP CLAMP + 16-NN State-adjusted 16-NN Annotation 16-NN Linear branch Full-input ridge RNA + sequence ridge Decoded-attribute ridge Embedding 16-NN Masked 16-NN Response-only ridge HCT116 HEK293T 1.609 1.533 1.440 1.421 1.411 1.407 1.385 1.372 1.355 1.355 1.314 Change from state-adjusted 16-NN (pp) P@100 (%)       
+
+> −0.1 00.1 0.2 0.3
+> CLAMP vs state-adjusted 16-NN +0.169 pp (95% CI 0.128–0.206)
+
+b Direct prediction and neighbour transfer 1.2 1.4 1.6 1.8 Signed P@100 (%) Curated 16-NN Ridge CLAMP Low Sparse Mid Rich 912 2,620 6,551 3,778 n        
+
+> Targets with a prediction (%) 16-NN 094.7 99.7 100 CLAMP 100 100 100 100
+
+c Coverage and precision by annotation d What does recipient RNA change in the list? 
+
+Direct CLAMP · 15,513 tasks in eight cohorts 
+
+Recipient Tasks Calls avoided per 100 
+
+Below 1 CPM 
+
+Δ signed precision (pp) 
+
+At least 5 CPM 
+
+0 3 6 9 12 −0.5 0 0.5 1 1.5 
+
+Tian neurons 175 
+
+Shifrut TCR 16 
+
+Schmidt stim. 44 
+
+HCT116 6,532 
+
+THP-1 23 
+
+Calu-3 138 
+
+HEK293T 7,329 
+
+Feng iPS 1,256 
+
+Pooled 15,513 1.20 −0.001 
+
+Positive values favour the matched RNA profile over the exchanged profile. 
+
+e Which cell line responds more? 
+
+Separate strength model · one target per pair 
+
+Matched RNA Exchanged RNA 
+
+48 50 52 54 56 58 60 
+
+Dev4 10,449 pairs 
+
+50.05% 55.03% 
+
+Δ +4.98 pp [3.87, 6.16] 
+
+Broad-16 7,263 pairs 
+
+50.00% 56.78% 
+
+Δ +6.78 pp [4.87, 8.66] 
+
+Correctly ordered pairs (%) 
+
+In Broad, 82 targets were compared across 16 recipient cell lines. Fig. 3 | Direct prediction in held-out gene families and the contribution of recipient RNA. a, The four development lines lacked measurements of the test targets. We held out test families. Of 13,861 X-Atlas tasks, 12,790 had curated neighbours and entered b. b, Signed precision at 100 (P@100) relative to RNA-adjusted transfer from 16 neighbours. Bars average two lines. Hits require a correct sign and |Z| > 2.5. c, Natural annotation strata across 13,861 tasks. CLAMP and ridge cover all tasks. Curated neighbours give no prediction in the lowest stratum. d, We exchanged basal RNA profiles while keeping the target and measured response fixed. Left, non-zero calls below 1 count per million (CPM) per 100 before filtering, exchanged minus matched. Right, signed precision among transcripts with at least 5 CPM, matched minus exchanged. Independent controls defined expression. Pooled estimates weight tasks equally. e, A separate model ranks two cell lines by response strength for the same target. Its scores do not enter CLAMP transcript lists. We compared matched RNA with 1,000 exchanges per pair in the four development lines (Dev4) and 16 Broad lines (Supplementary Fig. 7d,e). Intervals in b,d,e are paired 95% family-bootstrap intervals. pp, percentage points. 
+
+31 T0 Full T1 No curated T2 RNA + sequence T3 Sequence Reference only 
+
+> Fixed target and recipient T0
+> 8
+> T1
+> 4
+> T2
+> 2
+> T3
+> 1Gene sources retained
+
+×                     
+
+> k = 0 k = 1 k = 2 k = 3
+> Prior measurements of this target
+> 16 predictions
+> per fixed task 3,627 tasks
+> X-Atlas n = 2,719
+> 678910 Signed P@100 (%) 0123
+> 1.49 [1.20, 1.75] Feng n = 672
+> 2.5 33.5 40123
+> 0.23 [0.04, 0.45] Broad-16 n = 236
+> 34560123
+> 1.59 [0.05, 3.70] Study mean n = 3,627
+> 45670123
+> 1.11 [0.58, 1.75]
+> Number of references (k) ·Change in the T0–T3 gap from k = 0 to k = 3 (reduction in pp, 95% CI)
+
+a Molecular inputs and reference count Change in signed precision after adding the first reference to direct CLAMP (pp) 
+
+0 0.5 1
+
+T0 −0.18 
+
+T3 +0.85 
+
+0 0.5 1
+
+T0 +0.15 
+
+T3 +0.28 
+
+0 0.5 1
+
+T0 +0.13 
+
+T3 +0.64 
+
+0 0.5 1
+
+T0 +0.03 
+
+T3 +0.59 b Recovery when there are 1–99 discoveries 2,083 tasks · CLAMP minus input-matched ridge 
+
+CLAMP (%) Ridge (%) Difference in percentage points with paired 95% interval 
+
+k = 0 
+
+T0 8.22 4.21 +4.01 [3.06, 5.31] 
+
+T1 8.01 3.92 +4.09 [3.10, 5.40] 
+
+T2 6.37 3.76 +2.60 [1.66, 3.83] 
+
+T3 5.98 3.76 +2.22 [1.43, 3.23] 
+
+k = 1 
+
+18.22 17.21 +1.01 [0.37, 1.81] 
+
+17.68 17.03 +0.66 [0.05, 1.43] 
+
+17.15 16.96 +0.18 [−0.42, 0.97] 
+
+17.07 16.86 +0.21 [−0.34, 0.92] 
+
+k = 2 
+
+20.96 20.76 +0.20 [−0.35, 0.95] 
+
+20.50 20.66 −0.17 [−0.67, 0.44] 
+
+20.43 20.57 −0.14 [−0.72, 0.57] 
+
+20.24 20.52 −0.28 [−0.79, 0.37] 
+
+k = 3 
+
+22.43 22.71 −0.28 [−0.83, 0.34] 
+
+22.22 22.50 −0.28 [−0.87, 0.49] 
+
+22.11 22.51 −0.40 [−1.07, 0.51] 
+
+21.87 22.52 −0.65 [−1.18, −0.05] 
+
+Each short axis spans −1.35 to 5.70 pp. The vertical mark is zero. Filled diamonds indicate intervals excluding zero. c How much does CLAMP add at the same reference count? 3,627 tasks · equal study weights 
+
+Full (T0) Sequence only (T3) Positive differences favour CLAMP. P2 has separate fusion weights. 
+
+> Δ signed precision (pp)
+
+Transfer alone 
+
+> −1 012
+
+n/a 0 1 2 3
+
+Ridge 
+
+0 1 2 3
+
+16 neighbours 
+
+0 1 2 3
+
+P2 nonlinear 
+
+0 1 2 3
+
+Number of same-target measurements supplied to both predictors 125 50 75 100 Rank in the top 100 No reference RPE1 Shared (43) List-specific (57) Teal links DDIT3, GCLM and PSMC4    
+
+> Up Down Hits Predicted increase Predicted decrease Predicted scores by rank
+> No reference
+> 0.3 0
+> −0.2
+
+96 4 83 RPE1 
+
+> 0.3 0
+> −0.2
+
+44 56 44     
+
+> 125 50 75 100 Within-list rank Genes per 100
+
+d PSMB5 in K562 with and without RPE1 Fig. 4 | Same-target measurements narrow the precision gap between full and sequence-only inputs. a, All 3,627 target–cell pairs had at least three same-target donors. We averaged over subsets of k donors, then equally across cell lines within studies and across studies. T0 uses eight sources, T1 omits curated annotations, T2 retains basal RNA and sequence, and T3 retains sequence. Recipient RNA stays fixed. Transfer alone uses donor responses after shrinkage and expression masking. Signed precision requires the correct sign and |Z| > 2.5. Shading spans T0 and T3. Labels give the reduction in this gap from zero to three references. Vertical scales differ. Below, precision with one reference minus precision with all references withheld. With full inputs the first-reference contrast was 
+
++0 .033 percentage points by study and −0.085 by task. 
+
+b, For 2,083 tasks with 1–99 discoveries at 5% false discovery rate, recovery divides correctly signed discoveries in the top 100 by all discoveries. Blue and orange give CLAMP and ridge percentages. Each interval compares CLAMP with ridge. c, CLAMP minus each predictor on the same tasks with the same donors, weighting studies equally. Transfer alone requires at least one reference. The nonlinear branch (P2) uses the training mode selected for CLAMP and separately fitted fusion weights. P2 contrasts are point estimates. Supplementary Table 9 gives the remaining input tiers and predictors. d, For PSMB5 in Fig. 1d, the two top-100 lists were ranked within 6,530 shared readouts. Links connect 43 shared transcripts. Dots give ranked scores. Signed hits as defined in a fell from 83 to 44 per 100. Intervals shown in a–c are paired 95% family-bootstrap intervals. pp, percentage points. 
+
+32 a Recovery and dependence on target identity X-Atlas · 6,987 tasks · k = 0 
+
+Whole-list reassignment   
+
+> Correct ABC
+> Target List
+> Reassigned ABC
+> Target List
+
+Pairing gain 
+
+Correct recovery minus reassigned recovery 
+
+Reassigned Correct Correct (%) Gain (pp) Predictor      
+
+> 01234
+> CLAMP
+
+2.45 +0.78  
+
+> Frequent list
+
+4.34 +0.03  
+
+> Latent neighbours
+
+2.11 +0.91  
+
+> Curated neighbours
+
+1.90 +0.68  
+
+> Input neighbours
+
+1.67 +0.35  
+
+> RNA + seq. neighbours
+
+1.63 +0.30  
+
+> Input ridge
+
+2.01 +0.39  
+
+> RNA + seq. ridge
+
+1.92 +0.29 
+
+> Normalized recovery (%)
+
+b What does direct prediction add to the donor mean? 5,086 tasks · 1,930 readouts 
+
+Same donor mean 
+
+> Fitted weights
+
+Add CLAMP 
+
+Add State 
+
+Correctly paired recovery 
+
+Donor alone 25.20%    
+
+> 0123
+
++2.29 [2.00, 2.67] +2.38 [2.21, 2.53] 
+
+Target-pairing gain 
+
+Donor alone 14.92 pp    
+
+> 0123
+
++1.49 [1.21, 1.84] +0.97 [0.81, 1.11] 
+
+> Change (pp), 95% CI
+
+CLAMP versus State as reference access changes Differences are CLAMP minus State (pp) 
+
+References 
+
+> CLAMP only Add mean to State Same mean, fitted Same mean, equal Both withheld
+
+Correct recovery (%)     
+
+> CLAMP State Difference [95% CI]
+> −4 −2 0
+
+25.43 25.21 +0.22 
+
+> [−0.41, 1.00]
+
+25.43 27.58 −2.15 
+
+> [−2.58, −1.69]
+
+27.50 27.58 −0.08 
+
+> [−0.38, 0.30]
+
+28.02 31.76 −3.73 
+
+> [−4.23, −3.09]
+
+21.88 25.21 −3.32 
+
+> [−4.26, −2.16]
+
+Pairing gain (pp)     
+
+> CLAMP State Difference [95% CI]
+> 0510
+
+16.67 6.97 +9.70 
+
+> [9.07, 10.44]
+
+16.67 15.90 +0.775 
+
+> [0.359, 1.246]
+
+16.41 15.90 +0.51 
+
+> [0.23, 0.87]
+
+16.19 15.12 +1.07 
+
+> [0.60, 1.69]
+
+9.99 6.97 +3.03 
+
+> [2.13, 4.14]
+> Adding the mean to State holds CLAMP fixed. Fitted weights are model-specific. Training exposure differs.
+
+c Combining CLAMP with frozen State improves overall precision 5,579 matched tasks 
+
+CLAMP − State Combined − State Original reference access · paired 95% CI 
+
+Signed precision at 100 (pp) 
+
+> −8 −6 −4 −2 024
+> −4.1 +1.4
+
+k = 0 
+
+> n = 57
+> −2.8 +1.9
+
+k = 1 
+
+> n = 367
+> −3.1 +2.2
+
+k = 2 
+
+> n = 1,680
+> −0.6 +2.9
+
+k = 3 
+
+> n = 3,475
+> −1.52 +2.58
+
+All  
+
+> n = 5,579
+> All State
+
+20.58% 
+
+> CLAMP
+
+19.06% 
+
+> Combined
+
+23.16% 
+
+Profile retrieval (percentile points)  
+
+> 010 20 30 40 +24.5 +13.2
+
+k = 0  
+
+> n = 57
+> +7.7 +7.6
+
+k = 1  
+
+> n = 367
+> +5.6 +5.2
+
+k = 2  
+
+> n = 1,680
+> +4.65 +4.61
+
+k = 3  
+
+> n = 3,475
+> +5.33 +5.07
+
+All  
+
+> n = 5,579
+> All State
+
+77.78 
+
+> CLAMP
+
+83.11 
+
+> Combined
+
+82.85 Fig. 5 | Direct predictions complement donor measurements and frozen predictors. a, We exchanged lists within recipient, readout panel and reference count. Normalized recovery divides correctly signed discoveries by the smaller of list length and discovery count. Pairing gain is correct minus reassigned recovery. The frequent list ranks transcripts by how often they responded in training. Latent neighbours omit the RNA adjustment used in Fig. 3b. b, The same 5,086 tasks have donors and exchange partners throughout. Top, change from the donor mean alone after adding a direct predictor with fitted weights. Bottom, CLAMP minus State for each endpoint, calculated before rounding. Initially only CLAMP receives references. The second row holds CLAMP fixed and supplies the donor mean to State. Both models then receive the same mean with separately fitted or equal weights. Equal weights average unit vectors. The last row withholds explicit references on the same 5,086 tasks. State predictions remain unchanged. State training lacked CLAMP’s family holdouts. c, Exploratory combinations on 5,579 matched tasks with original reference access, including 57 without donors. Bars compare CLAMP and the combination with frozen State. k counts references available to CLAMP. Tasks differ across counts. Signed precision counts correct signs with |Z| > 2.5 per 100 predictions. Retrieval gives the percentile rank of the measured profile. Comparisons in 
+
+b,c use 1,930 readouts and paired 95% family-bootstrap intervals. For other predictors see Supplementary Fig. 8c. pp, percentage points. 
+
+33 a Precision as fewer targets are retained      
+
+> 0510 15
+> Signed P@100 (%)
+> 10 20 30 50 75 100
+
+X-Atlas Broad-16 Feng Tian Frangieh Shifrut Schmidt Mean 
+
+Fraction retained within each cohort (%) 
+
+Top tenth 3,985 of 39,697 candidates 
+
+Study All (%) Top 10% Gain (pp), 95% CI 
+
+X-Atlas 2.53 12.39 +9.86 [9.03, 10.66] 
+
+Broad-16 3.71 8.90 +5.19 [0.20, 7.66] 
+
+Feng 2.74 5.59 +2.85 [2.11, 3.91] 
+
+Tian 0.97 1.05 +0.08 [−0.54, 0.57] 
+
+Frangieh 1.62 5.12 +3.49 [0.40, 8.38] 
+
+Shifrut 2.55 13.25 +10.70 [−0.07, 22.74] 
+
+Schmidt 7.01 11.19 +4.17 [−0.99, 12.35] 
+
+Mean 3.02 8.21 +5.19 [2.79, 7.52] 
+
+Signed precision at 100, averaged within studies b Selecting ten targets from fifty at observed reference counts 25 cohorts · 6 studies · 39,626 candidates 
+
+Ranking rule 
+
+200 pools per cohort 
+
+Nominal binomial    
+
+> Targets per ten
+> 0123
+
+CLAMP reliability 2.07 
+
+Calibrated ridge 1.42 
+
+Branch agreement 1.63 
+
+Basal expression 1.40 
+
+Ridge magnitude 0.56 
+
+Random 1.04 
+
+Reassignment    
+
+> Targets per ten
+> 0123
+
+1.32 1.04 1.02 0.78 0.05 0.54 
+
+Multi-hit    
+
+> Targets per ten
+> 0123
+
+2.51 1.40 1.82 1.60 0.79 1.38 
+
+Signed hits     
+
+> Hits per ten targets
+> 010 20 30 40
+
+28.4 19.1 22.5 16.8 15.0 14.1 c How consistent are the gains across cohorts? CLAMP minus comparator per ten selections · paired 95% CI 
+
+Comparator 
+
+Observed k No references 
+
+Nominal binomial  
+
+> Paired 95% CI Higher
+
+Calibrated ridge +0.65 [0.16, 1.18] 20/25 
+
+Branch agreement [0.11, 0.78] 19/25 
+
+Basal expression [−0.13, 1.37] 23/25 
+
+Ridge magnitude [0.74, 2.23] 24/25 
+
+Random [0.40, 1.64] 25/25 
+
+Calibrated ridge +0.55 [0.03, 1.21] 7/10 
+
+Branch agreement +0.13 [−0.02, 0.36] 5/10 
+
+Reassignment         
+
+> Paired 95% CI Higher
+> +0.28 [−0.02, 0.62] 19/25
+> [0.05, 0.54] 19/25
+> [0.04, 1.02] 22/25
+> [0.72, 1.84] 25/25
+> [0.32, 1.27] 24/25
+> +0.23 [0.04, 0.59] 7/10
+> +0.03 [−0.03, 0.11] 5/10
+
+Multi-hit         
+
+> Paired 95% CI Higher
+> +1.11 [0.39, 1.94] 18/25
+> [0.10, 1.29] 19/25
+> [−0.13, 1.82] 23/25
+> [0.74, 2.62] 23/25
+> [0.33, 1.88] 24/25
+> +1.21 [0.32, 2.20] 7/10
+> +0.45 [−0.03, 1.00] 7/10
+
+Signed hits         
+
+> Paired 95% CI Higher
+> +9.32 [0.95, 19.50] 20/25
+> [0.64, 10.59] 20/25
+> [−1.23, 23.70] 24/25
+> [−5.62, 27.78] 22/25
+> [3.62, 24.77] 24/25
+> +8.43 [−1.88, 20.46] 6/10
+> +1.99 [−1.13, 5.21] 8/10 ‘Higher’ counts cohorts favouring CLAMP. For observed k, see b for yields. Coloured intervals exclude zero.
+
+d Retrospective selection in seven independent conditions 42 of 207 candidates selected by each workflow 
+
+CLAMP Calibrated ridge Filled squares count qualifying selections within each quota 
+
+Condition Quota / n Binomial Multi-hit Signed hits Δ hits     
+
+> 020 40 60 80
+
+Datlinger 2017, stim. 5 / 25 000000 0
+
+Datlinger 2017, unstim. 4 / 19 000000 0
+
+Datlinger 2021, stim. 3 / 16 002276 +1 
+
+Datlinger 2021, unstim. 3 / 13 001133 0
+
+Papalexi, arrayed 2 / 8 012220 8 +12 
+
+Tian, CRISPRa 20 / 100 132012 3 +9 
+
+Wessels 2023 5 / 26 445482 69 +13 
+
+Total 42 / 207 5 8 12 9 124 89 +35 
+
+All candidates Mean signed P@100 CLAMP 4.79% Full-input ridge 4.90% Resting covariance 5.94% 
+
+CLAMP minus Δ precision (pp, 95% CI) Full-input ridge −0.11 [−1.32, 1.18] Resting covariance −1.16 [−2.81, 0.54] 
+
+CLAMP score Signed P@100 was higher in the top half than in the bottom half in 2 of 7 conditions. Fig. 6 | Retrospective prioritization of perturbations within screens. a, Signed precision among the highest-scoring candidates in 28 cohorts. Coloured lines show seven study means. The table gives the paired gain in percentage points (pp) for the top tenth over all candidates. The dark line and shading give the equal-study mean and its 95% interval. Rounding each cohort’s quota up retains 3,985 of 39,697 candidates at 10%. b, Each rule chose ten of fifty candidates in each of 200 pools per cohort. Reliability estimates signed precision by ridge regression on 12 features, including reference availability, count, signal quality and agreement. Calibrated ridge uses the same four reference features. Branch agreement is the cosine similarity of linear and nonlinear predictions. Binomial and reassignment counts require P ≤ 0.05 for correctly signed discoveries. Multi-hit requires five or more discoveries and at least two signed hits. A transcript hit counts once per target. c, Paired intervals for reliability minus each alternative at the observed reference counts in b. The lower rows repeat the comparison for 33,000 candidates without references in ten cohorts. “Higher” counts cohorts with a positive difference. Estimates use 200 sampled pools per cohort. Supplementary Fig. 6a averages over all possible pools. Agreement, basal expression and random ranking use CLAMP lists. Ridge uses its own lists. Intervals in a–c 
+
+are 95% family-bootstrap limits conditional on selection, paired in c. Cohorts have equal weight within studies and studies have equal weight. d, Each workflow retrospectively selected the same number per condition. Squares count qualifying perturbations and bars count transcript hits. Both workflows reversed signs for Tian CRISPR activation. Excluding Wessels left 42 signed hits for CLAMP and 20 for calibrated ridge. Below the totals, signed precision across all 207 candidates gives equal weight to each condition. Differences from full-input ridge and resting covariance have paired 95% family-bootstrap intervals (Extended Data Fig. 9c,d). For score halves see Extended Data Fig. 10c. Stim., stimulated. Unstim., unstimulated. 
+
+34 87 61 45 45 26 36 27 213 change sign              
+
+> Number of complexes 0123456Screens with positive mean response 26S proteasome PA700 Complex I Mito. 55S Ribosome
+> 327 326 203 141 92
+> Rank Negative Positive Six-screen mean
+> −0.2 00.2 0.4 0.6 Mean log fold change of other subunits
+
+a Response direction across six screens b Observed partners after PSMB5 knockdown 
+
+K562 · 18 of 21 measured partners above Z = 2.5 
+
+02.5 57.5 10 
+
+> PSMB4 PSMB7 PSMC4 PSMB2 PSMC3 PSMD4 PSMB3 PSMC1 PSMD13 PSMC5 PSMC6 PSMC2 PSMA5
+> PSMA1
+> PSMB6 PSMA7 PSMA4 PSMB1 PSMA6 PSMA2 PSMA3
+
+ZDirect prediction in this fold P1 P2 P3 0.02584 0.04002 −0.00551              
+
+> ×0.50 ×0.50 ×0.00 P = 0.03293 One reference from RPE1 2.563 ×P2.465 ×R (R = 0.00831) Fused score 0.10491 Observed Z 4.67 Z was withheld during prediction
+
+c Branch scores for PSMA1 Extended Data Fig. 1 | Responses across complexes and an individual proteasome prediction. a, Left, 327 complexes grouped by the number of screens with a positive mean response of the other subunits. Of these complexes, 213 showed responses of both signs across screens. Right, each point is one screen and diamonds show the unweighted mean over six screens. Ranks order all 327 complexes by increasing mean log fold change. Supplementary Fig. 1a shows the full matrix. b, Observed standardized effects for the 21 measurable partners of 
+
+PSMB5 in K562. The dashed line marks Z = 2 .5. The order matches the prediction tracks in Fig. 1d. c, For 
+
+PSMA1 , the validation weights for the linear, nonlinear and regulatory branches were 0.5, 0.5 and 0 in this fold. The lower bars show how the direct prediction P and the transferred RPE1 profile R contributed to the combined score 2.563 P + 2 .465 R (coefficients rounded). The measured K562 response was withheld during prediction. 
+
+35 −0.05 0 0.05 0.2 0.7 Within-screen resting correlation                                                     
+
+> −3
+> −0.5
+> −0.1 00.1 0.5 Mean log fold change 26S PA700 Ribosome 141 0.980 0.985 0.990 Pooled atlas correlation with PSMB5 0246810 Partner response (Z) 21 other 26S subunits PSMB2 PSMA1 PSMA5 PSMC1 PSMA3 K562 RPE1 Jurkat HepG2 HCT116 HEK293T 025 50 75 100 Correct direction (%) 26S Ribosome 50% K562 RPE1 Jurkat HepG2 K562 GW HCT116 HEK293T
+> 26S
+> −.5 0.5
+> PA700
+> −.5 0.5
+> Mito. 55S
+> −.5 0.5
+> Complex I
+> −.5 0.5
+> Nuclear pore
+> −.5 0.5 CPM Housekeeping Trimmed 105 estimates Mean log fold change in other subunits Development Primary T Independent Feng Broad-16 X-Atlas Frangieh Tian None 1–99 ≥100 discoveries 020 40 60 80 100 Fraction of tasks (%) BH hits Recovery (95% CI) Attainable hits
+> 02.1 10.8 32.8 72.5 100 100 Limit 010 20 30 Hits or recovery (%) 01–5 6–20 21–50 51–99 100–299 ≥300 9,787 8,106 2,999 1,512 1,170 1,935 3,474 n
+
+a Resting coexpression and response b PSMB5 knockdown in K562 
+
+c Direction from covariance d Sensitivity to normalization 
+
+e Discoveries by study f Discovery limits and recovery Extended Data Fig. 2 | Resting covariance, response direction and discovery counts across screens. a, Within-screen resting correlation and mean response of other subunits for 3,222 complex–screen combinations. Both axes use inverse hyperbolic sine scales. Tiles count other combinations on a log colour scale. 
+
+b, Pooled atlas correlations with PSMB5 and responses to its knockdown in K562. Orange marks Z > 2.5.
+
+c, Directional accuracy of the negative resting covariance rule for 21 proteasome and 78 ribosome targets shared across six backgrounds. Bars extend from 50% to the observed accuracy. d, Connected symbols compare three normalizations for each screen and complex. e, Task fractions by discovery count at 5% FDR. f, Bars show signed hits per 100 predictions at 5% false discovery rate after Benjamini–Hochberg correction. The strip gives mean attainable hits. Recovery divides hits by the smaller of 100 and the discovery count and is undefined at zero. Whiskers show 95% gene-family bootstrap intervals. 
+
+36 RPE1 HEK293T HCT116 Feng fit K562 Tian iPSC THP1 Calu-3 .33 .40 .41 .50 .58 .12 .50 TP53 .47 .40 .49 .41 .15 .50 .44 CDKN1A .57 .79 .36 .30 .02 .25 .64 .32 MYC .14 .23 .36 .40 .13 .09 .88 .88 STAT1 .17 .09 .10 .12 .05 .04 .74 .89 IRF1 .22 .12 .23 .20 .59 .53 IRF9 .43 .33 .41 .28 .19 .22 .03 MYB <.01 <.01 <.01 .32 GATA1 <.01 .18 <.01 .32 HNF4A <.01 .68 .20 .02 <.01 NANOG RNA proxy 0 1
+
+0 0 000 00000000000
+
+## a RNAderived regulatory weights −0.2      
+
+> −0.4
+> −9.2
+> −0.1
+> −0.3
+> −0.2 +0.1
+> −0.2 +0.1
+> −0.9 +0.2
+> −0.2 +0.1 +0.5 +0.2 +0.5 +0.2 0.0 +0.3 +0.1 +0.3
+> −0.1 +0.3 +0.3
+> −1.2
+> −6.6
+> −2.4
+> −2.0
+> −0.4 +0.1
+> −0.1 +0.6 Interactions Dependency Regulation Basal RNA Localization Functions Sequence Text Edge Dev4 X-Atlas Broad Change from full model −10 +10 Accuracy or retrieval difference
+
+b Rebuilding the network c Other outcomes on the 12,790 tasks covered by curated neighbours Two X-Atlas lines 
+
+HCT116 HEK293T Mean Each column has its own scale 
+
+Full ranking, |Z| > 3 (%) 
+
+0.44 0.60 0.75 
+
+Annotation 16-NN 0.553 
+
+RNA + seq. ridge 0.518 
+
+Full-input ridge 0.532 
+
+Embedding 16-NN 0.521 
+
+Masked 16-NN 0.526 
+
+State-adjusted 16-NN 0.571 
+
+Decoded ridge 0.524 
+
+Linear branch 0.549 
+
+CLAMP 0.666 
+
+CLAMP + 16-NN 0.624 
+
+Response-only ridge 0.474 
+
+Retrieval percentile 
+
+50.6 51.5 52.3 
+
+51.66 51.12 51.28 51.76 51.71 51.72 51.48 51.60 
+
+52.02 
+
+51.92 50.74 
+
+Recall at 300 (%) 
+
+2.33 2.51 2.70 
+
+2.50 2.52 2.53 2.46 2.46 2.51 2.46 2.53 
+
+2.67 
+
+2.59 2.53 
+
+Direction (%) 
+
+50.0 50.3 50.6 
+
+50.45 50.20 50.22 50.34 50.33 50.33 50.19 50.19 
+
+50.46 
+
+50.43 50.12 Extended Data Fig. 3 | Recipient RNA proxies, network reconstruction and alternative endpoints. a, RNA proxies for regulatory activity by recipient. Zeros indicate computed weights, distinct from missing basal RNA values in Fig. 1c. The weights do not measure protein activity. 
+
+b, Changes in edge prediction and retrieval after omitting each input and rebuilding the network. Dev4 denotes the four development lines. c, Additional endpoints for the 12,790 tasks in Fig. 3b. Lines connect the two recipients. Diamonds give their means. Full ranking precedes expression and effect-size filters. Direction is sign accuracy among active differentially expressed readouts. 
+
+37 a Which historical gene–term pairs retain high ranks? 
+
+122 directly supported pairs · lower rank is better 
+
+115510 10 30 30 100 100 300 300 
+
+> Sequence only (T3)
+
+Curated annotations masked (T1) 
+
+T1 better 
+
+75 
+
+Tied 
+
+5
+
+T3 better 
+
+42 
+
+Area counts coincident pairs. Both axes use log ranks. Historical inputs Recovery (%) Pairing gain (pp) Recipient Tier P@100 Correct Swapped Gain 95% CI HCT116  
+
+> 97 / 226
+> HEK293T
+> 118 / 230
+> Pooled
+> 215 / 456
+> T1 T2 T3 T1 T2 T3 T1 T2 T3
+> 1.18 1.13 1.10 2.02 1.99 2.04 1.61 1.56 1.57 1.11 0.91 0.70 2.09 1.43 1.72 1.65 1.19 1.26 1.46 1.56 1.46 1.60 1.48 1.60 1.54 1.51 1.54
+> −0.35
+> −0.65
+> −0.76 +0.48
+> −0.05 +0.11 +0.11
+> −0.32
+> −0.28
+> [−1.54, 0.95] [−1.67, 0.41] [−1.65, 0.15] [−0.71, 1.82] [−0.82, 1.05] [−0.87, 1.49] [−0.83, 1.04] [−0.98, 0.48] [−1.03, 0.68] n with discoveries / all tasks P@100 (%) uses all tasks
+
+b Historical inputs in XAtlas c All evidence in the symbol-matched set 
+
+76 candidates · 50 annotated genes · 79 terms 
+
+Predictor AUROC 
+
+0.50 0.65 0.80 
+
+Decoder T1 0.676 
+
+Decoder T2 0.658 
+
+Decoder T3 0.584 
+
+ESM-2 ridge 0.753 Basic ridge 0.528 
+
+AUPRC 
+
+0.10 0.25 0.40 
+
+0.240 0.203 0.163 
+
+0.325 
+
+0.126 d Examples with direct experimental evidence 
+
+Rank among n eligible genes · lower is better 
+
+Gene Function or process T1 T2 T3 n
+
+FIRRM 
+
+> 2023 IMP
+
+DNA crosslink repair  
+
+> GO:0036297
+
+4 2 11 331 
+
+FSAF1 
+
+> 2021 IDA
+
+40S biogenesis  
+
+> GO:0042274
+
+4 1 2 331 
+
+UQCC6 
+
+> 2020 IMP
+
+Complex III assembly  
+
+> GO:0034551
+
+5 1 2 331 
+
+UQCC6 
+
+> 2021 IDA
+
+Complex IV assembly  
+
+> GO:0033617
+
+2 3 4 330 
+
+SLC35D4 
+
+> 2023 IMP
+
+UDP-GlcNAc transport  
+
+> GO:0005462
+
+3 2 3 331 
+
+COA7 
+
+> 2022 IDA
+
+Disulfide reduction  
+
+> GO:0015035
+
+1 1 2 331 
+
+PEDS1 
+
+> 2020 IMP
+
+Ether lipid biosynthesis  
+
+> GO:0008611
+
+10 4 3 331 Extended Data Fig. 4 | Historical function ranks and prediction of knockdown responses. a, Each position compares the ranks of a gene for the same term with T1 and T3 inputs, across 122 pairs supported by a direct assay or mutant phenotype. Area gives the number of coincident pairs. Counts at right compare the ranks without weighting by term. b, Historical predictions in X-Atlas. Signed precision at 100 uses 456 tasks. Correct and swapped recovery use the 215 tasks with discoveries and an exchange partner. Pairing gain is their difference in percentage points (pp), with paired 95% family-bootstrap intervals. Fractions give eligible over total tasks. c, All evaluable evidence in the 76 candidates with verified historical symbols. The direct-evidence subset is in Fig. 2d. AUROC and AUPRC give mean areas under the receiver operating characteristic and precision–recall curves across terms. d, Individual ranks for seven additional pairs from Fig. 2e among n
+
+eligible genes per annotation. The two POU2AF2 terms are in Fig. 2a. T1 omits curated annotations, T2 uses basal RNA and sequence, and T3 uses sequence. Darker shading indicates a better rank. IDA, direct assay. IMP, mutant phenotype. Years refer to the supporting publications. 
+
+38 Line n Spearman ρ MSE    
+
+> Base + dep. Base + dep. HKGZCC C4I JVE127 RPMI7951 ONE58 SLR23 HCT15 SKGII MG63 T3M5 U343 KYSE140 KYSE450 KMRC20 SNU8 UMRC3 78 72 83 78 80 34 73 75 79 73 63 76 78 79 79 80
+
+0.144 0.196 0.130 0.172 0.116 0.085 0.117 0.092 0.032 0.098 0.004 0.012 
+
+−0.003 
+
+−0.015 
+
+−0.021 
+
+−0.122 0.255 0.222 0.208 0.206 0.174 0.157 0.157 0.149 0.146 0.142 0.104 0.069 0.048 0.002 
+
+−0.004 
+
+−0.084 1.145 1.074 1.078 1.083 1.123 1.181 1.213 1.095 1.228 1.200 1.266 1.287 1.284 1.225 1.284 1.411 1.034 1.062 1.027 1.095 1.081 1.162 1.183 1.066 1.105 1.156 1.224 1.256 1.267 1.244 1.292 1.414 Base, target and RNA + dep., inferred dependency 
+
+Prior Δ MSE Broad ρ     
+
+> nDev4 Broad Before →after
+> Regulon Regulon Chronos Chronos STRING STRING
+> All Covered EB Raw All Covered
+
+16 15 16 16 16 16 
+
++0.003 +0.002 +0.060 +0.057 
+
+−0.001 
+
+−0.002  
+
+> .000 .002
+> −.008
+> −.007 .006 .006
+> −.002
+> −.006
+> −.029
+> −.032
+> −.000 .001 Blue, lower MSE
+
+0 0.1 Spearman ρ
+
+a Withinline ranking in Broad16 b Alternative priors 1,000 draws Null distribution Observed Null mean P
+
+Broad labels −0.0270 0.0013 0.001 Dev4 labels −0.0063 0.0014 0.001 Broad RNA −0.0270 0.0021 0.003 DepMap RNA −0.0270 0.0662 0.001 
+
+−.03 0 .05 .10 Change in MSE Observed change 
+
+## c Changes in prediction error under null models Extended Data Fig. 5 | Tests of a separate model for relative response strength. a, Within-line Spearman correlations and mean squared errors (MSE) before and after adding inferred dependency to a model with target effects and basal target expression. Counts give targets in each Broad line. b, Changes in MSE under alternative priors in the four development lines (Dev4) and Broad. Counts give eligible Broad lines. Open and filled points show Broad rank correlations before and after adding the prior. Numbers below show the change. EB, empirical Bayes. c, Changes in prediction error after adding inferred dependency, using separate controls for expression and responses. Each density and rug summarizes 1,000 label permutations or profile exchanges. Stars mark observed changes in MSE. Columns give observed changes, null means and one-sided empirical P values. 
+
+39 K562 RPE1 Jurkat HepG2 K562 GW HCT116 Density, median and interquartile range Screen p53             
+
+> −20 020
+> G2/M
+> −20 020
+> ISR / ATF4
+> −20 020
+> IFN / ISG
+> −20 020
+> Mitochondria
+> −20 020
+> Proteasome
+> −20 020 Programme Z across complexes (asinh scale)
+
+a Programme distributions across molecular complexes b Ranking all transcripts before scoring 15,513 tasks · eight external cohorts 
+
+Tian neurons Shifrut TCR Schmidt stim. HCT116 THP-1 Calu-3 HEK293T Feng iPS 
+
+Pooled 
+
+Cohort 
+
+Signed precision at 100 (%) · |Z| > 2.5 
+
+Matched Swapped Paired 95% CI Δ (pp) 
+
+−2 −1 0 1 2
+
+0.91 2.61 −1.70 
+
+1.25 1.88 −0.62 
+
+8.59 8.26 +0.33 
+
+1.41 1.64 −0.24 
+
+8.52 7.66 +0.86 
+
+4.09 5.28 −1.19 
+
+1.75 1.78 −0.03 
+
+3.53 3.56 −0.03 
+
+1.79 1.93 −0.14 
+
+Signed precision at 100 (%) · |Z| > 3 
+
+Matched Swapped Paired 95% CI Δ (pp) 
+
+−2 −1 0 1 2
+
+0.27 2.00 −1.72 
+
+0.50 0.98 −0.48 
+
+5.91 5.52 +0.39 
+
+0.57 0.71 −0.14 
+
+6.61 5.60 +1.01 
+
+2.25 3.45 −1.21 
+
+0.72 0.76 −0.04 
+
+1.87 1.93 −0.06 
+
+0.79 0.90 −0.11 
+
+Δ = matched minus exchanged recipient RNA (percentage points) Extended Data Fig. 6 | Response programmes and sensitivity to the expression threshold. a, Violins and ticks show programme Z across up to 327 complexes per screen on a common inverse hyperbolic sine scale. White points and black lines show the median and interquartile range. b, All transcripts were ranked before scoring, without an expression threshold. Both comparisons require a correct sign. Shading gives precision for matched and exchanged recipient RNA. Differences use matched minus exchanged values and paired 95% family-bootstrap intervals. The pooled row weights tasks equally. pp, percentage points. 
+
+40 a Recovery by discovery count 
+
+Same 3,627 tasks · eligible subsets overlap 
+
+Full (T0) Sequence (T3) 
+
+1–20 
+
+n = 1,586    
+
+> 010 20 30
+> 0123
+
+1.70 
+
+> [0.72, 2.80]
+
+≥100 
+
+n = 666    
+
+> 0123
+
+3.72 
+
+> [2.88, 4.75]
+
+All positive 
+
+n = 2,749    
+
+> 0123
+
+2.18 
+
+> [1.53, 2.91]
+
+Number of references T0–T3 gap reduction (pp, 95% CI) · recovery in % 5,032 held-out tasks T0 T1 T2 T3 13 15 17 19 Signed P@100 (%) 0 1 2 3Same-target references    
+
+> Full inputs minus sequence alone (pp) 4.12 2.02 1.39 1.30
+
+b Input tiers in development screens c Model variants on development holdouts 
+
+Variant No reference   
+
+> 024
+
+Ridge (decoded) +1.28 
+
+Ridge (latent) +0.87 
+
+Neighbours only −0.25 
+
+Add 16-NN −0.41 
+
+No P1 output +0.06 
+
+No P2 network +2.73 
+
+No P3 output −0.06 
+
+No graph or U As P3 
+
+No gates or filter +1.59 
+
+No second hop −0.08 
+
+One reference   
+
+> 024
+
++0.31 +0.10 −0.58 −0.15 −0.05 +1.17 −0.42 −0.16 +4.29 0.00 
+
+Full CLAMP minus variant in signed precision (pp) d Reference-count calibration at T0 
+
+Panel k Fixed Pooled By k By k minus fixed (pp)    
+
+> 00.5 11.5
+
+1 5.14 5.41 5.70 +0.560 
+
+External 2 6.08 6.26 6.23 +0.152 
+
+3 6.67 6.75 6.67 0.000 
+
+1 14.72 15.34 15.99 +1.274 
+
+Dev4 2 17.24 17.69 17.24 0.000 
+
+3 18.72 19.07 18.72 0.000 
+
+Signed P@100 (%) 
+
+Dev4 by k minus pooled (pp), paired 95% CI 
+
+k = 1 +0.651 
+
+[0.585, 0.724] 
+
+k = 2 −0.455 
+
+[−0.531, −0.392] 
+
+k = 3 −0.350 
+
+[−0.437, −0.276] Recalibrated coefficients Full minus sequence-only precision Precision and gap reduction                 
+
+> 0.6 11.4 1.8 Coefficient ratio 123Same-target references (k) T0 T3 Median 0.4 0.8 1.2 1.6 2Precision gap (pp) 0123Same-target references (k)
+> Reused Refitted Batch Procedure Mean Narrowing
+> P@100 (%) (pp)
+> Batch 7.06 1.51
+> Reused 6.86 0.14
+> Refitted 7.47 1.30 Frozen training centres
+> Refitting improved 15 of 16 estimates The exception was T0 with one reference
+
+e Calibration and precision on 3,627 tasks Extended Data Fig. 7 | Discovery subsets, development ablations and calibration of reference weights. a, Normalized recovery for the two extreme tiers across overlapping subsets. Reductions in the T0 minus T3 gap compare zero with three references. All positive includes all tasks with at least one discovery. See Fig. 4b for tasks with 1–99 discoveries. b, Precision across input tiers on 5,032 development holdouts. Tiles give the T0 minus T3 gap. c, Full CLAMP minus each variant. The ridge models use decoded attributes or latent features alone for direct prediction. ‘No gates or filter’ uses the joint change described in Supplementary Fig. 4f. Without references, omitting the graph and U reproduces the P3 ablation. d, T0 precision in external and development (Dev4) screens with weights fitted at three references (fixed), across counts (pooled) or separately by count. Colour scales differ by panel. Diamonds compare count-specific with fixed weights. Below, we compare count-specific with pooled weights in Dev4. For the external contrasts see Supplementary Fig. 4d. Intervals in 
+
+a,c,d are 95% family-bootstrap intervals. e, Left, reference-to-direct coefficient ratios after refitting. Bars mark medians across five folds and two calibration halves. Centre, the T0 minus T3 precision gap. Batch subtracts the mean across test queries. Reused applies batch-fitted coefficients to profiles centred on fixed training means, with unit normalization of the transferred profile. Refitted re-estimates branch and fusion coefficients on development folds for the same frozen centres. Right, mean signed precision over 16 settings and the reduction in the gap from zero to three references. Estimates weight the 3,627 tasks equally. Fig. 4a weights studies equally. 
+
+41 10 20 50 100 200 List length 0510 15 Recovery (%) CLAMP Frequent Reassigned 
+
+a Frequentlist control on 19,179 tasks b Matched gated donor profiles                              
+
+> CLAMP minus centred State ·pairing gain (pp)
+> Group Tasks Paired 95% CI Difference
+> 01234
+> K562 1,145 +2.12
+> RPE1 1,383 +0.96
+> Jurkat 1,368 +0.46
+> HepG2 1,190 +0.84
+> 1 reference 345 +1.87
+> 2 references 1,552 +1.11
+> 3 references 3,189 +0.94
+> 1–20 discoveries 1,400 +0.67
+> 1–99 discoveries 2,581 +0.90
+> All tasks 5,086 +1.06
+
+Extended Data Fig. 8 | Frequent responders and a gated reference comparison. a, Recovery of CLAMP and a frequent-response list across 19,179 eligible tasks. Solid curves show correct assignment and dashed curves show reassignment within strata. The curves for the frequent-response list largely overlap. b, Difference in target-pairing gain after supplying both predictors with the gated donor profile and centring State predictions. The 5,086 reassignable tasks are grouped by recipient, available donor count or number of discoveries. Discovery subsets overlap. The overall difference was 1.06 percentage points (95% CI 0.62 to 1.62). All four line estimates were positive, with the Jurkat interval spanning zero. Whiskers give paired 95% family-bootstrap intervals. pp, percentage points. 
+
+42 0 15% HCT116 HEK293T C4I HCT15 HKGZCC JVE127 KMRC20 KYSE140 KYSE450 MG63 ONE58 RPMI7951 SKGII SLR23 1,726 1,763 889998999984     
+
+> n (10%)
+> 14.9 9.9 6.8 8.9 12.4 4.7 11.9 10.2 10.4 9.7 14.7 10.4 8.6 2.7 8.3 6.0 6.1 5.8 9.8 3.8 8.5 7.2 7.2 6.0 9.6 6.9 6.7 3.7 6.0 4.6 5.1 5.3 8.7 3.1 7.0 6.2 8.2 5.0 8.8 5.8 7.4 2.5 4.1 3.4 4.5 4.8 9.0 2.6 7.4 5.9 7.6 5.5 8.4 5.0 6.6 2.8 3.1 2.8 3.5 3.7 7.0 1.9 5.6 4.9 6.1 4.4 7.0 4.0 5.5 2.1 2.6 2.5 3.0 3.1 5.5 1.7 4.6 4.1 5.2 3.6 5.9 3.2 4.8 2.1 10 20 30 50 75 100
+
+Retained (%) 
+
+Signed P@100 (%) Top tenth minus all    
+
+> −5010 20
+
+Precision gain (pp) SNU8 T3M5 U343 UMRC3 Feng fit Feng non Tian neurons Frangieh ctrl Frangieh IFN γ
+
+Frangieh co. Shifrut rest Shifrut TCR Schmidt rest Schmidt stim. 9879149 127 19 16 17 16 2288     
+
+> n (10%)
+> 8.6 6.0 10.3 6.1 9.1 2.0 1.1 4.5 4.5 6.4 12.0 14.5 11.0 11.4 5.7 3.9 8.4 4.6 8.0 1.8 1.2 3.0 3.5 4.6 6.5 7.5 9.1 9.1 4.5 3.3 6.8 3.8 7.1 1.6 1.1 2.4 2.7 3.4 4.5 5.2 8.0 7.8 4.6 3.7 5.8 4.5 6.2 1.5 1.0 1.9 2.1 2.5 3.3 3.3 8.0 7.9 3.5 2.8 5.0 3.4 4.9 1.5 0.9 1.5 1.8 2.1 2.8 3.1 6.2 8.0 3.0 2.3 4.4 2.8 4.1 1.4 1.0 1.3 1.6 1.9 2.5 2.6 6.3 7.8 10 20 30 50 75 100
+
+Retained (%) 
+
+Signed P@100 (%) Top tenth minus all    
+
+> −5010 20
+
+Precision gain (pp) Random Basal RNA Ridge score CLAMP score Unstratified Stratified 0 5 10 Signed P@100 (%) 
+
+Mean P@100 Covariance 5.944% Full ridge 4.895% CLAMP 4.789% 
+
+> 000.2 0.4 0<.1 5.4 0.9 1.5 2.0 8.2 7.9 16 1.4 4.3 5.9 0.8 1.5 2.3 2.2 3.5 1.0 8.1 2.8 2.0 1.6 5.4 4.5 7.1 1.8 9.1 4.5 1.3 0.9 5.2 4.2 12 1.9 8.5 4.8 1.4 0.9 5.1 4.0 11 2.0 9.6 4.9 1.0 1.1 4.1 3.5 11 2.1 10 4.8
+
+2017 stim. 2017 rest 2021 stim. 2021 rest Papalexi Tian Wessels Mean 1 2 3 4 5 6 7
+
+Signed P@100 (%) 
+
+> <.1 <.1 <.1 0.1 00.2 2.7 0.4 2.5 3.4 3.8 3.3 3.8 1.8 2.8 3.1 1.2 2.1 1.3 1.5 1.2 0.9 4.1 1.8 2.9 2.4 3.0 3.7 2.2 2.3 5.0 3.1 2.2 2.5 2.9 2.7 4.3 2.6 5.2 3.2 2.3 2.2 2.9 2.7 4.3 2.7 5.8 3.3 1.8 1.6 2.1 2.1 3.8 2.6 5.8 2.8
+
+1 2 3 4 5 6 7
+
+Recall@300 (%) 
+
+> 48 49 53 54 50 51 61 52 53 72 52 45 45 51 54 53 59 58 43 49 53 49 53 52 53 44 51 57 57 49 70 54 55 57 43 37 54 45 52 49 55 58 42 36 57 45 60 50 44 49 60 42 54 50 71 53
+
+1 2 3 4 5 6 7
+
+Retrieval percentile 
+
+> 1.4 1.8 2.6 3.1 03.9 33 6.5 63 67 37 30 51 36 52 48 22 28 23 21 20 16 49 26 50 49 51 50 48 48 60 51 49 49 49 49 52 50 62 51 49 49 49 49 52 50 64 52 46 44 41 38 53 51 62 48
+
+1 2 3 4 5 6 7
+
+Direction (%) 
+
+> 0000.3 000<.1 1.1 1.4 6.7 7.5 0.6 1.9 1.1 2.9 1.3 1.3 6.4 6.4 6.1 6.9 0.5 4.1 5.4 4.2 14 18 16 11 2.2 10 5.4 4.4 17 27 13 18 1.5 12 5.4 4.3 17 28 13 17 1.4 12 001.3 3.8 0<.1 00.7
+
+1 2 3 4 5 6 7
+
+Low expression 
+
+1 Reference transfer 2 Covariance 3 Response-profile ridge 4 Annotation 16-NN 5 RNA + sequence ridge 6 Full-input ridge 7 CLAMP 
+
+a Precision after selecting the top tenth in each cohort 
+
+b Precision when selecting ten of fifty candidates 
+
+c Fullpanel results in seven independent assays d How does signed precision vary across assays? All 207 candidates · paired 95% CIs 
+
+Condition n
+
+Datlinger 2017, stim. 25 
+
+Datlinger 2017, unstim. 19 
+
+Datlinger 2021, stim. 16 
+
+Datlinger 2021, unstim. 13 
+
+Papalexi, arrayed 8
+
+Tian, CRISPRa 100 
+
+Wessels 2023 26 
+
+CLAMP minus resting covariance (pp) 
+
+−10 −5 0 5 10 
+
+−0.48 [−0.92, 0.14] −0.89 [−2.00, 0.32] −4.12 [−6.82, −1.60] −4.38 [−9.25, −0.31] −4.87 [−12.13, 1.43] +0.67 [0.19, 1.22] +6.00 [2.24, 10.85] 
+
+CLAMP minus full-input ridge (pp) 
+
+−10 −5 0 5 10 
+
+−0.40 [−1.07, 0.35] +0.21 [−0.50, 1.29] −1.00 [−2.77, 0.41] −0.46 [−1.88, 0.90] +0.13 [−7.57, 6.51] +0.09 [−0.42, 0.70] +0.69 [−3.72, 4.08] 
+
+Positive differences favour CLAMP. Both comparisons use the same candidates in each condition. Extended Data Fig. 9 | Cohort-level candidate ranking and full-panel evaluation in independent assays. a, Precision by retained fraction and paired changes from all tasks to the top tenth. The n (10%) column gives the number retained in each cohort at 10% coverage. Blue 95% family bootstrap intervals exclude zero. 
+
+b, Signed precision when selecting ten of fifty candidates from each of 200 pools per cohort. Small points show 25 cohorts. Large symbols give study-weighted means. Unstratified selection ranks the whole pool. Stratified selection chooses two candidates in each basal-expression quintile. Fig. 6 reports hit counts for fixed budgets. 
+
+c, Seven methods evaluated in seven assay conditions, with equal weights in the last row. Reference transfer returns a zero vector for the 182 of 207 candidates without a donor. These predictions score 0% for direction and contribute to the 6.5% mean. Response-profile ridge uses measured training responses as features. Orange shows calls below 1 CPM in controls B per 100 predictions. CLAMP applied a 5 CPM mask in controls A and averaged 0.74 such calls versus 12.32 for ungated, unfiltered full-input ridge. This comparison includes the effect of filtering. Outlines identify CLAMP. Direction is sign accuracy among active differentially expressed readouts. Values between zero and 0.1 are labelled <. 1. d, CLAMP minus each comparator on all candidates in each condition. Bars give pointwise 95% intervals from paired resampling of gene families. The primary summary weights conditions equally (Fig. 6d). Weighting each candidate equally instead gives 3.50% for CLAMP, 3.50% for ridge and 3.34% for covariance in a descriptive sensitivity analysis. Tian contributes 100 of 207 candidates. pp, percentage points. 
+
+43 00+15.2                   
+
+> −12.0 +71.8 +68.0 +71.7 +96.7 00+0.5
+> −25.1 +50.5 +76.7 +101.1 +81.5 00+8.3 +10.7 +41.5 ––+42.9 00
+> −0.5 +6.9 +35.7 ––+34.1 Random Stratified Basal RNA Regulatory gate Branch agreement Reference SNR Reference agreement CLAMP score Dev4 Broad X-Atlas Feng Gain over stratified random (%) −30 105%
+> No reference Ten of fifty Two per RNA quintile Rule Unstratified Stratified
+> Random Basal RNA Ridge Random Basal RNA Ridge
+> Mix (25) k = 0 (10) +2.31 +1.91 +1.16 +0.63 +0.54 +0.39
+> −202468
+> +1.94 +1.83 +1.11 +0.57 +0.47 +0.40
+> −202468CLAMP minus comparator in signed precision (pp)
+
+a Rules by reference availability b Selecting ten of fifty targets c Does the higher-scoring half have higher precision? Seven independent assay conditions 
+
+Lower half Higher half Assay n Higher minus lower (pp) 
+
+0 5 10 15 20 25 −5 0 5 10 
+
+Datlinger 2017, stimulated 25 −0.48 
+
+Datlinger 2017, unstimulated 19 −0.01 
+
+Datlinger 2021, stimulated 16 +1.63 
+
+Datlinger 2021, unstimulated 13 −0.21 
+
+Papalexi, arrayed 8 −4.25 
+
+Tian, CRISPRa 100 −1.00 
+
+Wessels, Cas13d 26 +12.77 
+
+Signed P@100 (%) with 95% CI Positive in 2 of 7 conditions Extended Data Fig. 10 | Prioritizing perturbations within screens and assessing transfer across assays. a, Relative gains over stratified random selection in separate pools. Outlines mark the branch-based rule without references. This rule raised precision from 1.57% to 2.22% in X-Atlas and from 1.51% to 2.04% in Feng. Dashes indicate random selection. Dev4 denotes the development screens. b, Selecting ten of fifty candidates overall or two per expression quintile. Faint points show paired gains in 25 cohorts with observed reference counts (Mix) or ten without references ( k = 0 ). Dark points weight studies equally. In Mix, stratified selection gained 1.94 percentage points (pp) over random selection and 1.11 over ridge (95% CI −0.20 to 1.95 for the latter). c, CLAMP precision by score half in each independent assay. The higher half receives any extra task. Points on the right give the higher minus lower difference. We reversed predicted signs for all methods in the activation arm. See Extended Data Fig. 9c for full-panel low-expression calls. Intervals in b,c use 95% gene-family bootstrap limits. 
+
+44 K562 RPE1 Jurkat HepG2 K562 GW HCT116                             
+
+> Correlation
+> −0.02 0.12 K562 RPE1 Jurkat HepG2 K562 GW HCT116
+> Log change
+> −0.18 0.18 K562 RPE1 Jurkat HepG2 K562 GW HCT116
+> Positive (%)
+> 0100 Six screens per track Ordered by mean log fold change across screens 150 92 141 203 250 300 327 Complex rank Ribosome Mito. 55S Complex I 326 PA700 327 26S K562 RPE1 Jurkat HepG2 K562 GW HCT116
+> p53
+> K562 RPE1 Jurkat HepG2 K562 GW HCT116
+> G2/M
+> K562 RPE1 Jurkat HepG2 K562 GW HCT116
+> ISR / ATF4
+> Mean programme Z −33180 160 240 327 Complex rank in a K562 RPE1 Jurkat HepG2 K562 GW HCT116
+> IFN / ISG
+> K562 RPE1 Jurkat HepG2 K562 GW HCT116
+> Mitochondria
+> K562 RPE1 Jurkat HepG2 K562 GW HCT116
+> Proteasome
+> Mean programme Z −33180 160 240 327 Complex rank in a
+
+a Coexpression and response in 327 shared complexes 
+
+b Stress and cellcycle programmes 
+
+c Immune and organelle programmes Supplementary Fig. 1 | Complex responses and transcriptional programmes across six screens. a, Columns represent 327 complexes shared across the six screens. They are ordered by the mean log fold change of the remaining subunits after knockdown, averaged equally across screens. For each complex the three tracks give resting correlation, mean log fold change and the proportion of targets with a positive response. Triangles mark selected ranks. PA700 and the 26S proteasome occupy the final two columns. Extended Data Fig. 1a summarizes the direction of the mean response in each screen. b,c, The same complexes in the same order, with the mean programme Z for each screen. The colour scale saturates at ±3. Grey denotes four missing values out of 11,772 entries. Extended Data Fig. 6a summarizes each row by its median and interquartile range. K562 and K562 GW denote separate screens. 
+
+45 Post hoc fit Prior only Transfer Full fit Split fit Target masked Centred fit Fixed sign Mean removed Other line Same target 50 60 70 80 90 Retrieval percentile           
+
+> −5
+> −1
+> −0.1 00.1 1Log fold change 1150 300 451 Rank of complex–screen mean 90% CI Equivalent (20/451) 1510 15 20 25 Cohort rank by ratio 02468Simulated / split-half
+> Median 4.86 ×
+> Broad (16) Other (9)
+
+a Inputs used for retrieval b Response equivalence c Replicate agreement Supplementary Fig. 2 | Response retrieval, equivalence and replicate agreement. a, Retrieval under four fits that use observed perturbation outcomes, three covariance rules and transfer of a same-target measurement from another cell line. Grey points show six backgrounds. Larger symbols give their means. The dashed line marks chance. 
+
+b, Ranked mean log fold changes for 451 complex–screen tests with 90% confidence intervals. The shaded band spans ±0.05 log units. Twenty tests met the equivalence criterion after correction for multiple comparisons. The vertical axis has an inverse hyperbolic sine scale. c, Ratio of Gaussian-simulated to observed split-half signed precision at 100 in 25 cohorts. We split the cells 20 times per perturbation. The dashed line marks equal agreement. The median ratio was 4.86. 
+
+46 a Does adding 912 decoded attributes help after retraining? No references · paired 95% CI 
+
+X-Atlas precision is absolute. Other cells show changes. Lower Higher Scales by endpoint 
+
+Precision (% or Δ pp) 
+
+Two branches Three branches 
+
+Retrieval (percentile points) 
+
+Two branches Three branches 
+
+Recovery (pp) 
+
+Two branches Three branches Cohort Tier 
+
+X-Atlas 
+
+13,861 tasks 6,987 with discoveries 
+
+T0 416 1,328 
+
+1.554 1.556  
+
+> 416 1,328
+
+1.556 1.560 
+
++0.07 
+
+> [−0.34, 0.51]
+
++0.13 
+
+> [−0.31, 0.55]
+
++0.200 
+
+> [−0.041, 0.428]
+
++0.189 
+
+> [−0.042, 0.408]
+
+T1 416 1,328 
+
+1.525 1.536  
+
+> 416 1,328
+
+1.534 1.534 
+
++0.16 
+
+> [−0.19, 0.52]
+
++0.12 
+
+> [−0.24, 0.48]
+
++0.134 
+
+> [−0.120, 0.364]
+
++0.263 
+
+> [0.019, 0.480]
+
+T2 416 1,328 
+
+1.495 1.508  
+
+> 416 1,328
+
+1.504 1.512 
+
+−0.18 
+
+> [−0.54, 0.19]
+
+−0.26 
+
+> [−0.63, 0.09]
+
++0.230 
+
+> [0.002, 0.441]
+
++0.183 
+
+> [−0.053, 0.392]
+
+T3 416 1,328 
+
+1.510 1.510  
+
+> 416 1,328
+
+1.514 1.513 
+
++0.16 
+
+> [−0.18, 0.52]
+
++0.10 
+
+> [−0.24, 0.45]
+
++0.087 
+
+> [−0.119, 0.302]
+
+−0.002 
+
+> [−0.198, 0.205]
+
+Development 
+
+5,032 tasks 4,545 with discoveries 
+
+T0 +0.093 
+
+> [−0.044, 0.269]
+
++0.086 
+
+> [−0.037, 0.241]
+
++0.39 
+
+> [−0.08, 0.98]
+
++0.28 
+
+> [−0.12, 0.76]
+
+−0.040 
+
+> [−0.235, 0.172]
+
+−0.011 
+
+> [−0.192, 0.178]
+
+T1 +0.068 
+
+> [−0.142, 0.316]
+
++0.046 
+
+> [−0.124, 0.259]
+
++0.37 
+
+> [−0.06, 0.88]
+
++0.23 
+
+> [−0.16, 0.70]
+
+−0.082 
+
+> [−0.355, 0.247]
+
+−0.045 
+
+> [−0.268, 0.223]
+
+T2 +0.062 
+
+> [−0.070, 0.190]
+
+−0.038 
+
+> [−0.166, 0.110]
+
+−0.15 
+
+> [−0.56, 0.42]
+
+−0.09 
+
+> [−0.52, 0.49]
+
++0.056 
+
+> [−0.115, 0.243]
+
+−0.048 
+
+> [−0.237, 0.176]
+
+T3 −0.096 
+
+> [−0.224, 0.027]
+
+−0.082 
+
+> [−0.208, 0.063]
+
++0.01 
+
+> [−0.40, 0.57]
+
+−0.04 
+
+> [−0.47, 0.53]
+
+−0.123 
+
+> [−0.312, 0.109]
+
+−0.084 
+
+> [−0.305, 0.187]
+
+416 and 1,328 are input dimensions. Side marks identify pointwise intervals excluding zero. Recovery requires discoveries. b Natural annotation strata without deliberate masking X-Atlas · 13,861 tasks 
+
+Two-branch signed precision (%) 
+
+Latent only Latent + decoded 
+
+> 00.5 11.5 2
+
+Change after adding decoded attributes 
+
+Stratum Branches Precision (pp) Retrieval (pct. pts) 
+
+1.26 1.20 
+
+Low 
+
+912 
+
+(456) 
+
+Low 2 −0.058 [−0.156, 0.039] +0.23 [−1.33, 1.78] 
+
+3 −0.036 [−0.136, 0.063] +0.21 [−1.36, 1.80] 
+
+1.36 1.37 
+
+Sparse 
+
+2,620 
+
+(1,102) 
+
+Sparse 2 +0.003 [−0.053, 0.060] +0.28 [−0.68, 1.32] 
+
+3 −0.008 [−0.068, 0.052] +0.36 [−0.57, 1.36] 
+
+1.58 1.58 
+
+Mid 
+
+6,551 
+
+(2,128) 
+
+Mid 2 −0.001 [−0.038, 0.037] +0.01 [−0.65, 0.63] 
+
+3 +0.005 [−0.034, 0.043] +0.09 [−0.57, 0.70] 
+
+1.74 1.77 
+
+Rich 
+
+3,778 
+
+(996) 
+
+Rich 2 +0.022 [−0.042, 0.075] +0.02 [−0.69, 0.80] 
+
+3 +0.020 [−0.045, 0.072] +0.06 [−0.71, 0.87] 
+
+Every paired 95% interval here includes zero. Supplementary Fig. 3 | Retraining with decoded attributes under masking and naturally sparse annotation. a, With all references withheld, the X-Atlas precision columns give absolute values for 416 latent features versus 1,328 features including decoded attributes. Supplementary Fig. 7c gives their paired differences. Other columns and the development rows show changes after adding attributes. Two branches use linear and nonlinear outputs. Three add a regulatory output. Input tiers range from all eight sources (T0) to sequence alone (T3), as in Fig. 2b. Recovery uses only tasks with discoveries. Cell lines receive equal weight within each dataset. Darker colours indicate larger absolute changes within each endpoint. Side marks identify pointwise intervals excluding zero, without correction for multiple comparisons. b, In X-Atlas, we used all available target inputs and grouped tasks by existing annotation coverage. In the lowest stratum (912 tasks), the refitted two-branch model with decoded attributes achieved 1.20% precision. The original three-branch CLAMP model in Fig. 3c achieved 1.24% on the same tasks. Bars show two-branch precision. Numbers below each stratum give tasks and, in parentheses, families. The table compares changes for both models, weighting tasks equally within strata. Brackets in both panels give paired 95% family-bootstrap intervals. pp, percentage points. Pct. pts, percentile points. 
+
+47 a How the precision gap changes with calibration 3,627 tasks · T0 minus T3 (pp) 
+
+Equal study weights Equal task weights k = number of supplied references 
+
+Refitted    
+
+> 012
+> 0123
+> 1.11 [0.58, 1.70]
+> Ref.
+> 1.30 [1.04, 1.54]
+> Ref.
+
+Shared, pooled    
+
+> 0123
+> 1.03 [0.52, 1.60]
+> +0.07
+> 1.20 [0.95, 1.42]
+> +0.10*
+
+Shared, k = 3    
+
+> 0123
+> 1.11 [0.57, 1.70]
+> −0.01
+> 1.32 [1.04, 1.55]
+> −0.01
+
+By tier, k = 3    
+
+> 0123
+> 1.11 [0.58, 1.70]
+> 0.00
+> 1.30 [1.04, 1.54]
+> 0.00
+
+By tier, pooled    
+
+> 0123
+> 1.03 [0.52, 1.60]
+> +0.08
+> 1.18 [0.94, 1.41]
+> +0.12*
+
+Earlier scale          
+
+> 0123
+> 0.07 [−0.01, 0.20]
+> +1.03*
+> 0.14 [0.07, 0.20]
+> +1.16*
+> Reduction from k = 0 to k = 3 ·study weights above, task weights below ·95% CI Additional reduction under refitting (pp) ·* paired interval excludes zero
+
+b Upstream gate alone · full model minus U = 1 Equal task weights for the three-study panel · paired 95% CI 
+
+Screen or bank Tasks k Precision at 100 (pp) Recall at 300 (pp) Retrieval (pct. pts) 
+
+Development 05,032 +0.009 [0.003, 0.017] +0.005 [0.002, 0.007] −0.004 [−0.007, −0.001] 
+
+Development 15,032 +0.110 [0.087, 0.130] +0.036 [0.027, 0.044] −0.013 [−0.019, −0.008] 
+
+X-Atlas 013,861 +0.0004 [−0.0006, 0.0015] +0.0003 [−0.0009, 0.0015] −0.001 [−0.002, −0.0001] 
+
+Three studies 03,627 +0.002 [−0.002, 0.006] +0.001 [−0.002, 0.004] −0.0002 [−0.0062, 0.0057] 
+
+Three studies 13,627 +0.022 [0.010, 0.031] +0.013 [0.005, 0.021] +0.001 [−0.006, 0.007] 
+
+Four-line bank 1182 +0.093 [3.4e−8, 0.174] +0.026 [−0.010, 0.067] +0.033 [0.007, 0.074] 
+
+Expanded bank 11,160 +0.004 [−0.011, 0.023] +0.010 [−0.004, 0.021] +0.007 [−0.032, 0.054] 
+
+Teal and orange estimates have intervals above and below zero, respectively. Grey intervals include zero. c Recovery with sparse discoveries 
+
+2,083 tasks with 1–99 discoveries 
+
+16-neighbour recovery (%) T0 full T3 sequence      
+
+> 0510 15 20 25
+
+k = 0 5.19 4.24 
+
+k = 1 17.38 16.96 
+
+k = 2 20.73 20.39 
+
+k = 3 22.46 22.27 
+
+Reduction in T0–T3 gap from k = 0 to k = 3 (pp)    
+
+> 0123
+
+CLAMP 1.69 [0.90, 2.60] 
+
+Input ridge 0.26 [−0.13, 0.67] 
+
+16 neighbours 0.76 [0.32, 1.25] 
+
+CLAMP − ridge 1.42 [0.57, 2.40] 
+
+CLAMP − 16-NN 0.92 [0.05, 1.89] d Effect of refitting on signed precision 
+
+Fitted by tier and count minus shared weights (pp) 
+
+Full inputs (T0) Sequence (T3) 
+
+> −0.3 −0.2 −0.1 00.1 0.2 0.3 0.4
+
+k = 1 
+
+> +0.295 +0.092
+
+k = 2  
+
+> −0.034 −0.026
+
+k = 3 
+
+> −0.085 −0.012
+
+3,627 tasks · equal study weights · paired 95% CI e Does narrowing require a refit? 
+
+One weight pair per split · T0 minus T3 precision 
+
+Study Shared gap (pp) Extra drop with refit   
+
+> −0.4 00.4
+
+X-Atlas 2.34 1.07 1.06 0.97 +0.130 
+
+Feng 0.58 0.37 0.38 0.38 +0.033 
+
+Broad 1.90 1.10 0.77 0.37 +0.056 
+
+Mean 1.61 0.85 0.74 0.57 +0.073    
+
+> k=0 k=1 k=2 k=3
+
+Extra drop = refitted minus shared (pp, paired 95% CI) f Which changes affect precision? 
+
+Full minus variant (pp) · 3,627 tasks · equal study weights 
+
+Change k = 0 k = 1 
+
+U set to 1 +0.0015 
+
+> [−0.002, 0.004]
+
++0.021 
+
+> [0.006, 0.033]
+
+Remove P3 −0.060 
+
+> [−0.104, −0.012]
+
+−0.068 
+
+> [−0.109, −0.024]
+
+No graph or U Same as removing P3 −0.016 
+
+> [−0.051, 0.025]
+
+Joint removal +0.390 
+
+> [0.303, 0.484]
+
++1.772 
+
+> [1.384, 2.249]
+> Joint removal changes G, U and the expression filter, plus donor normalization at k = 1. Brackets give 95% CI.
+
+Supplementary Fig. 4 | Calibration of reference weights, upstream gating and recovery of sparse responses. a, Signed precision gap between full (T0) and sequence-only (T3) target inputs as the number of supplied references k increases. The refitted model estimates weights separately by tier and k. Shared weights use T0 for all tiers. By-tier weights are specific to each tier. With shared pooled weights, sequence-only precision at three references was 6.18%. Both alternatives pool positive counts or use 
+
+k = 3 to fit weights. Earlier scale uses coefficients fitted before unit normalization of transferred profiles. Solid lines weight studies equally and dashed lines weight tasks equally. The joint sensitivity analysis uses a separate bootstrap run from the primary comparison in Fig. 4a. Reduction is the gap at zero minus the gap at three references. The last row gives refitted minus alternative reduction in the same colour order. An asterisk marks a paired interval excluding zero. b, Full CLAMP minus 
+
+U = 1 , with filtering, normalization and fusion weights fixed. Development and X-Atlas weight lines equally. For the three-study panel, tasks receive equal weight. With one reference the precision difference was 0.022 pp, compared with 0.021 pp under equal study weights in f. The last two rows use naturally available single donors from the development bank or the bank expanded with X-Atlas, respectively. The latter retained 1,160 of 1,186 tasks after matching. c, Top, normalized recovery of 16-neighbour transfer on the same 2,083 tasks with 1–99 discoveries as in Fig. 4b. Bottom, reduction in the full versus sequence-only recovery gap from zero to three references. Diamonds compare the reduction for CLAMP with each alternative. 
+
+d, Signed precision with refitted weights minus precision with shared, pooled weights. All 95% intervals use 2,000 paired family-bootstrap draws. pp, percentage points. Pct. pts, percentile points. e, Gaps with shared weights fitted at T0 per calibration split. Points show additional narrowing under separate fits. Omitting Broad (236 tasks from 14 families) left a reduction of 0.86 points under separate fits (95% interval 0.67 to 1.05). f, Setting U = 1 preserves expression gate G, filtering, donor normalization and weights. Without donors, removing the graph and U
+
+duplicates removing P3. At k = 1 , joint removal also lowered sign accuracy among active differentially expressed readouts by 0.84 points (95% CI 0.22 to 1.66). Differences in e,f have paired 95% family-bootstrap intervals. The joint removal changes several operations at once. 
+
+48 a What does a predictor add to the donor mean? 5,086 reassignable tasks · fitted weights   
+
+> Add CLAMP Add State Shading shows paired 95% intervals within each reference count
+
+Correctly paired recovery (pp) 
+
+> 0246
+> k = 1
+> n = 345
+> k = 2
+> n = 1,552
+> k = 3
+> n = 3,189
+
+Target-pairing gain (pp) 
+
+> 01234
+> k = 1
+> n = 345
+> k = 2
+> n = 1,552
+> k = 3
+> n = 3,189
+
+b Change in pairing gain relative to the top 100 Original inputs · percentage points 
+
+CLAMP Comparator Combined Each curve uses its own baseline at 100 transcripts. 
+
+State n = 5,140     
+
+> 0246
+> 10 20 50 100 200
+> +5.06
+
+AtlasShift n = 7,799     
+
+> 10 20 50 100 200
+> +6.71
+
+TxPert n = 10,994     
+
+> 10 20 50 100 200
+
+CellGemma n = 85     
+
+> 10 20 50 100 200
+> Number of transcripts per list
+
+c Changes after combining each predictor with CLAMP Gain in pp · paired 95% CI 
+
+Signed precision at 100 (%) Recovery with 1–99 discoveries (%) 
+
+AtlasShift 
+
+> n = 8,902
+> 510 15 20
+> 14.39 Alone 16.67 Fused
+
++2.29 
+
+> [2.09, 2.49]
+
+TxPert 
+
+> n = 19,304
+> 8.14 Alone 8.33 Fused
+
++0.19 
+
+> [0.12, 0.24]
+
+State 
+
+> n = 2,606
+> 510 15 20
+> 15.59 Alone 19.05 Fused
+
++3.46 
+
+> [2.87, 4.09]
+
+AtlasShift 
+
+> n = 3,817
+> 18.93 Alone 20.25 Fused
+
++1.32 
+
+> [0.85, 1.68]
+
+TxPert 
+
+> n = 8,971
+> 11.70 Alone 12.89 Fused
+
++1.19 
+
+> [0.90, 1.46]
+> The State precision comparison uses all 5,579 matched tasks and appears in Fig. 5c.
+
+Supplementary Fig. 5 | Contributions of donor measurements, target assignment and combined predictions. a, Increase in correctly paired recovery and in pairing gain over the donor mean alone, after fitting non-negative weights for that mean and direct CLAMP (solid) or frozen State (dashed). The three groups differ in the number of available references k and the tasks they contain. Shading connects pointwise intervals for each group. Fig. 5b summarizes all 5,086 common tasks. 
+
+b, Pairing gain at each list length minus the gain at 100 transcripts for the same predictor and matched panel (Supplementary Fig. 8b,c). All workflows use their original reference access. Each comparator has its own tasks and readouts. CellGemma has no combined arm. c, Change from each comparator alone to the same comparator combined with CLAMP. Precision uses all matched tasks. Recovery uses only tasks with 1–99 discoveries. The two results for a comparator can therefore have different denominators. Numbers below the slopes give changes before rounding. Intervals in a,c are paired 95% family-bootstrap intervals. pp, percentage points. 
+
+49 a Crossing two ranking scores with two sets of predicted lists Expected yield per ten selections 
+
+Cohorts Fixed lists 
+
+Binomial   
+
+> Ridge CLAMP Δ rank
+
+Observed k 
+
+25 cohorts 
+
+CLAMP 1.72 2.08 +0.36 
+
+Ridge 1.42 1.89 +0.46 
+
+No references 
+
+10 cohorts 
+
+CLAMP 0.67 0.81 +0.14 
+
+Ridge 0.28 0.55 +0.27 
+
+Multi-hit           
+
+> Ridge CLAMP Δ rank
+> 1.91 2.53 +0.62
+> 1.40 1.94 +0.53
+> 0.96 1.56 +0.60
+> 0.33 0.84 +0.51
+
+Signed hits           
+
+> Ridge CLAMP Δ rank 25.3 28.5 +3.2
+> 18.8 23.3 +4.5
+> 10.6 13.1 +2.4
+> 4.4 7.6 +3.2
+
+Δ rank = CLAMP score minus calibrated ridge score, with each transcript list held fixed b Variation in the effect of switching ranking scores 25 cohorts · six study means 
+
+CLAMP lists Ridge lists Small points, cohorts · large symbols, study means 
+
+Study Cohorts Δ binomial    
+
+> −1 012
+
+Broad-16 15 
+
+Feng 2
+
+Frangieh 3
+
+Schmidt 2
+
+Tian 2021 1
+
+X-Atlas 2
+
+Δ multi-hit       
+
+> −1 012345
+
+Δ signed hits     
+
+> −10 010 20 30
+
+c Selecting two targets per basal-expression quintile CLAMP reliability minus comparator · 95% CI  
+
+> Cohorts Comparator
+
+Nominal binomial 
+
+> CLAMP / comparator
+
+25 
+
+Ridge 1.80 / 1.48 
+
+Agreement 1.80 / 1.56 
+
+10 
+
+Ridge 0.77 / 0.52 
+
+Agreement 0.77 / 0.74    
+
+> −0.3 00.4 0.8
+
+Reassignment   
+
+> CLAMP / comparator
+> 1.13 / 0.92 1.13 / 0.94 0.20 / 0.08 0.20 / 0.22
+> 00.2 0.4
+
+Multi-hit    
+
+> CLAMP / comparator
+> 2.35 / 1.62 2.35 / 1.79 1.55 / 0.75 1.55 / 1.20
+> 00.5 11.5
+
+Signed hits    
+
+> CLAMP / comparator
+> 26.0 / 28.4 26.0 / 21.2 13.4 / 17.0 13.4 / 12.3
+> −20 −10 010
+
+d Retrospective charges for selected targets only Per ten assay units · with reference minus direct         
+
+> mCohorts Targets Binomial yield Δ binomial Δ reassignment Δ multi-hit Δ signed hits
+> Direct / ref.
+
+Direct With ref. Paired 95% CI in brackets · positive differences favour using a reference 
+
+1 19 10 / 5 3.50 2.09 
+
+−1.41 
+
+> [−1.96, −1.03]
+
+−0.51 
+
+> [−0.94, −0.19]
+
+−1.55 
+
+> [−2.01, −1.24]
+
+−33.50 
+
+> [−46.99, −24.20]
+
+2 15 15 / 10 3.17 2.52 
+
+−0.65 
+
+> [−1.06, −0.36]
+
++0.10 
+
+> [−0.26, 0.40]
+
+−0.74 
+
+> [−1.06, −0.51]
+
+−17.57 
+
+> [−25.16, −12.54]
+
+4 19 10 / 8 3.57 3.17 
+
+−0.40 
+
+> [−0.79, −0.11]
+
++0.34 
+
+> [−0.04, 0.66]
+
+−0.57 
+
+> [−0.82, −0.39]
+
+−18.11 
+
+> [−25.57, −12.93]
+
+9 19 10 / 9 3.52 3.46 
+
+−0.06 
+
+> [−0.46, 0.24]
+
++0.56 
+
+> [0.16, 0.88]
+
+−0.23 
+
+> [−0.51, −0.01]
+
+−13.28 
+
+> [−20.16, −8.48]
+> m = recipients sharing each reference. At m = 2, the 15-assay comparison is rescaled to ten assays.
+> Donor profiles were available for the full pool at ranking. Only selected targets incurred a charge.
+
+Supplementary Fig. 6 | Ranking perturbations and assigning charges for the use of existing references. a, Expected yield from ten selections over all pools of 50. Each row holds predicted transcript lists fixed while switching ranking scores. Differences precede rounding. The no-reference multi-hit yields of 1.56 and 0.33 for the two original workflows are expectations over all pools. We averaged cohorts within studies and weighted eligible studies equally, with six studies at observed reference counts and five without references. Fig. 6b uses 200 sampled pools per cohort. b, Change in expected yield when switching from calibrated ridge to CLAMP scores at observed reference counts. Light points span individual cohorts and lines show their range. Large symbols give study means. For Tian 2021 the single cohort gives the study mean. Comparisons in a,b are exploratory. 
+
+c, Selecting two candidates per basal-expression quintile at observed counts (25 cohorts) or without references (10 cohorts). Values give CLAMP and comparator means. Points show paired differences. Agreement ranks CLAMP lists by agreement between the two direct branches. Whiskers give paired 95% family-bootstrap intervals conditional on selection. d, Separate retrospective accounting on the 3,627-task panel. Donor profiles were known for the entire candidate pool. For a reference shared across m recipients, we charged 1/ m assay units per selected target in each recipient. This excludes acquisition of the donor pool. Target counts precede rescaling. Symbols give binomial yields for direct CLAMP and CLAMP with one reference. Direct ridge yielded 1.85, 1.90, 1.86 and 1.89 per ten units in row order. Cells give the change from direct prediction to using a reference. Brackets give paired 95% family-bootstrap limits conditional on selection. Different quotas change cohort eligibility. 
+
+50 a Do decoded attributes improve direct prediction? 3,627 tasks · 914 families · all references withheld 
+
+Ridge Latent Latent + decoded Effect of adding 912 attributes after retraining 
+
+Signed P@100 (%) 
+
+44.5 55.5 6
+
+T0 T1 T2 T3 
+
+4.57 5.76 5.72 
+
+T0 by model 
+
+Retrieval percentile 
+
+56 60 64 68 
+
+T0 T1 T2 T3 
+
+60.22 68.01 65.23 
+
+T0 by model 
+
+Tier Branches Δ precision (pp) Δ retrieval (pct. pts) T0 
+
+2 −0.042 
+
+[−0.231, 0.093] 
+
+−2.78 
+
+[−5.41, −0.59] 
+
+3 −0.030 
+
+[−0.253, 0.122] 
+
+−1.84 
+
+[−4.77, 0.40] 
+
+T1 
+
+2 +0.203 
+
+[0.029, 0.339] 
+
++0.69 
+
+[−1.06, 1.89] 
+
+3 +0.193 
+
+[0.031, 0.322] 
+
++1.26 
+
+[−0.88, 2.96] 
+
+T2 
+
+2 −0.124 
+
+[−0.299, 0.042] 
+
+−0.91 
+
+[−2.15, 0.73] 
+
+3 −0.084 
+
+[−0.261, 0.070] 
+
+−0.51 
+
+[−1.82, 1.10] 
+
+T3 
+
+2 +0.077 
+
+[−0.009, 0.177] 
+
++0.18 
+
+[−1.26, 1.58] 
+
+3 +0.064 
+
+[−0.026, 0.195] 
+
++0.39 
+
+[−1.00, 2.10] 
+
+T0 latent − ridge +1.19 pp [0.48, 2.17] Dark bars mark paired 95% intervals excluding zero. Model variant Full minus variant (pp) Loss [95% CI]    
+
+> Ridge (decoded) Ridge (latent) No P2 network No gates or filter No P3 output No P1 output No second hop Add 16-NN 16-NN alone GU
+> ++0.226 +0.219 +0.168 +0.118 +0.007
+> −0.013
+> −0.005 +0.027 +0.161
+> [0.192, 0.262] [0.186, 0.253] [0.133, 0.201] [0.104, 0.129] [0.001, 0.015] [−0.033, 0.004] [−0.012, 0.002] [0.007, 0.050] [0.119, 0.198] 00.1 0.2 13,861 tasks without a same-target reference
+
+b Removing branches or changing inputs c Fitted inputs and retrained predictors 
+
+X-Atlas · 13,861 tasks · k = 0 
+
+Fixed model Retrained 
+
+Zeroed Shuffled 2 branches 3 branches 
+
+−0.05 00.05 0.1 0.15 
+
+> Δ P@100 (pp)
+
+T0 T1 T2 T3 
+
+T0, intact minus shuffled +0.139 pp 
+
+T0, refit with vs without decoding +0.002 pp (2 branches) One target                   
+
+> RNA Matched Swapped
+> 1,000 draws
+> Pairs Model nMatched Swapped Gain (pp) 95% CI All Post hoc
+> Dev4, joint Dev4, dep. Broad, joint Broad, dep. Dev4, joint Dev4, dep. Broad, joint Broad, dep. 10,449 10,449 7,263 7,263 2,490 2,490 2,217 2,188 55.03 56.01 56.78 57.35 59.20 61.97 63.33 65.17 50.05 50.08 50.00 50.01 50.23 50.41 50.00 50.00
+> +4.98 +5.94 +6.78 +7.34 +8.97 +11.56 +13.33 +15.17
+> [3.87, 6.16] [4.71, 7.02] [4.87, 8.66] [5.18, 9.35] [6.65, 11.70] [9.18, 13.63] [9.36, 16.78] [11.34, 18.92] Correctly ordered recipient pairs (%) Post hoc subset |ΔZ| ≥1
+> Within each cell line
+> Rank 34–83 targets
+> −0.12
+> −0.08
+> −0.04 00.04 Change in MSE 00.03 0.06 0.09 0.12 Change in Spearman ρ
+> MG63 HKGZCC KMRC20 U343 RPMI7951
+> ρincreased in 16/16 MSE fell in 12/16
+
+d Strength ranking across recipients and highcontrast subsets e Withinline strength ranking Supplementary Fig. 7 | Contribution of decoded attributes, prediction branches and recipient RNA. a, We withheld all references on the 3,627 tasks in Fig. 4a, weighting studies equally. Left, input ridge and two retrained branches with 416 latent features alone or with 912 decoded attributes. Signed precision counts correct signs with |Z| > 2.5 per 100 predictions. Retrieval ranks the correct measured profile. Right, change after adding attributes with two branches or with a third regulatory branch. Bars extend from zero on separate scales. Brackets give paired 95% family-bootstrap intervals. pp, percentage points. Pct. pts, percentile points. b, Full CLAMP precision minus each variant. The ridge comparisons change both inputs and predictor. Joint removal affects gates and expression filtering. The neighbour rows use unadjusted embeddings on all 13,861 tasks. c, All 13,861 X-Atlas tasks. Fixed-model bars give intact precision minus precision after zeroing decoded attributes or shuffling them across genes (50 shuffles). Refit bars give precision with decoded attributes minus precision with latent features alone. Two branches use linear and nonlinear outputs. Three add the regulatory output. Tiers follow Fig. 2b. d, The joint model in Fig. 3e uses three features derived from basal RNA. Dep. uses inferred genetic dependency alone. Dev4 includes four development lines. Broad includes 16 lines. Post hoc subsets require an observed strength gap of at least one standardized unit. Intervals in b–d are paired 95% family-bootstrap intervals. 
+
+e, Within-line changes in Spearman correlation and mean squared error (MSE) after adding inferred dependency. Point area scales with the number of targets per Broad line. Orange indicates increased error. 
+
+51 a Pairing-gain differences by recipient and available references CLAMP minus State (pp) 
+
+Subset Tasks Both withheld 
+
+K562 1,145 +0.51 [−0.71, 2.02] 
+
+RPE1 1,383 +5.12 [4.11, 6.54] 
+
+Jurkat 1,368 +0.82 [−0.13, 2.07] 
+
+HepG2 1,190 +5.55 [4.22, 7.28] 
+
+1 reference 345 +3.10 [1.15, 5.79] 
+
+2 references 1,552 +2.07 [1.15, 3.26] 
+
+3 references 3,189 +3.48 [2.42, 4.80] 
+
+Same mean, fitted 
+
++0.88 [0.24, 1.54] 
+
++0.39 [−0.05, 0.98] 
+
++0.26 [−0.15, 0.78] 
+
++0.59 [0.11, 1.14] 
+
++1.20 [0.05, 2.73] 
+
++0.56 [0.15, 1.05] 
+
++0.41 [0.09, 0.80] 
+
+Same mean, equal 
+
+−0.54 [−1.41, 0.49] 
+
++1.98 [1.32, 2.85] 
+
++0.51 [−0.12, 1.31] 
+
++2.22 [1.40, 3.31] 
+
++1.15 [−0.30, 3.22] 
+
++0.62 [−0.01, 1.29] 
+
++1.28 [0.68, 2.04] Paired 95% CI in brackets. Teal favours CLAMP, orange favours State. The two groupings use the same tasks. b Original workflows by number of references available to CLAMP 5,140 reassignable tasks 
+
+CLAMP State Combined Groups differ in target composition. 
+
+Correctly paired recovery (%) 
+
+> 10 15 20 25 30
+> 13.5 18.6
+
+k = 0 
+
+> n = 54
+> 19.5 24.1
+
+k = 1 
+
+> n = 345
+> 21.4 27.0
+
+k = 2 
+
+> n = 1,552
+> 28.0 26.6 30.9
+
+k = 3 
+
+> n = 3,189
+
+Pairing gain (pp) 
+
+> 0510 15 20
+> 4.0 0.8
+
+k = 0 
+
+> n = 54
+> 12.0 9.3
+
+k = 1 
+
+> n = 345
+> 14.8 12.3
+
+k = 2 
+
+> n = 1,552
+> 18.1 7.2 12.9
+
+k = 3 
+
+> n = 3,189
+
+c Target pairing across additional predictors Original reference access 
+
+Reassigned recovery (%) Pairing gain (pp) Total height gives correctly paired recovery (%) 
+
+> 0510 15 20 25
+
+AtlasShift · n = 7,799 
+
+> +17.61
+
+21.32 
+
+> AtlasShift
+> +18.74
+
+24.47 
+
+> CLAMP
+> +19.21
+
+23.96 
+
+> Both
+
+TxPert · n = 10,994 
+
+> +6.41
+
+16.92 
+
+> TxPert
+> +8.98
+
+12.85 
+
+> CLAMP
+> +8.11
+
+17.96 
+
+> Both
+
+CellGemma · n = 85 
+
+> +0.64
+
+8.26 
+
+> CellGemma
+> +13.17
+
+17.70 
+
+> CLAMP
+> Both combines the named model with CLAMP. Readouts and tasks differ across panels.
+
+Supplementary Fig. 8 | Target pairing across recipients, reference counts and predictors. a, Pairing gain for CLAMP minus that for State by recipient or available donor count across 5,086 reassignable tasks with 1,930 shared readouts. Brackets indicate paired 95% family-bootstrap intervals. b, Original workflows on 5,140 reassignable tasks grouped by available donor count. Shading marks 54 tasks with no available donors, distinct from the withholding experiment in Fig. 5b. On these 54 tasks State recovery was 17.50% before and 17.74% after exchange. The CLAMP minus State difference in pairing gain was 4.29 points (95% CI 1.79 to 7.44). All strata use the original reference access of each workflow. 
+
+c, Exploratory comparisons with original reference access. Grey shows reassigned recovery and blue shows pairing gain. Totals use unrounded values. The leader marks the 0.64 pp gain included in CellGemma’s 8.26% total. TxPert uses 3,315 readouts and AtlasShift and CellGemma use 6,528–6,530. Each comparison uses its own matched tasks. “Both” denotes a combination with CLAMP. No combined arm was available for CellGemma. For matched donor access see Fig. 5b. pp, percentage points. 
+
+52 a Calibration of CLAMP scores 
+
+0510 15 20 25 
+
+0 10 20 30 40 
+
+> Observed P@100 (%)
+
+Seven studies Decile mean Identity 
+
+Predicted P@100 (%) 
+
+Highest decile 3,957 candidates 
+
+Top decile Predicted 25.62% Observed 10.00% b How much does reference count alone predict? Fixed CLAMP lists · all pools of 50 · 25 cohorts 
+
+Expected counts per ten selections Reliability minus highest k first      
+
+> Ranking rule Any ref. Binomial Multi-hit Signed hits
+> Reliability
+
+5.46 2.08 2.53 28.50  
+
+> Highest k first
+
+7.40 1.97 2.06 24.35  
+
+> Shuffled within k
+
+5.46 1.61 1.77 20.42  
+
+> Random
+
+2.57 1.04 1.38 14.34                         
+
+> Any ref. counts selected targets with at least one reference. Shuffling preserves the expected number selected at each k in each cohort. Only the order within each k changes.
+> Study Δ binomial Δ multi-hit Δ signed hits
+> Broad-16 +0.10 ≈0 +1.98 Feng +0.06 +0.36 +5.07 Frangieh −0.04 +0.17 +0.90 Schmidt +0.93 +2.34 +16.38
+> Tian 2021 −0.04 ≈0 −0.09 X-Atlas −0.35 −0.11 +0.62
+> Mean +0.11 +0.46 +4.14
+
+Supplementary Fig. 9 | Calibration and ranking by reference count. a, Predicted and observed precision by decile. Grey lines show studies and blue connects the decile means. The dashed line marks equality. Assigning extra candidates to lower deciles leaves 3,957 in the highest decile. The score overestimated precision in this decile (25.62% predicted, 10.00% observed). The retention curve in Fig. 6a rounds cohort quotas upwards. b, Exploratory expectations over all pools of 50 with CLAMP lists fixed. Highest k first ranks by reference count, breaking ties randomly. Shuffling permutes scores within cohort and count. Colours scale separately by column. Absolute differences below 0.005 are marked ≈ 0. The nominal binomial advantage over reference count was 0.11 selections per ten, changing to −0.06 when Schmidt was omitted. 
+
+53

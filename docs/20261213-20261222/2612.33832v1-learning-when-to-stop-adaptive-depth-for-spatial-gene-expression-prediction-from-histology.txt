@@ -1,0 +1,1021 @@
+Title: Learning When to Stop: Adaptive Depth for Spatial Gene Expression Prediction from Histology
+
+URL Source: https://arxiv.org/pdf/2612.33832v1
+
+Published Time: Tue, 22 Dec 2026 05:14:24 GMT
+
+Number of Pages: 16
+
+Markdown Content:
+# Learning When to Stop: Adaptive Depth for Spatial Gene Expression Prediction from Histology 
+
+## Koushik Howlader 1 Tirtho Roy 1 Md Tauhidul Islam 2 Wei Le 11Iowa State University, Iowa, USA 2Stanford University, CA, USA 
+
+## Abstract 
+
+Spatial transcriptomics (ST) measures gene expression across tissue locations, but its experimental cost motivates predicting spatial expression from routine histology im-ages. Existing approaches typically apply a fixed num-ber of computational updates to every spot, although dif-ferent locations may require different levels of refinement. We propose ADePT , an adaptive-depth model that learns when to stop refining each spot. ADePT repeatedly ap-plies a shared Transformer block that integrates spatial-neighborhood information with pooled slide-level context. A learned halting router determines the number of refine-ment steps for each spot while retaining completed rep-resentations as context for neighboring locations. Across five ST cohorts, ADePT achieves the highest mean Pear-son correlation (PCC) among the evaluated state-of-the-art methods, consistently across gene-panel sizes and selection strategies. Compared with fixed-depth refinement ( K = 4 ), ADePT reduces the mean cohort-level number of updates per spot by 56 .7% while maintaining comparable predic-tion accuracy and achieving lower inference latency on four of five cohorts. ADePT also has the highest mean PCC on every organ held out of training. 
+
+## 1. Introduction 
+
+Gene expression varies across a tissue section: a tumor re-gion, its margin and the surrounding stroma express dif-ferent genes. Spatial transcriptomics measures this vari-ation by mapping expression to tissue locations, called spots [15]. Measuring expression at many spots remains costly and experimentally demanding. Hematoxylin and eosin (H&E) slides, in contrast, are produced routinely, and their tissue morphology provides information about molec-ular state [3, 11]. Recent methods therefore learn to predict the expression profile of each spot from the H&E image. Patch-level regression learns from pairs of histology patches and expression profiles [9], graph and transformer models add information from nearby tissue [19], and cross-     
+
+> H&E spots
+> · · ·
+> Layer 1 Layer 2 Layer  K
+> Fixed depth K
+> Same updates for every spot Predicted expression
+> (a) Existing methods: fixed depth
+> H&E spots Shared block Halt? No: update again Halted spots stay as neighbor context Yes Per-spot depth 1234Depth
+> (b) ADePT (ours): per-spot halting
+
+Figure 1. Fixed and adaptive depth. (a) Existing spatial mod-els apply the same number of updates to every spot. (b) ADePT 
+
+applies one shared block repeatedly, and a halting router deter-mines the number of updates per spot. The depth pattern in (b) is a schematic and not a measured result. H&E: hematoxylin and eosin. 
+
+modal retrieval aligns image and expression representa-tions [16]. However, these models apply a fixed number of updates to every spot (Fig. 1a). A spot in a uniform re-gion receives the same computation as a spot at a boundary between tissue compartments, although the boundary spot may require more context. A deeper conventional transformer adds separate param-eters for each layer, and global self-attention compares ev-ery spot with every other spot on a slide. We therefore reuse one shared block, restrict attention to nearby spots, and al-low each spot to stop early. The stopping decision must be made from histology features available at test time and can-not use the expression values that are being predicted. We formulate spatial gene expression prediction as a 
+
+per-spot adaptive computation task and propose ADePT 
+
+(Fig. 1b; Fig. 2). ADePT represents each H&E patch with frozen embeddings from two pathology foundation models, arXiv:2612.33832v1 [cs.CV] 21 Dec 2026 UNI and CONCH [4, 12], and connects spots by spatial proximity. One shared block combines attention over the spatial neighbors of each spot with an attention-pooled slide summary, so the attention cost is linear in the number of spots for a fixed neighbor count. After each update, a halt-ing router decides per spot whether to continue. Halted spots do not receive further updates and remain available as context for their neighbors. 
+
+We evaluate ADePT on five organ cohorts of HEST-1k [11], a public collection of paired histology and spa-tial transcriptomics samples. The evaluation answers five questions: ( RQ1 ) how accurately ADePT predicts spatial gene expression, ( RQ2 ) whether adaptive depth preserves accuracy with fewer updates, ( RQ3 ) whether fewer updates reduce measured inference cost, ( RQ4 ) which components of ADePT contribute to accuracy, and ( RQ5 ) how well 
+
+ADePT transfers to organs absent from training. Our con-tributions are as follows: 
+
+(1) Adaptive depth for spatial expression prediction. ADePT applies one shared local–slide block repeat-edly, and a halting router learns how many updates each spot receives. 
+
+(2) Accuracy. ADePT attains the highest mean Pearson correlation among seven methods on three gene-panel sizes and two further gene-selection strategies (Table 1; see detail in the Appendix), and it attains the high-est mean correlation on every held-out organ, where its gain over the strongest baseline is not significant (Fig. 9). 
+
+(3) Efficiency. On the 50-gene panel, ADePT executes 
+
+57% fewer updates, on average over the five cohorts, than a separately trained model that applies the same block architecture at a fixed depth of four. The two models have the same mean correlation to three dec-imals (Fig. 3). It lowers measured floating-point op-erations (FLOPs) on all five cohorts (see detail in the Appendix) and latency on four (Fig. 6). 
+
+## 2. Related Work 
+
+Spatial gene expression prediction from histology. Be-cause spatial transcriptomics is costly, recent studies pre-dict spatial gene expression from H&E images [3, 11]. ST-Net [9] fine-tunes a pretrained convolutional network on pairs of patches and expression profiles. HisTo-Gene [13] adds spatial context with a Vision Transformer, and Hist2ST [19] models dependencies among neighboring spots with a graph network. EGN [17] selects similar ex-emplars to guide the prediction for each spot. BLEEP [16] aligns image and expression embeddings through con-trastive learning. TRIPLEX [5] combines features at multi-ple resolutions. STEM [23] formulates prediction as con-ditional diffusion, and HyperST [20] learns hierarchical representations in hyperbolic space. iStar [21] integrates histology with spatial measurements to predict expression at super-resolution. Pathology foundation models such as UNI [4] and CONCH [12] provide transferable patch fea-tures for these predictors. The methods above use the same depth for every spot. ADePT learns how many updates each spot receives. 
+
+Adaptive computation. Adaptive-depth models deter-mine the amount of computation per input. Adaptive Com-putation Time [8] learns a halting policy for recurrent net-works, and PonderNet [2] formulates the halting policy as a probabilistic model with a prior on the number of updates. Universal Transformers [6] apply one weight-shared trans-former block repeatedly and halt each position separately, and Relaxed Recursive Transformers [1] share parameters across repeated blocks. In vision, DynamicViT [14] prunes image tokens progressively, and A-ViT [18] learns a halt-ing score for each image token of a Vision Transformer. 
+
+ADePT differs in two respects. First, a halted spot is not removed: its state remains readable by its active neighbors and by the slide summary. Second, attention is restricted to a spatial neighbor graph over the thousands of spots of a slide and is not global. 
+
+## 3. Method 
+
+ADePT maps frozen spot-level histology features and spot coordinates to spatial gene expression, one slide at a time (Fig. 2). The model has four parts: a spatial neighbor graph (Sec. 3.2), one shared block that combines local neighbor attention with a pooled slide summary (Sec. 3.3), a re-cursion that applies the block up to K times under a per-spot halting router (Sec. 3.4), and a correlation-aware loss (Sec. 3.5). 
+
+3.1. Problem Setup 
+
+For a slide with N spots, let F = [f1, . . . , fN ]⊤ ∈
+
+RN ×din denote frozen pathology features and P =[p1, . . . , pN ]⊤ ∈ RN ×2 denote the spot coordinates. The target Y ∈ RN ×G contains log(1 + x)-transformed expres-sion for G genes. We learn fθ : ( F, P) ↦ → ˆY. The model accepts a variable number of spots and does not require expression measurements at test time. Each fi is the con-catenation of frozen UNI [4] and CONCH [12] embeddings (din = 1536 ). 
+
+3.2. Spatial Neighborhood Construction 
+
+For each spot i we take its k nearest neighbors N (i), ex-cluding the spot itself, under the Euclidean distance Dij =
+
+∥pi − pj ∥2. Each selected distance is encoded with 16 ra-dial basis functions (RBFs), ϕn(Dij ) = exp( −βnD2 
+
+> ij
+
+) for 
+
+n = 1 , . . . , 16 , with βn log-spaced in [10 −3, 10 1]. The neighbor search runs once per slide in O(N log N ) time with a KD-tree. H&E whole-slide image   
+
+> Spot Coordinate P={(x,y)}
+> Spot Centered Patches UNI+CONCH
+> Multi-context Transformer Layer Output
+> Predictive Expression
+> Image Encoder Patch Generation Input token
+> Spatial kNN neighbors
+> Local Context
+> gene A Spot 3 Spot 2 Spot 1 gene B gene C gene D gene E
+> Spots Patch1 Patch2 Patch3 Visium Sequencing
+> Transcriptomic Expression
+> Patch Embedding gene A Spot 3 Spot 2 Spot 1 gene B gene C gene D gene E
+> LayerNorm Self Attention
+> Self-attention over spots
+> Slide Context
+> All-spot weighted pooling -> summary
+> Local Context
+> Attend to k nearest spatial neighbors using features
+> FFN  + residual H&E slide
+> spots.csv
+> id, x, y s1, 412, 87 s2, 430, 91
+> Spot coordinates
+
+Inputs 
+
+> Crop Read
+> Centers
+
+H&E whole-slide image 
+
+Spot Coordinate P={(x,y)} 
+
+Spot Centered Patches UNI+CONCH 
+
+Multi-context Transformer Layer Output 
+
+Predictive Expression 
+
+Image Encoder Patch Generation Input token 
+
+Spatial kNN neighbors 
+
+Local Context 
+
+> gene A
+
+Spot 3 Spot 2 Spot 1 gene B gene C gene D gene E 
+
+Spots Patch1 Patch2 Patch3 Visium Sequencing 
+
+Transcriptomic Expression 
+
+Patch Embedding gene A Spot 3 Spot 2 Spot 1 gene B gene C gene D gene E 
+
+> LayerNorm
+
+Self Attention 
+
+Self-attention over spots 
+
+Slide Context 
+
+All-spot weighted pooling -> summary 
+
+Local Context 
+
+Attend to k nearest spatial neighbors using features 
+
+> FFN  + residual
+> P1
+
+H&E whole-slide image 
+
+Spot Coordinate P={(x,y)} 
+
+Spot Centered Patches UNI+CONCH 
+
+Multi-context Transformer Layer Output 
+
+Predictive Expression 
+
+Image Encoder Patch Generation Input token 
+
+Spatial kNN neighbors 
+
+Local Context 
+
+> gene A
+
+Spot 3 Spot 2 Spot 1 gene B gene C gene D gene E 
+
+Spots Patch1 Patch2 Patch3 Visium Sequencing 
+
+Transcriptomic Expression 
+
+Patch Embedding gene A Spot 3 Spot 2 Spot 1 gene B gene C gene D gene E 
+
+> LayerNorm
+
+Self Attention 
+
+Self-attention over spots 
+
+Slide Context 
+
+All-spot weighted pooling -> summary 
+
+Local Context 
+
+Attend to k nearest spatial neighbors using features  
+
+> FFN  + residual P2
+
+H&E whole-slide image 
+
+Spot Coordinate P={(x,y)} 
+
+Spot Centered Patches UNI+CONCH 
+
+Multi-context Transformer Layer Output 
+
+Predictive Expression 
+
+Image Encoder Patch Generation Input token 
+
+Spatial kNN neighbors 
+
+Local Context 
+
+> gene A
+
+Spot 3 Spot 2 Spot 1 gene B gene C gene D gene E 
+
+Spots Patch1 Patch2 Patch3 Visium Sequencing 
+
+Transcriptomic Expression 
+
+Patch Embedding gene A Spot 3 Spot 2 Spot 1 gene B gene C gene D gene E 
+
+> LayerNorm
+
+Self Attention 
+
+Self-attention over spots 
+
+Slide Context 
+
+All-spot weighted pooling -> summary 
+
+Local Context 
+
+Attend to k nearest spatial neighbors using features  
+
+> FFN  + residual P3
+
+Spot coordinates 
+
+P = {(x, y )}
+
+Spot Inputs 
+
+UNI + CONCH 
+
+kNN graph 
+
+Encoder and Graph 
+
+> Radial-basis distance encoding
+
+Projection 
+
+X(0) 
+
+Input Tokens Adaptive-Depth Recursion 
+
+Shared Block B
+
+Local kNN attention + slide summary + feed-forward, residual 
+
+Halting Router 
+
+h(t) 
+
+> i
+
+= σ(r(·)) 
+
+Halt if h(t) 
+
+> i
+
+> γ        
+
+> x(t)
+> i
+> l(t)
+> i,g(t)
+> Active: t←t+1 (up to K=4 )Halted: frozen, used only as context
+
+Output   
+
+> Spot 3 Spot 2 Spot 1 Per-spot depth di
+> Spot 3 Spot 2 Spot 1 Gene A Gene B Gene C Gene D Gene E Predicted expression ˆY
+> di
+> Linear head
+
+Figure 2. Overview of ADePT. Frozen UNI and CONCH encoders embed spot-centered patches, and spot coordinates define a spatial 
+
+k-nearest-neighbor graph. One shared block is applied up to K=4 times; after each update the halting router stops or continues each spot, and a linear head maps the final state of each spot to gene expression. The recursion is shown at inference. 
+
+3.3. Shared Local–Slide Refinement Block 
+
+Input features are projected to hidden width c, X(0) =
+
+FWin + bin . One application of the block B(X) first com-putes Z = LN( X), where LN is layer normalization, and passes Z through two pathways. 
+
+Local neighbor attention. In the first pathway, each spot attends to its k neighbors using content and distance. For head m ∈ { 1, . . . , M }, the attention weights are 
+
+αmij = softmax j∈N (i)(︄ (qmi )⊤kmj√︁ 
+
+c/M + bm(ϕ(Dij )) )︄ , (1) where qmi and kmj are query and key projections of Z, and 
+
+bm is a learned linear map from the 16 RBF values to one logit bias per head. The local message L is computed by concatenating the per-head weighted value sums and apply-ing an output projection. This attention costs O(N k ).
+
+Attention-pooled slide summary. The second pathway summarizes the slide. A learned scalar scoring function s
+
+produces weights ai = exp( s(zi)) /∑︁ Nj=1 exp( s(zj )) , and the slide summary is 
+
+g = Wg(︄ 
+
+N∑︂ 
+
+i=1 
+
+aizi)︄ + bg . (2) The summary is broadcast to every spot as S and is recom-puted from the current spot states at each update. It provides slide-level context in O(N ) without pairwise attention. Both pathways are added to the residual stream, and a pre-norm two-layer feed-forward network (FFN) with ex-pansion factor four and Gaussian error linear unit (GELU) activation is then applied: ˜︁ 
+
+X = X + L + S, (3) 
+
+B(X) = ˜︁ X + FFN (︂ LN( ˜︁ X))︂ . (4) 
+
+3.4. Adaptive-Depth Recursion with Per-Spot Halt-ing 
+
+Core idea. ADePT applies the same block B up to K
+
+times, and a per-spot halting router decides how many updates each spot receives. A halted spot is frozen and is not updated again, and it remains readable as context for active neighbors. 
+
+Recursion and halting. Let x(t)
+
+i = B(X(t−1) )i be the state of spot i after update t. After each update, the halting router outputs a probability 
+
+h(t)
+
+i = σ(︁ r([ x(t)
+
+i , l(t)
+
+i , g(t) ]) )︁ , (5) where r is a small multilayer perceptron that reads the up-dated state of the spot, its local message l(t)
+
+i (row i of L at update t) and the slide summary g(t) (see detail in the Ap-pendix). The final layer of r is initialized to zero with bias 
+
+−3, so h(t)
+
+i ≈ 0.05 at the start of training and the initial exit distribution places most of its mass on the last update. 
+
+Differentiable training. A hard stop is not differentiable. During training, ADePT therefore applies all K updates to every spot and converts the halting probabilities into a dis-tribution over exit steps. We use the exit distribution of Pon-derNet [2] without its regularization prior: 
+
+w(t)
+
+i = h(t)
+
+i∏︂ u<t 
+
+(1 − h(u)
+
+i ), t < K, w(K)
+
+i =∏︂ 
+
+u<K 
+
+(1 − h(u)
+
+i ). (6) The training representation is the weighted sum ¯xi =∑︁ 
+
+Kt=1 w(t)
+
+i x(t)
+
+i , so the gradient of the prediction loss is propagated to the router through w(t)
+
+i .
+
+Discrete inference. At inference, each spot stops at the first update t with h(t)
+
+i > γ , or at the maximum depth K.The depth di of the spot is the index of that update, so depth equals the number of executed block applications. The state of a halted spot is frozen and receives no further updates, so X(t) holds the frozen states of halted spots and the updated states of active spots. A halted spot still contributes to the attention of its neighbors and to the slide summary. The prediction is ˆyi = Wout LN(¯ xi) + bout during training and 
+
+ˆyi = Wout LN( x(di) 
+
+> i
+
+) + bout at inference. Halting reduces computation only at inference, because training executes all 
+
+K updates. Training and inference also differ in the neigh-bor states that a spot reads. During training, every neighbor has received the same number of updates. At inference, a halted neighbor is read at its frozen state. Evaluating the trained models with soft exits and with hard halting gives the same mean accuracy to three decimals (see detail in the Appendix). 
+
+3.5. Training Objective 
+
+We train ADePT with the mean squared error (MSE) and a gene-wise Pearson correlation term: 
+
+L = MSE( ˆY, Y) + λ(︄ 1 − 1
+
+|V| ∑︂ v∈V 
+
+ρv)︄ , (7) where ρv is the Pearson correlation between the predicted and measured expression of gene v across the spots of a slide, V contains the genes with nonzero measured variance, and λ = 0 .5. The MSE term penalizes errors in the mag-nitude of the predictions, and the correlation term penalizes disagreement in the spot-to-spot pattern. We use no explicit penalty on the number of updates; the executed depth re-sults from the prediction loss, the router initialization and the threshold γ. We set K = 4 , k = 8 and γ = 0 .5. The sweeps over k and γ (see detail in the Appendix) are eval-uated on the test folds, so they measure sensitivity and are not an unbiased selection procedure. 
+
+## 4. Experimental Setup 
+
+Data and features. We use five HEST-1k [11] cohorts: invasive ductal carcinoma (IDC, breast), clear cell renal cell carcinoma (CCRCC, kidney), pancreatic adenocarci-noma (PAAD, pancreas), prostate adenocarcinoma (PRAD, prostate) and skin cutaneous melanoma (SKCM, skin). Each cohort covers one organ. Together the five cohorts contain 56 slides and 197,413 spots, with two to six outer test folds per cohort (see detail in the Appendix). Each spot is represented by concatenated frozen UNI and CONCH embeddings. 
+
+Gene panels. By default we predict the 50 most highly variable genes (HVG); we write HVG-50 for this panel. We also report 100- and 150-gene HVG panels, and 50-gene panels of differentially expressed genes across Leiden clusters (DEG) or of highly variable genes with high mean expression (HMHVG). Panels are selected on training data only. 
+
+Evaluation regimes. In the within-organ regime, a model is trained and tested on slides of one cohort. In the leave-one-organ-out (LOOO) regime, one organ is held out and the model is trained on the other four. Organ identity is never an input. Splits are slide-disjoint. We use neither patient identifiers nor the patient-stratified splits of HEST-Benchmark, so the results measure slide-level generaliza-tion and are not directly comparable with published HEST-Benchmark values. 
+
+Metrics. The primary metric is the Pearson correlation coefficient (PCC), computed per gene and averaged over genes. We also report MSE and the mean absolute error (MAE). Checkpoints are selected on inner validation data, each outer test fold is evaluated once, and results are aver-aged over outer folds and three seeds. 
+
+Baselines and implementation. We compare with ST-Net [9], Hist2ST [19], BLEEP [16], STEM [23], TRIPLEX [5] and HyperST [20], all with matched fea-tures, panels, splits, training budgets and model selection. 
+
+ADePT uses hidden width 256 and four attention heads (see detail in the Appendix). 
+
+## 5. Results 
+
+RQ1: How accurately does ADePT predict expres-sion? 
+
+To answer RQ1 , we compare ADePT with six state-of-the-art methods across different HVG gene-panel sizes (see Ta-ble 1). At 50 genes ADePT reaches 0.477 mean PCC, 0.024 
+
+above the strongest baseline, HyperST ( 0.453 ). The mar-gins at 100 and 150 genes are 0.014 and 0.013 . ADePT 
+
+is the most accurate method in 14 of the 15 cohort–panel cells; the exception is PRAD at 100 genes, where HyperST is 0.004 higher. ADePT also has the lowest mean MSE and MAE on all three panels, so the gain in correlation is not accompanied by a higher absolute error. The gain at 50 genes is significant in a paired test over cohort–seed runs, and the mean PCC is highest under both further selection strategies. Over the 15 cohort–seed runs at 50 genes, ADePT exceeds HyperST by 0.024 mean PCC (95% confidence interval [0 .015 , 0.033] , Wilcoxon p=2 ×
+
+10 −4) and exceeds TRIPLEX by 0.029 ([0 .020 , 0.039] ,
+
+p=6 × 10 −5). ADePT is higher in 14 and 15 of the 15 runs, respectively (see detail in the Appendix). ADePT also has the highest mean PCC under the DEG ( 0.605 against 
+
+0.601 ) and HMHVG ( 0.642 against 0.631 ) strategies, where its mean MSE and MAE are within 0.03 of the best baseline (see detail in the Appendix). 
+
+RQ2: Does adaptive depth preserve accuracy with fewer updates? 
+
+Adaptive depth preserves comparable accuracy with fewer updates. On the 50-gene panel, ADePT and fixed Table 1. Within-organ accuracy on 50-, 100- and 150-gene HVG panels. Per-cohort PCC is the mean ± standard deviation (SD) over three seeds; averages are over the five cohorts. Best in bold ; ADePT rows are shaded. 
+
+Panel Model IDC CCRCC PAAD PRAD SKCM PCC Avg. ↑ MSE Avg. ↓ MAE Avg. ↓
+
+HVG-50 
+
+ST-Net 0.551 ±0.01 0.163 ±0.02 0.366 ±0.03 0.287 ±0.02 0.661 ±0.01 0.406 1.730 0.892 
+
+Hist2ST 0.305 ±0.11 0.180 ±0.03 0.248 ±0.04 0.323 ±0.01 0.523 ±0.00 0.316 1.513 0.866 
+
+BLEEP 0.519 ±0.00 0.175 ±0.02 0.412 ±0.03 0.346 ±0.01 0.650 ±0.00 0.420 1.257 0.792 
+
+STEM 0.434 ±0.00 0.118 ±0.01 0.233 ±0.02 0.207 ±0.02 0.461 ±0.02 0.291 1.676 0.891 
+
+HyperST 0.568 ±0.01 0.256 ±0.02 0.398 ±0.03 0.380 ±0.02 0.661 ±0.01 0.453 1.254 0.798 
+
+TRIPLEX 0.568 ±0.01 0.218 ±0.02 0.408 ±0.04 0.382 ±0.01 0.662 ±0.01 0.448 1.241 0.798 
+
+ADePT (ours) 0.582 ±0.01 0.271 ±0.01 0.427 ±0.03 0.404 ±0.00 0.700 ±0.01 0.477 1.188 0.770 
+
+HVG-100 
+
+ST-Net 0.611 ±0.01 0.221 ±0.01 0.355 ±0.04 0.327 ±0.01 0.696 ±0.01 0.442 3.108 1.283 
+
+Hist2ST 0.473 ±0.07 0.274 ±0.03 0.222 ±0.04 0.341 ±0.03 0.446 ±0.12 0.351 1.853 1.004 
+
+BLEEP 0.632 ±0.01 0.247 ±0.02 0.399 ±0.04 0.377 ±0.02 0.696 ±0.01 0.470 1.594 0.920 
+
+STEM 0.565 ±0.01 0.192 ±0.00 0.236 ±0.02 0.240 ±0.03 0.602 ±0.02 0.367 1.911 1.000 
+
+HyperST 0.671 ±0.01 0.319 ±0.00 0.404 ±0.02 0.436 ±0.01 0.724 ±0.01 0.511 1.536 0.921 
+
+TRIPLEX 0.671 ±0.01 0.303 ±0.01 0.402 ±0.03 0.430 ±0.01 0.728 ±0.00 0.507 1.498 0.904 
+
+ADePT (ours) 0.687 ±0.01 0.327 ±0.01 0.412 ±0.04 0.432 ±0.01 0.765 ±0.01 0.525 1.459 0.890 
+
+HVG-150 
+
+ST-Net 0.615 ±0.01 0.236 ±0.01 0.240 ±0.03 0.307 ±0.02 0.704 ±0.00 0.420 2.782 1.218 
+
+Hist2ST 0.527 ±0.01 0.253 ±0.02 0.131 ±0.00 0.376 ±0.02 0.460 ±0.12 0.349 1.677 0.950 
+
+BLEEP 0.637 ±0.02 0.266 ±0.01 0.287 ±0.03 0.376 ±0.01 0.714 ±0.02 0.456 1.472 0.877 
+
+STEM 0.042 ±0.01 0.197 ±0.01 0.152 ±0.03 0.248 ±0.02 0.582 ±0.03 0.244 3.164 1.260 
+
+HyperST 0.690 ±0.01 0.328 ±0.02 0.272 ±0.02 0.440 ±0.02 0.744 ±0.00 0.495 1.414 0.878 
+
+TRIPLEX 0.684 ±0.01 0.295 ±0.00 0.282 ±0.02 0.445 ±0.01 0.744 ±0.00 0.490 1.428 0.878 
+
+ADePT (ours) 0.702 ±0.01 0.334 ±0.00 0.290 ±0.03 0.447 ±0.01 0.769 ±0.01 0.508 1.382 0.861 
+
+depth ( K = 4 ) achieve the same mean PCC ( 0.477 ), while 
+
+ADePT reduces updates per spot by 56 .7% (from 4 to 1.73 ;Fig. 3). The spot-weighted mean depth is 1.34 , corre-sponding to a 66 .5% reduction (see detail in the Appendix). On the 100- and 150-gene panels, PCC differs by only 
+
+0.001 and 0.005 , respectively, despite reducing updates by 
+
+57 .4% and 59 .6% . Across individual cohorts, the differ-ences are small relative to the variation across seeds, except on CCRCC, where adaptive depth is clearly higher ( +0 .024 
+
+and +0 .018 PCC on the 50- and 100-gene panels). Overall, these results show that adaptive depth substantially reduces computation while maintaining comparable prediction ac-curacy. IDC CCRCC PAAD PRAD SKCM Mean HVG-50 HVG-100 HVG-150 
+
+> 0.000
+> −74%
+> +0.024
+> −72%
+> −0.018
+> −23%
+> −0.003
+> −62%
+> −0.004
+> −52%
+> 0.000
+> −57%
+> 0.000
+> −75%
+> +0.018
+> −68%
+> −0.010
+> −43%
+> −0.006
+> −33%
+> −0.006
+> −68%
+> −0.001
+> −57%
+> −0.002
+> −74%
+> +0.012
+> −44%
+> −0.014
+> −51%
+> −0.013
+> −60%
+> −0.007
+> −69%
+> −0.005
+> −60%
+
+Figure 3. Adaptive minus fixed-depth ( K=4 ) PCC per cohort and panel, with the change in executed updates below each value (see detail in the Appendix). 
+
+Adaptive depth varies across cohorts. Fig. 4 shows how ADePT allocates refinement depth across five co-horts. Most IDC and CCRCC spots stop after one update, while PRAD and SKCM show more varied depth distribu-tions. PAAD shows two main groups, with 30% of spots stopping at depth one and 70% continuing to depth four. These results show that the learned router allocates differ-ent amounts of computation across cohorts and spots. Depth allocation also varies across seeds (see detail in the Ap-pendix).             
+
+> 025 50 75 100
+> PAAD SKCM PRAD CCRCC IDC Mean depth 3.096 1.925 1.508 1.106 1.030 Test spots (%) Depth 1 Depth 2 Depth 3 Depth 4 98.6 92.4 65.7 18.1 16.0 61.4 12.1 20.9 30.0 69.7
+
+Figure 4. Executed depth (50-gene HVG panel). Each test spot is counted once per seed, and numbers in the bars are percentages (see detail in the Appendix). 
+
+An Example: how the adaptive depth works, on one slide. Figure 5 shows a single tissue slide (SKCM TENX117). The router gives each spot its own number of steps, its executed depth. In (a), the light spots stop after one step, while the darker and orange spots are given more, up to four; the choice is not random, as calm inner areas Table 2. Depth-policy ablation on the 50-gene HVG panel. All variants use the same shared block. PCC is the mean ± SD over three seeds. For ADePT , the mean executed depth per test spot is given in parentheses. The two best values per column are in bold (ties included).                                               
+
+> Variant IDC CCRCC PAAD PRAD SKCM
+> Depth policy (same shared block)
+> Fixed depth K=1 0.565 ±0.008 0.225 ±0.006 0.395 ±0.031 0.375 ±0.004 0.678 ±0.005
+> Fixed depth K=2 0.581 ±0.006 0.234 ±0.005 0.415 ±0.033 0.391 ±0.007 0.690 ±0.009
+> Fixed depth K=3 0.579 ±0.005 0.241 ±0.012 0.432 ±0.038 0.402 ±0.003 0.699 ±0.007
+> Fixed depth K=4 0.582 ±0.003 0.247 ±0.010 0.445 ±0.028 0.407 ±0.011 0.704 ±0.007
+> ADePT (full; 1.73 updates per spot) 0.582 ±0.008 (1.03) 0.271 ±0.006 (1.11) 0.427 ±0.031 (3.10) 0.404 ±0.003 (1.51) 0.700 ±0.009 (1.93) (a) Executed depth
+> 1234
+> depth (updates) d1 d2 d3 d4
+> executed depth
+> 020 40 60
+> error drop vs. 1 update (%)
+> 0% 23% 35% 51%
+> (b) Deeper bigger drop
+
+Figure 5. Per-spot depth and its benefit on SKCM slide TENX117 (50-gene HVG panel). (a) Each spot is colored by its executed depth. (b) Reduction in mean per-spot MSE at the ex-ecuted depth relative to halting at depth one, per executed-depth group (group sizes: see detail in the Appendix). Depth-one spots are the halt reference ( 0% ); spots the router runs deeper gain more, and the gain grows with depth. 
+
+stop early and busy edges get more steps. Does the extra work pay off? In (b), for the spots the router runs deeper, we compare the MSE after just one step with the MSE at their executed depth. The deeper a spot goes, the more its MSE drops, by about half for the deepest spots. In short, the router works harder only on the spots where it helps (see detail in the Appendix). 
+
+RQ3: Do fewer updates reduce measured cost? 
+
+We compare ADePT with the fixed-depth model ( K = 4 )to measure the computational savings from adaptive refine-ment. Both models use the same precomputed UNI and CONCH embeddings. We report prediction-model FLOPs and inference latency on an NVIDIA A100 GPU. 
+
+Accuracy–computation trade-off. Fig. 6a compares pre-diction accuracy and computational cost on CCRCC as a representative. ADePT achieves the highest PCC ( 0.271 ), compared with 0.225 –0.247 for fixed-depth models, while reducing computation from 22 .1 to 8.7 GFLOPs relative to fixed depth ( K = 4 ). Across all five cohorts, mean compu-tational cost decreases from 26 .8 to 13 .8 GFLOPs per slide. (see detail in the Appendix). 
+
+Table 3. Ablation of the model architecture (IDC, HVG-50). Update block PCC ↑
+
+Slide only (no local attention) 0.575 ±0.008 
+
+Local only (no slide token) 0.576 ±0.006 
+
+Self-attention instead of slide token 0.581 ±0.008 
+
+Self-attention instead of local attention 0.576 ±0.008 
+
+Local + slide, shared ( ADePT ) 0.582 ±0.008 
+
+Latency improves on four of five cohorts. Mean in-ference latency decreases from 7.0 to 5.1 ms per slide, with speedups of 1.56 × on IDC and 2.22 × on CCRCC (Fig. 6b). On SKCM, the smallest cohort, latency increases slightly from 4.7 to 5.5 ms despite fewer updates, suggest-ing that routing overhead outweighs computational savings on smaller slides. Overall, adaptive depth reduces inference latency on four of the five cohorts.            
+
+> 510 15 20 25 0.22 0.24 0.26 0.28
+> K=1 K=2
+> K=4
+> ADePT
+> GFLOPs per slide PCC (a) CCRCC, fixed depth K
+> 0246810 1.0×
+> 1.5×
+> 2.0×
+> No speedup IDC CCRCC PRAD PAAD SKCM
+> Spots per slide (thousands) Latency speedup (b) Speedup by slide size
+
+Figure 6. Measured efficiency (50-gene HVG panel, NVIDIA A100). (a) PCC against cost on CCRCC for ADePT . (b) Latency of fixed depth K=4 divided by latency of ADePT , per cohort, plotted against spots per slide. 
+
+RQ4: Which components contribute? 
+
+We ablate four components of ADePT (update block, loss, spatial neighborhood, foundation encoder) on IDC as a rep-resentative. We then evaluate encoder and neighbor sen-sitivity, the depth policy and the halting router on all five cohorts. 
+
+Model architecture. In (Table 3), the full local+slide Table 4. Ablation of the loss function (IDC, HVG-50). 
+
+Lmse Lpcc PCC ↑
+
+✓ × 0.577 ±0.005 
+
+× ✓ 0.577 ±0.010 
+
+✓ ✓ 0.582 ±0.008 
+
+Table 5. Ablation of the spatial neighborhood (IDC, HVG-50). Neighborhood PCC ↑
+
+No neighbors (slide only) 0.575 ±0.008 
+
+Random neighbors 0.572 ±0.008 
+
+Spatial kNN (full) 0.582 ±0.008 
+
+block gives the highest PCC ( 0.582 ). Removing local at-tention or the slide token lowers PCC to 0.575 and 0.576 ,and replacing local attention with all-to-all self-attention also gives 0.576 . Replacing the pooled slide token with self-attention gives a similar PCC ( 0.581 ) but makes the at-tention cost quadratic in the number of spots; we therefore keep the slide token, whose cost is linear. (more dataset in the Appendix) 
+
+Loss function. We compare training with Lmse only, Lpcc 
+
+only, and their combination (Table 4). Each term alone gives 0.577 PCC, while the combination reaches 0.582 , sug-gesting that the error and correlation terms are complemen-tary. 
+
+Spatial neighborhood. Using spatial kNN neighbors gives 0.582 PCC (Table 5). Removing the neighbors lowers PCC to 0.575 , and replacing them with random spots low-ers it further to 0.572 , suggesting that the gain comes from spatially adjacent spots rather than from additional context alone. 
+
+Foundation encoder. We compare CONCH, UNI, and their concatenation as input features (Fig. 7a). UNI+CONCH gives the best PCC ( 0.582 , vs. 0.569 for UNI and 0.551 for CONCH), consistent with the five-cohort averages ( 0.477 , 0.463 , and 0.445 ; see detail in the Appendix). This suggests that the two encoders provide complementary morphological features. 
+
+Encoder and neighbor sensitivity. Among the five meth-ods that were run with all three encoder configurations (ST-Net, Hist2ST, BLEEP, STEM and ADePT ), ADePT has the highest mean PCC in each configuration (see detail in the Appendix). Varying the number of spatial neighbors, 
+
+ADePT reaches 0.470 , 0.470 , 0.477 and 0.467 five-cohort mean PCC for k=4 , 6, 8 and 10 , and every value is above HyperST, the strongest baseline (Fig. 7b; see detail in the Appendix). 
+
+Depth policy. Table 2 compares ADePT with fixed-depth models ( K = 1 –4). Mean PCC increases from 0.448 at 
+
+K = 1 to 0.477 at K = 4 . ADePT achieves the same PCC        
+
+> CONCH UNI UNI+ CONCH
+> 0.54 0.56 0.58 0.60
+> 0.551 0.569
+> 0.582
+> PCC  ↑
+> (a) Foundation encoder (IDC)
+> 46810
+> 0.44 0.46 0.48
+> 0.470 0.470
+> 0.477 (default)
+> 0.467 HyperST
+> Spatial neighbors k
+> Mean PCC  ↑
+> (b) Neighbor count (5 cohorts)
+
+Figure 7. Sensitivity (50-gene HVG panel). (a) ADePT on IDC with three frozen encoders, ordered by feature dimension (512, 1024 and 1536). Bars are mean PCC over three seeds and er-ror bars are ± SD. (b) Five-cohort mean PCC of ADePT for four neighbor counts. The dashed line is HyperST, the strongest base-line.  
+
+> Random halting Local-variance halting Convergence-based halting
+> ADePT
+> (learned router)
+> 0.30.40.50.60.7
+> 0.374 0.375 0.393
+> 0.427
+> 0.657 0.642 0.666
+> 0.700
+> PCC  ↑
+> PAAD SKCM
+
+Figure 8. Halting policy ablation (50-gene HVG panel, hard halt-ing at inference). Solid bars are PAAD and cross-hatched bars are SKCM. 
+
+(0.477 ) using only 1.73 updates per spot instead of 4. It also outperforms all fixed-depth models on CCRCC ( 0.271 
+
+vs. at most 0.247 ), while maintaining comparable accuracy on the other cohorts. 
+
+Halting router. We compare the learned router with three stopping rules: convergence [22], local feature variance [7], and random halting [10]. The learned router achieves the highest mean PCC ( 0.477 ), compared with 0.462 , 0.452 ,and 0.454 for the three rules (see detail in the Appendix). The largest improvements occur on PAAD and SKCM, where the router outperforms the alternative rules by 0.034 –
+
+0.058 PCC (Fig. 8). 
+
+RQ5: Does ADePT transfer to unseen organs? 
+
+We evaluate ADePT on five unseen organs using leave-one-organ-out (LOOO) evaluation. All methods use the same frozen features, 50-gene HVG panel, and three seeds. As shown in Fig. 9, ADePT achieves the highest mean IDC (held out) CCRCC (held out) PAAD (held out) PRAD (held out) SKCM (held out) Mean (five organs) 0.0 0.2 0.4 0.6 0.8       
+
+> PCC on held-out organ
+> .255 .078 .293 .068 .440 .227 .295 .076 .437 .055 .654 .303 .404 .050 .465 .073 .638 .326 .116 .022 .189 .021 .337 .137 .427 .073 .421 .104 .652 .335 .448 .074 .461 .094 .693 .354
+> .454 .099 .467 .109 .699 .366
+> ST-Net Hist2ST BLEEP STEM HyperST TRIPLEX ADePT (ours)
+
+Figure 9. Cross-organ transfer. Leave-one-organ-out PCC on the 50-gene HVG panel. Bars are means over three seeds and whiskers are 
+
+± SD. Ground Truth ST-Net Hist2ST BLEEP STEM TRIPLEX HyperST ADePT                   
+
+> KRTDAP
+> PCC=0.91 PCC=0.69 PCC=0.88 PCC=0.81 PCC=0.90 PCC=0.89 PCC=0.93
+> DMKN
+> PCC=0.84 PCC=0.63 PCC=0.82 PCC=0.80 PCC=0.78 PCC=0.83 PCC=0.89
+> CD52
+> PCC=0.87 PCC=0.65 PCC=0.73 PCC=0.88 PCC=0.83 PCC=0.91 PCC=0.92
+
+Figure 10. Qualitative spatial expression maps on the held-out SKCM slide TENX117 (50-gene HVG panel). 
+
+PCC ( 0.366 ), compared with TRIPLEX ( 0.354 ), HyperST (0.335 ), and BLEEP ( 0.326 ). The improvements over Hy-perST ( p = 0.003 ) and BLEEP ( p = 0.001 ) are sta-tistically significant, while the difference from TRIPLEX (p = 0 .33 ) is not. Although prediction accuracy remains low for CCRCC and PRAD (PCC below 0.11 ), ADePT 
+
+shows competitive performance across unseen organs (see Appendix for details). 
+
+Spatial gene-expression patterns. To examine whether 
+
+ADePT can preserve spatial gene-expression patterns, we compare its predictions with ground-truth expression maps on a held-out SKCM slide (TENX117). Fig. 10 shows three marker genes: KRTDAP, DMKN, and CD52. ADePT 
+
+closely reproduces their spatial patterns and achieves the highest per-gene PCC among all methods ( 0.93 , 0.89 , and 
+
+0.92 , respectively). In contrast, the baselines tend to over-smooth the patterns or miss high-expression regions. These results show that ADePT can capture spatial differences in gene expression across tissue regions. 
+
+## 6. Limitations 
+
+Despite its accuracy and lower computation, ADePT 
+
+matches rather than exceeds the deepest fixed-depth model on average, and our evaluation relies on slide-level splits of five cohorts with frozen pathology encoders. A per-spot depth map on a real slide and an analysis of which spots benefit from the extra updates are given for a single slide in Fig. 5 and the Appendix. Future work includes patient-stratified evaluation, transcriptome-wide prediction and end-to-end image encoding. 
+
+## 7. Conclusion 
+
+In this work, we introduce ADePT , an adaptive-depth model for predicting spatial gene expression from histology images. Our method applies one shared local–slide block repeatedly and uses a halting router to learn how many up-dates each spot receives. This approach lets most spots halt after one update while others continue to deeper refinement, which reduces computation without lowering accuracy. Ex-tensive experiments on five HEST-1k cohorts demonstrate that ADePT achieves the highest mean PCC among the compared methods across gene panels, selection strategies and held-out organs, and matches a four-step fixed-depth model with average 56 .7% fewer updates. LLM Usage Statement 
+
+We used a large language model (LLM) tool, Chat-GPT (OpenAI), for (i) language editing and revision of the manuscript text; (ii) writing and refactoring plotting, results-aggregation and L ATEX formatting scripts, including the figures drawn from the reported tables; and (iii) consis-tency checks between the tables, figures and text. LLMs were not used to design the method, to generate or modify experimental data, to run training or evaluation, or to pro-duce any reported numerical result. The authors reviewed all AI-assisted text and code and take full responsibility for the content. 
+
+## References 
+
+[1] Sangmin Bae, Adam Fisch, Hrayr Harutyunyan, Ziwei Ji, Seungyeon Kim, and Tal Schuster. Relaxed recursive trans-formers: Effective parameter sharing with layer-wise LoRA. In The Thirteenth International Conference on Learning Representations , 2025. 2 [2] Andrea Banino, Jan Balaguer, and Charles Blundell. Pon-derNet: Learning to ponder. In 8th ICML Work-shop on Automated Machine Learning (AutoML) , 2021. arXiv:2107.05407. 2, 3 [3] Jiawen Chen, Muqing Zhou, Wenrong Wu, et al. STimage-1K4M: A histopathology image-gene expression dataset for spatial transcriptomics. In Advances in Neural Information Processing Systems , pages 35796–35823, 2024. 1, 2 [4] Richard J Chen, Tong Ding, Ming Y Lu, et al. Towards a general-purpose foundation model for computational pathol-ogy. Nature Medicine , 30:850–862, 2024. 2 [5] Youngmin Chung, Ji Hun Ha, Kyeong Chan Im, and Joo Sang Lee. Accurate spatial gene expression prediction by integrating multi-resolution features. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 11591–11600, 2024. 2, 4 [6] Mostafa Dehghani, Stephan Gouws, Oriol Vinyals, Jakob Uszkoreit, and Lukasz Kaiser. Universal transformers. In In-ternational Conference on Learning Representations , 2019. 2[7] Michael Figurnov, Maxwell D. Collins, Yukun Zhu, Li Zhang, Jonathan Huang, Dmitry Vetrov, and Ruslan Salakhutdinov. Spatially adaptive computation time for residual networks. In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR) , pages 1039–1048, 2017. 7, 13 [8] Alex Graves. Adaptive computation time for recurrent neural networks. arXiv preprint arXiv:1603.08983 , 2016. 2 [9] Bryan He, Ludvig Bergenstråhle, Linnea Stenbeck, et al. In-tegrating spatial gene expression and breast tumour morphol-ogy via deep learning. Nature Biomedical Engineering , 4(8): 827–834, 2020. 1, 2, 4 [10] Gao Huang, Yu Sun, Zhuang Liu, Daniel Sedra, and Kil-ian Q. Weinberger. Deep networks with stochastic depth. In European Conference on Computer Vision (ECCV) , pages 646–661, 2016. 7, 13 [11] Guillaume Jaume, Paul Doucet, Andrew H Song, et al. HEST-1k: A dataset for spatial transcriptomics and histology image analysis. In Advances in Neural Information Process-ing Systems , pages 53798–53833, 2024. 1, 2, 4, 11 [12] Ming Y. Lu, Bowen Chen, Drew F. K. Williamson, et al. A visual-language foundation model for computational pathol-ogy. Nature Medicine , 30:863–874, 2024. 2 [13] Minxing Pang, Kenong Su, and Mingyao Li. Leverag-ing information in spatial transcriptomics to predict super-resolution gene expression from histology images in tumors. 
+
+bioRxiv , 2021. 2 [14] Yongming Rao, Wenliang Zhao, Benlin Liu, Jiwen Lu, Jie Zhou, and Cho-Jui Hsieh. DynamicViT: Efficient vision transformers with dynamic token sparsification. In Advances in Neural Information Processing Systems , 2021. 2 [15] Patrik L Ståhl, Fredrik Salmén, Sanja Vickovic, et al. Visual-ization and analysis of gene expression in tissue sections by spatial transcriptomics. Science , 353(6294):78–82, 2016. 1 [16] Ronald Xie, Kuan Pang, Sai Chung, et al. Spatially re-solved gene expression prediction from histology images via bi-modal contrastive learning. In Advances in Neural Infor-mation Processing Systems , pages 70626–70637, 2023. 1, 2, 4[17] Yan Yang, Md Zakir Hossain, Eric A. Stone, and Shafin Rahman. Exemplar guided deep neural network for spatial transcriptomics analysis of gene expression prediction. In 
+
+IEEE/CVF Winter Conference on Applications of Computer Vision (WACV) , pages 5028–5037, 2023. 2 [18] Hongxu Yin, Arash Vahdat, Jose M. Alvarez, Arun Mallya, Jan Kautz, and Pavlo Molchanov. A-ViT: Adaptive to-kens for efficient vision transformer. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , pages 10809–10818, 2022. 2 [19] Yuansong Zeng, Zhuoyi Wei, Weijiang Yu, et al. Spatial tran-scriptomics prediction from histology jointly through Trans-former and graph neural networks. Briefings in Bioinformat-ics , 23(5):bbac297, 2022. 1, 2, 4 [20] Chen Zhang, Yilu An, Ying Chen, Hao Li, Xitong Ling, Li-hao Liu, Junjun He, Yuxiang Lin, Zihui Wang, and Rongshan Yu. HyperST: Hierarchical hyperbolic learning for spatial transcriptomics prediction. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 5730–5739, 2026. 2, 4 [21] Daiwei Zhang, Amelia Schroeder, Hanying Yan, Haochen Yang, Jian Hu, Michelle Y. Y. Lee, Kyung S. Cho, Katalin Susztak, George X. Xu, Michael D. Feldman, Edward B. Lee, Emma E. Furth, Linghua Wang, and Mingyao Li. Infer-ring super-resolution tissue architecture by integrating spa-tial transcriptomics with histology. Nature Biotechnology ,42(9):1372–1377, 2024. 2 [22] Wangchunshu Zhou, Canwen Xu, Tao Ge, Julian McAuley, Ke Xu, and Furu Wei. BERT loses patience: Fast and robust inference with early exit. In Advances in Neural Information Processing Systems (NeurIPS) , pages 18330–18341, 2020. 7, 13 [23] Sichen Zhu, Yuchen Zhu, Molei Tao, and Peng Qiu. Diffu-sion generative modeling for spatially resolved gene expres-sion inference from histology images. In The Thirteenth In-ternational Conference on Learning Representations , 2025. 2, 4 APPENDIX 
+
+## A. Dataset 
+
+To evaluate ADePT , we use five cohorts of the HEST-1k dataset [11], a curated collection of 10x Genomics Vi-sium spatial transcriptomics samples paired with matched H&E whole-slide images (WSIs) and standardized meta-data. Each cohort covers a distinct organ; per-cohort sam-ple, spot, and cross-validation-fold counts are summarized in Table 6. Spots are counted after barcode filtering; all cohorts use Visium spots with a 55 μm diameter. For each spot we use the frozen spot-level UNI+CONCH image em-bedding provided at the HEST-bench resolution, and the 
+
+log(1 + x)-transformed expression over the selected gene panel as the prediction target. 
+
+Table 6. HEST-1k cohort statistics. Selected cohorts used in the reported experiments; spots are counted after barcode filtering and folds denote per-cohort train/test splits. Cohort Organ Samples Spots Folds IDC Breast 4 44,974 4CCRCC Kidney 24 74,220 6PAAD Pancreas 3 9,793 3PRAD Prostate 23 62,710 2SKCM Skin 2 5,716 2
+
+Split granularity and patient disjointness. Each “sam-ple” in Table 6 is a distinct HEST-1k slide (a whole-slide section), and every fold is slide-disjoint : no slide is shared between training and test. We do not use patient or donor identifiers, and we do not use the patient-stratified splits of HEST-Benchmark, so for a cohort in which one donor may contribute several slides we have not verified patient-level disjointness. The within-organ numbers should therefore be read as slide-level generalization and could be optimistic if a cohort mixes multiple slides from the same patient. 
+
+## B. Paired Statistical Tests 
+
+This section reports paired significance tests of ADePT 
+
+against all six baselines (HyperST, TRIPLEX, BLEEP, ST-Net, Hist2ST, STEM) under the same splits and evaluation protocol. Tests are two-sided Wilcoxon signed-rank tests over the n=15 cohort–seed HVG-50 PCC values (five co-horts × three seeds), with 95% bootstrap confidence inter-vals ( 10 4 resamples) on the mean paired gain. ADePT is significantly higher than every baseline (Table 7), and wins all 15 cohort–seed pairs against all baselines except Hy-perST ( 14 /15 ). The tests treat cohort–seed runs as units and do not model the dependence among seeds of one co-hort, and they are not corrected for multiple comparisons. 
+
+Table 7. Paired tests on the 50-gene HVG panel (n=15 cohort– seed pairs). Comparison Mean gain 95% CI p (Wilcoxon) Wins                                     
+
+> ADePT vs. HyperST +0 .024 [+0 .015 ,+0 .033] 2×10 −414/15
+> ADePT vs. TRIPLEX +0 .029 [+0 .020 ,+0 .039] 6×10 −515/15
+> ADePT vs. BLEEP +0 .056 [+0 .042 ,+0 .071] 6×10 −515/15
+> ADePT vs. ST-Net +0 .071 [+0 .052 ,+0 .092] 6×10 −515/15
+> ADePT vs. Hist2ST +0 .161 [+0 .117 ,+0 .210] 6×10 −515/15
+> ADePT vs. STEM +0 .186 [+0 .167 ,+0 .206] 6×10 −515/15
+
+## C. Gene-Selection Strategies (DEG and HMHVG) 
+
+In addition to the 50-gene HVG results in Table 1, we re-port the two alternative 50-gene selection strategies: DEG, selected by differential expression across Leiden clusters, and HMHVG, highly variable genes with high mean expres-sion. ADePT attains the highest five-cohort mean PCC un-der both strategies ( 0.605 for DEG and 0.642 for HMHVG). 
+
+## D. Encoder Ablation 
+
+We compare three encoder configurations on the within-organ HVG-50 PCC task, holding models, cohorts, gene panels, splits, and training budget fixed: UNI only (ViT-L/16, 1024-d), CONCH only (512-d), and the concatenated UNI+CONCH representation (1536-d) used in the main re-sults (Table 9). For ADePT , the five-cohort mean PCC is 0.445 with CONCH, 0.463 with UNI and 0.477 with their concatenation, and ADePT has the highest five-cohort mean under all three encoders. 
+
+## E. Neighbor-Count Sensitivity 
+
+We fix the spatial neighborhood to k=8 neighbors. Ta-ble 10 reports the PCC with k ∈ { 4, 6, 8, 10 } for ADePT 
+
+on the 50-gene HVG panel, holding cohorts, splits, encoder (UNI+CONCH), and training budget fixed. The five-cohort mean is 0.470 , 0.470 , 0.477 and 0.467 for the four neigh-bor counts, a range of 0.010 . We use k=8 , which has the highest mean and the highest PCC on three of the five co-horts. The comparison uses the test folds, so the choice of 
+
+k is not independent of the reported accuracy; the range of 
+
+0.010 bounds this effect, and every tested k gives a mean PCC above the strongest baseline ( 0.453 ). 
+
+## F. Halting-Threshold Sensitivity 
+
+At inference a spot halts at the first step with h(t) 
+
+> i
+
+> γ ;we use γ=0 .5. We sweep γ ∈ { 0.1, 0.3, 0.5, 0.7, 0.9} by re-thresholding the trained models without retraining (Ta-ble 11). A larger γ delays halting. The five-cohort mean PCC varies between 0.469 and 0.477 , a range of 0.008 : it is 0.001 lower at γ=0 .1 and 0.008 lower at γ=0 .9. The threshold γ=0 .5 gives the highest mean PCC. The sweep Table 8. Within-organ performance across gene-selection strategies (50-gene DEG and HMHVG panels). Per-cohort PCC is the mean ± SD over three seeds. Best per strategy in bold . The 50-gene HVG results are in Table 1. 
+
+Panel Model IDC CCRCC PAAD PRAD SKCM 
+
+DEG 
+
+ST-Net 0.697 ±0.01 0.312 ±0.01 0.425 ±0.03 0.413 ±0.00 0.752 ±0.01 
+
+Hist2ST 0.549 ±0.07 0.335 ±0.01 0.352 ±0.01 0.437 ±0.01 0.656 ±0.00 
+
+BLEEP 0.731 ±0.01 0.304 ±0.00 0.487 ±0.03 0.466 ±0.00 0.746 ±0.03 
+
+STEM 0.684 ±0.02 0.253 ±0.01 0.306 ±0.04 0.355 ±0.03 0.617 ±0.02 
+
+HyperST 0.776 ±0.01 0.398 ±0.01 0.509 ±0.02 0.535 ±0.02 0.788 ±0.01 
+
+TRIPLEX 0.768 ±0.02 0.396 ±0.01 0.509 ±0.02 0.528 ±0.01 0.786 ±0.01 
+
+ADePT (ours) 0.774 ±0.01 0.402 ±0.01 0 .518 ±0.03 0 .539 ±0.01 0 .794 ±0.00 
+
+HMHVG 
+
+ST-Net 0.724 ±0.01 0.339 ±0.01 0.441 ±0.03 0.452 ±0.00 0.824 ±0.03 
+
+Hist2ST 0.633 ±0.08 0.387 ±0.01 0.341 ±0.04 0.477 ±0.01 0.710 ±0.14 
+
+BLEEP 0.739 ±0.02 0.349 ±0.01 0.493 ±0.02 0.432 ±0.04 0.849 ±0.02 
+
+STEM 0.687 ±0.01 0.290 ±0.01 0.305 ±0.03 0.337 ±0.02 0.731 ±0.06 
+
+HyperST 0.775 ±0.01 0.432 ±0.01 0.500 ±0.03 0.552 ±0.03 0.897 ±0.00 
+
+TRIPLEX 0.770 ±0.01 0.429 ±0.01 0.500 ±0.03 0.559 ±0.02 0.892 ±0.00 
+
+ADePT (ours) 0.774 ±0.01 0.454 ±0.02 0 .524 ±0.02 0.555 ±0.02 0.901 ±0.00 
+
+Table 9. Encoder ablation: within-organ HVG-50 PCC per encoder. UNI-only (1024-d), CONCH-only (512-d), and concatenated UNI+CONCH (1536-d); mean ± SD over three seeds; average rows are five-cohort means; best per row in bold .Encoder Cohort ST-Net Hist2ST BLEEP STEM ADePT (ours) 
+
+> UNI (1024-d)
+
+IDC Breast 0.538 ±0.008 0.250 ±0.067 0.508 ±0.005 0.436 ±0.005 0.569 ±0.009 
+
+CCRCC Kidney 0.172 ±0.010 0.214 ±0.015 0.184 ±0.007 0.116 ±0.002 0.264 ±0.010 
+
+PAAD Pancreas 0.353 ±0.022 0.243 ±0.061 0.393 ±0.035 0.227 ±0.017 0.392 ±0.040 
+
+PRAD Prostate 0.251 ±0.008 0.322 ±0.020 0.343 ±0.009 0.190 ±0.010 0.394 ±0.003 
+
+SKCM Skin 0.632 ±0.010 0.510 ±0.015 0.639 ±0.015 0.471 ±0.031 0.694 ±0.001 
+
+Average 0.389 0.308 0.413 0.288 0.463 
+
+> CONCH (512-d)
+
+IDC Breast 0.515 ±0.007 0.264 ±0.018 0.496 ±0.011 0.396 ±0.011 0.551 ±0.004 
+
+CCRCC Kidney 0.160 ±0.010 0.126 ±0.026 0.141 ±0.012 0.078 ±0.001 0.222 ±0.010 
+
+PAAD Pancreas 0.372 ±0.035 0.186 ±0.035 0.384 ±0.033 0.251 ±0.028 0.387 ±0.045 
+
+PRAD Prostate 0.327 ±0.003 0.322 ±0.009 0.364 ±0.010 0.210 ±0.013 0.406 ±0.006 
+
+SKCM Skin 0.633 ±0.002 0.388 ±0.022 0.633 ±0.005 0.453 ±0.014 0.658 ±0.007 
+
+Average 0.401 0.257 0.404 0.278 0.445 
+
+> UNI+CONCH (1536-d)
+
+IDC Breast 0.551 ±0.01 0.305 ±0.11 0.519 ±0.00 0.434 ±0.00 0.582 ±0.008 
+
+CCRCC Kidney 0.163 ±0.02 0.180 ±0.03 0.175 ±0.02 0.118 ±0.01 0.271 ±0.006 
+
+PAAD Pancreas 0.366 ±0.03 0.248 ±0.04 0.412 ±0.03 0.233 ±0.02 0.427 ±0.031 
+
+PRAD Prostate 0.287 ±0.02 0.323 ±0.01 0.346 ±0.01 0.207 ±0.02 0.404 ±0.003 
+
+SKCM Skin 0.661 ±0.01 0.523 ±0.00 0.650 ±0.00 0.461 ±0.02 0.700 ±0.009 
+
+Average 0.406 0.316 0.420 0.291 0.477 
+
+uses the test folds, and the executed depth at each threshold is not reported. 
+
+Table 11. Halting-threshold sensitivity (50-gene HVG panel). Five-cohort mean PCC over three seeds; the trained models are re-thresholded at inference without retraining. Threshold γ 0.1 0.3 0.5 0.7 0.9
+
+Mean PCC ↑ 0.476 0.474 0.477 0.473 0.469 Table 10. Neighbor-count sensitivity: within-organ HVG-50 PCC for ADePT. Per-cohort PCC is mean ± SD over three seeds; final column is the five-cohort mean. Best per column in bold ; ↑ higher is better. The k=8 row is the default and matches Table 1. 
+
+Neighbors IDC CCRCC PAAD PRAD SKCM PCC Avg. ↑
+
+k=4 0.582 ±0.008 0.266 ±0.015 0.422 ±0.040 0.388 ±0.010 0.690 ±0.016 0.470 
+
+k=6 0.583 ±0.006 0.249 ±0.007 0.432 ±0.038 0.397 ±0.009 0.687 ±0.017 0.470 
+
+k=8 0.582 ±0.008 0.271 ±0.006 0.427 ±0.031 0.404 ±0.003 0.700 ±0.009 0.477 
+
+k=10 0.582 ±0.007 0.262 ±0.018 0.415 ±0.037 0.379 ±0.024 0.696 ±0.011 0.467 
+
+## G. Soft-Exit vs. Hard-Halt 
+
+ADePT is trained with the PonderNet soft exit (the expected-exit mixture over all K steps) but deployed with a hard , permanent halt at γ. We evaluate the trained mod-els both ways (inference only). The hard-halt predictions match the soft training path to within 0.003 PCC per cohort and are equal on average after rounding to three decimals (mean PCC 0.477 in both cases). Hard halting at test time therefore does not reduce the mean accuracy, and it reduces the number of executed updates. Fig. 11 summarizes the router and the two exit modes.                                
+
+> State x(t)
+> i, local message l(t)
+> i,slide summary g(t)
+> C
+> MLP rσ
+> Every step t
+> h(t)
+> i=σ(︁ r([ x(t)
+> i,l(t)
+> i,g(t)]) )︁
+> Training (soft exit)
+> w(t)
+> i=h(t)
+> i∏︁ u<t (︁ 1−h(u)
+> i)︁
+> ¯xi=∑︁ tw(t)
+> ix(t)
+> i
+> Inference (hard halt) Halt if h(t)
+> i> γ = 0 .5;freeze xi, depth di=t
+> Halted spots skip later updates and remain context for active neighbors
+
+Figure 11. Halting router. A multilayer perceptron (MLP) reads the spot state, the local message and the slide summary at every step. Training mixes exit states with soft weights; inference halts a spot once h(t) 
+
+> i
+
+> γ .
+
+## H. Learned Router and Simpler Halting Rules 
+
+We compare the learned router with three hand-written halt-ing rules. All policies use the same trained model, im-age features, spatial graph and maximum depth K=4 , and only the halting rule differs: (i) the learned router (ours); (ii) convergence-based halting , which halts a spot when the relative change between its consecutive states falls be-low a threshold, following patience-based early exit [22]; (iii) local-variance halting , which assigns more updates to spots with higher local feature heterogeneity, following spa-tially adaptive computation [7]; and (iv) random halting ,which draws the depth of each spot at random, in the spirit of stochastic depth [10]. Every policy is evaluated with hard halting at inference, and the threshold of each rule is se-lected on validation data so that its mean depth is close to that of the router (Table 12). The rules execute 1.60 to 1.61 updates per spot and the router executes 1.73 . The router has the highest mean PCC (0.477 ), and the three rules are 0.015 to 0.025 lower. On IDC and CCRCC, every rule is within 0.006 of the router, because almost all spots of these cohorts halt after one up-date under every policy. The differences arise on PAAD (0.034 to 0.053 lower), PRAD ( 0.001 to 0.016 ) and SKCM (0.034 to 0.058 ). The comparison covers one mean depth per rule, and the router executes about 0.12 more updates per spot than the rules. We report no significance test for this table. 
+
+## I. Fixed and Adaptive Depth: Full Numbers 
+
+Tables 14, 15 and 13 give the values plotted in Figs. 3 and 6. The single-seed update reductions in Table 15 differ from the three-seed averages in Table 14. 
+
+Table 13. Accuracy and compute on CCRCC (HVG-50, NVIDIA A100). ADePT has the highest PCC and the second-lowest cost. These values are plotted in Fig. 6a.                                 
+
+> Model PCC ↑GFLOPs ↓Latency (ms) ↓Depth Fixed K=1 0.225 7.42.11.00
+> Fixed K=2 0.234 12 .33.12.00
+> Fixed K=3 0.241 17 .23.93.00
+> Fixed K=4 0.247 22 .16.04.00
+> ADePT (ours) 0.271 8.72.71.11
+
+Table 12. Halting-policy comparison (50-gene HVG panel, hard halting at inference). All policies use the trained model of ADePT and differ only in the halting rule. PCC is the mean ± SD over three seeds, and Mean is the five-cohort average. Best per column in bold (ties included).                                      
+
+> Halting policy Updates per spot IDC CCRCC PAAD PRAD SKCM Mean ↑
+> Random halting 1.60 0.582 ±0.008 0.271 ±0.005 0.374 ±0.043 0.388 ±0.005 0.657 ±0.007 0.454
+> Convergence-based halting 1.61 0.580 ±0.007 0.265 ±0.004 0.393 ±0.029 0.403 ±0.004 0.666 ±0.013 0.462
+> Local-variance halting 1.60 0.582 ±0.008 0.271 ±0.005 0.375 ±0.044 0.390 ±0.004 0.642 ±0.004 0.452
+> ADePT (learned router) 1.73 0.582 ±0.008 0.271 ±0.006 0.427 ±0.031 0.404 ±0.003 0.700 ±0.009 0.477
+
+Table 14. Fixed ( K=4 ) and adaptive depth on the three HVG panels. PCC is the mean ± SD over three seeds; ∆PCC is adaptive minus fixed. Adaptive depth is the mean number of executed updates per spot. These values are plotted in Fig. 3. 
+
+PCC Panel Cohort Fixed Adaptive ∆PCC Adaptive depth Update reduction HVG-50 IDC 0.582 ±0.003 0.582 ±0.008 0.000 1.030 74 .2% 
+
+CCRCC 0.247 ±0.010 0.271 ±0.006 +0 .024 1.106 72 .4% 
+
+PAAD 0.445 ±0.028 0.427 ±0.031 −0.018 3.096 22 .6% 
+
+PRAD 0.407 ±0.011 0.404 ±0.003 −0.003 1.508 62 .3% 
+
+SKCM 0.704 ±0.007 0.700 ±0.009 −0.004 1.925 51 .9% 
+
+Average 0.477 0.477 0.000 1.733 56 .7% 
+
+HVG-100 IDC 0.687 ±0.004 0.687 ±0.008 0.000 1.004 74 .9% 
+
+CCRCC 0.309 ±0.002 0.327 ±0.012 +0 .018 1.290 67 .8% 
+
+PAAD 0.422 ±0.033 0.412 ±0.036 −0.010 2.294 42 .6% 
+
+PRAD 0.438 ±0.009 0.432 ±0.010 −0.006 2.665 33 .4% 
+
+SKCM 0.771 ±0.013 0.765 ±0.008 −0.006 1.274 68 .2% 
+
+Average 0.525 0.525 −0.001 1.705 57 .4% 
+
+HVG-150 IDC 0.704 ±0.005 0.702 ±0.009 −0.002 1.036 74 .1% 
+
+CCRCC 0.322 ±0.004 0.334 ±0.003 +0 .012 2.260 43 .5% 
+
+PAAD 0.304 ±0.020 0.290 ±0.025 −0.014 1.956 51 .1% 
+
+PRAD 0.460 ±0.007 0.447 ±0.010 −0.013 1.588 60 .3% 
+
+SKCM 0.776 ±0.011 0.769 ±0.010 −0.007 1.250 68 .7% 
+
+Average 0.513 0.508 −0.005 1.618 59 .6% 
+
+## J. Fixed vs. Adaptive Depth under Cross-Organ Transfer 
+
+We repeat the fixed-versus-adaptive comparison of Ap-pendix I in the leave-one-organ-out (LOOO) regime: a sep-arately trained fixed-depth model that applies the shared block K=4 times to every spot, against ADePT , both trained on the same four organs and tested on the held-out one (50-gene HVG panel, three seeds, UNI+CONCH). Un-like the within-organ regime, where adaptive depth matches fixed K=4 , here adaptive depth exceeds it by +0 .031 mean PCC (Table 16) and is higher on three of the five held-out organs. Forcing every spot to the maximum depth appears to overfit the training organs and to transfer less well. Under transfer the router halts every spot at depth one on all five held-out organs ( 1.00 vs. 4 updates per spot), so adaptive depth is also far cheaper than fixed K=4 : it executes 75% fewer updates, lowers GFLOPs per slide by about 61% , and runs 1.7 to 2.2× faster (Table 17). Extra depth therefore does not merely waste computation here; it also transfers worse. 
+
+## K. Depth Distribution per Cohort 
+
+Table 18 gives the full test-time depth distribution for the adaptive model on the five cohorts. PAAD receives more updates than IDC and CCRCC, and the mean depth varies across seeds (for example, 1.00 to 2.06 on PRAD). The per-cohort efficiency measurements in Table 15 therefore should not be extrapolated to other cohorts. Table 15. Inference cost of fixed ( K=4 ) and adaptive depth (NVIDIA A100, seed 1). Updates per slide count executed block applica-tions ( ∑︁ i di). GFLOPs count the executed path (one multiply-accumulate is two FLOPs). Latency is the mean of per-slide medians, and speedup is fixed over adaptive latency. Spots per slide refers to the benchmarked slides. Best per metric in bold .
+
+Updates/slide ↓ GFLOPs/slide ↓ Latency (ms) ↓
+
+Cohort Spots/slide Fixed Adaptive Reduction Fixed Adaptive Fixed Adaptive Speedup IDC 8.9k 35 ,536 9,004 74 .7% 63 .5 26 .6 13 .9 8.9 1.56 ×
+
+CCRCC 3.1k 12 ,370 3,092 75 .0% 22 .1 8.7 6.0 2.7 2.22 ×
+
+PRAD 2.7k 10 ,906 3,981 63 .5% 19 .5 10 .5 5.1 3.8 1.34 ×
+
+PAAD 2.5k 10 ,095 7,268 28 .0% 18 .0 16 .0 5.1 4.7 1.09 ×
+
+SKCM 1.5k 6,068 2,634 56 .6% 10 .8 7.2 4.7 5.5 0.85 ×                            
+
+> Table 16. Fixed ( K=4 ) vs. adaptive depth under leave-one-organ-out transfer (50-gene HVG panel). PCC is the mean ±
+> SD over three seeds; each row is the held-out organ, and Mean is the five-organ average; ∆is adaptive minus fixed. Best per row in
+> bold .Held-out Fixed K=4 ADePT ∆
+> IDC 0.327 ±0.037 0.454 ±0.027 +0 .127
+> CCRCC 0.084 ±0.001 0.099 ±0.002 +0 .015
+> PAAD 0.478 ±0.020 0.467 ±0.038 −0.010
+> PRAD 0.068 ±0.028 0.109 ±0.017 +0 .042
+> SKCM 0.718 ±0.029 0.699 ±0.004 −0.019
+> Mean 0.335 0.366 +0 .031
+
+## L. Per-Spot Depth Map and Benefit Analysis 
+
+We give the per-depth numbers behind Fig. 5 (Section 5), measured on the held-out SKCM slide TENX117 (seed 1, fold 0, 50-gene HVG panel), where the executed depth spans all four values (mean 2.17 ). We run the trained model with every spot kept active up to depth K, which yields ev-ery spot’s prediction at each depth 1, . . . , K on the training-consistent path, and compare each spot’s error at its exe-cuted depth with its error if it had halted at depth one (per-spot mean squared error over the 50 genes). On this slide, 
+
+43% of spots halt at depth one and are unchanged by defini-tion. Of the 57% the router runs deeper, 93% have lower er-ror at their executed depth than at depth one, and their mean error falls by 38% (from 1.46 to 0.91 ). The reduction grows with executed depth: 23% at depth two ( n=307 ), 35% at depth three ( n=81 ) and 51% at depth four ( n=348 ). The router therefore spends updates on the spots that gain from them and halts the spots that do not. 
+
+## M. Computation Resources and Training 
+
+All experiments ran on a shared GPU cluster. Feature ex-traction and training used NVIDIA GPUs with compute ca-pability sm_80 or newer (A100 80 GB, A100-PCIe, L40s and H200). • Encoders: frozen UNI (ViT-L/16, 1024-d) and CONCH (512-d) patch features, concatenated to 1536-d; no en-coder fine-tuning. • Model: ADePT uses a shared local-attention and slide-summary block with hidden width 256, four attention heads and up to four updates, and it predicts a whole slide in one forward pass, without iterative sampling. • Training: AdamW with a cosine schedule, 100 epochs with early stopping (patience 20), nested validation, and a correlation-aware objective; three seeds per configura-tion. • Cost per update: in Table 13, one additional update on a CCRCC slide ( 3.1k spots) costs 4.9 GFLOPs, about 
+
+0.8 million multiply-accumulates per spot. This value is consistent with the 12 c2 multiply-accumulates of the four attention projections and the FFN at c=256 , and it does not depend on N . All-to-all attention would add about N c multiply-accumulates per spot, which exceeds 
+
+12 c2 only for slides with more than 12 c ≈ 3,100 spots. Table 17. Inference cost of fixed ( K=4 ) vs. adaptive depth under leave-one-organ-out transfer (50-gene HVG panel, NVIDIA A100, seed 1). Updates are the mean executed depth per spot; GFLOPs per slide count the executed path (torch FlopCounterMode, one multiply– accumulate is two FLOPs); latency is the CUDA-synced median per slide; speedup is fixed over adaptive latency. The adaptive router halts every spot at depth one on all organs. 
+
+Updates/spot GFLOPs/slide ↓ Latency (ms) ↓
+
+Held-out organ Fixed Adaptive Fixed Adaptive Fixed Adaptive Speedup Breast (IDC) 4.00 1.00 63 .4 24 .7 14 .1 8.5 1.67 ×
+
+Kidney (CCRCC) 4.00 1.00 22 .1 8.6 5.0 2.4 2.04 ×
+
+Pancreas (PAAD) 4.00 1.00 18 .0 7.0 4.1 2.0 2.08 ×
+
+Prostate (PRAD) 4.00 1.00 19 .4 7.6 4.5 2.2 2.06 ×
+
+Skin (SKCM) 4.00 1.00 10 .8 4.2 3.5 1.6 2.15 ×
+
+Mean 4.00 1.00 26 .7 10 .4 6.2 3.3 1.87 ×
+
+Table 18. Executed depth per cohort on the 50-gene HVG panel. ADePT uses eight spatial neighbors and K=4 . Values pool the test spots of three seeds, and each test spot is counted once per seed. Bar colors: depth 1, depth 2, depth 3, depth 4. 
+
+Cohort Mean depth Depth 1 Depth 2 Depth 3 Depth 4 Distribution Test folds × seeds Mean depth by seed 1 / 2 / 3 IDC 1.030 98.6% 0.4% 0.4% 0.6% 12 1.013 / 1.032 / 1.046 CCRCC 1.106 92.4% 4.9% 2.4% 0.3% 18 1.000 / 1.277 / 1.041 PAAD 3.096 30.0% 0.1% 0.2% 69.7% 9 2.880 / 3.204 / 3.204 PRAD 1.508 65.7% 18.1% 16.0% 0.3% 6 1.460 / 1.000 / 2.063 SKCM 1.925 61.4% 5.6% 12.1% 20.9% 6 1.736 / 1.899 / 2.140
